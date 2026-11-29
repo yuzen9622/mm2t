@@ -273,12 +273,12 @@
         }
       }
     },
-    "%lld Background Voices" : {
+    "%lld Background Voices to Review" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 個背景聲音"
+            "value" : "%lld 段背景聲音待確認"
           }
         }
       }
@@ -3610,6 +3610,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上個月"
+          }
+        }
+      }
+    },
+    "Previous Step" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一步"
           }
         }
       }

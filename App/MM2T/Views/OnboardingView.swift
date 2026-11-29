@@ -74,10 +74,8 @@ struct OnboardingView: View {
     private func footer(_ flow: OnboardingFlow) -> some View {
         let primaryKind: PillButton.Kind = flow.step == .voice && !flow.canContinue ? .ghost : .primary
         return HStack(spacing: 10) {
-            if flow.canGoBack {
-                PillButton("Back", minWidth: 112) { travel(flow.back) }
-                    .transition(.opacity.animation(.easeOut(duration: 0.12)))
-            }
+            PillButton("Previous Step", icon: "chevron-left", minWidth: 112) { travel(flow.back) }
+                .disabled(!flow.canGoBack)
             Group {
                 switch flow.primary {
                 case .continue: PillButton("Continue", kind: primaryKind, minWidth: 112, action: primary)
