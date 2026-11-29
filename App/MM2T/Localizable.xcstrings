@@ -3614,6 +3614,16 @@
         }
       }
     },
+    "Previous Step" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一步"
+          }
+        }
+      }
+    },
     "Privacy" : {
       "localizations" : {
         "zh-Hant" : {
