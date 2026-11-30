@@ -47,6 +47,18 @@ public final class AppController {
     public let capture: CaptureController
     public let setup: SetupModel
     public let folders: MeetingFolders
+    let cloudSync: CloudSync?
+    public var cloudSyncRevision: Int { cloudSync?.revision ?? 0 }
+    public var canMakeCloudFolder: Bool { cloudSync?.canEnable == true }
+    public func canDeleteCloudContent(in id: UUID?) -> Bool {
+        guard let folder = folders.folders.first(where: { $0.id == id && $0.cloud }) else { return true }
+        return cloudSync?.canWriteDeletes(for: folder) == true
+    }
+
+    public func setCloudFolder(_ id: UUID, enabled: Bool) {
+        if enabled { _ = cloudSync?.enableFolder(id) }
+        else if canDeleteCloudContent(in: id) { folders.setCloud(false, for: id, owner: nil) }
+    }
     public let meetings: MeetingListModel
     public let people: VoiceprintsModel
     public let dashboard: DashboardModel
@@ -164,9 +176,6 @@ public final class AppController {
             },
             makeSpeakerPipeline: { pipelineSetup.speakerSeparationPipeline() },
             makeLLM: { try pipelineSetup.buildLLM(settings.settings, accountURL: accountURL) })
-        if let account {
-            queue.onJobFinished = { Task { await account.refreshProfile(afterJob: true) } }
-        }
         queue.onCompleted = { meeting in
             guard folders.claimRecording(meeting.id), !folders.folders.isEmpty, folders.revision(of: meeting.id) == nil else { return }
             Task {
@@ -318,6 +327,29 @@ public final class AppController {
                 let segment = Diarization.Segment(cluster: voice, range: TimeRange(start: 0, end: duration))
                 return try await models.embedder.embeddings(track: audio, segments: [segment])[voice] ?? []
             })
+        let meetings = self.meetings
+        let sync: CloudSync?
+        do {
+            sync = try account.map { account in
+                try CloudSync(http: account.service, file: paths.root.appending(path: "cloud-sync.json"),
+                              library: library, folders: folders, todos: todoStatus, access: { [weak account] in
+                    guard let account, !account.signingOut, let user = account.user else { return nil }
+                    return .init(owner: user.id, limit: account.plan?.storedMeetings?.limit ?? 0)
+                }, names: { await voiceprints.names() }, me: { meetings.meLabel }, busy: { queue.isBusy($0) },
+                   failed: { if case .failed = queue.jobs[$0] { true } else { false } },
+                   remove: { try await meetings.removeCloudMeeting($0, replacing: $1) }, refresh: { await meetings.reload() })
+            }
+        } catch {
+            sync = nil
+            folders.errorMessage = CloudSync.Notice.network.message
+        }
+        cloudSync = sync
+        people.onChanged = { [weak sync] in sync?.trigger() }
+        account?.onSyncAccessChanged = { [weak sync] in sync?.accountChanged() }
+        queue.onJobFinished = { [weak account, weak sync] in
+            sync?.trigger()
+            if let account { Task { await account.refreshProfile(afterJob: true) } }
+        }
         onboarding = OnboardingFlow(setup: setup, settings: settings, enrollment: enrollment, account: account)
         account?.onUserChanged = { [weak account, weak capture, weak queue, weak setup] in
             setup?.recheck()
@@ -387,6 +419,7 @@ public final class AppController {
 
     /// Imports recordings a crash left behind, then starts watching for meetings.
     public func launch(watchMeetings: Bool = true) async {
+        await cloudSync?.start()
         collabAccount?.observeSignIn()
         Task(priority: .utility) {
             if settings.settings.liveCaptions, settings.settings.captionService.mode != .cloud, settings.settings.effectiveCaptionModel == .breezeCoreML,

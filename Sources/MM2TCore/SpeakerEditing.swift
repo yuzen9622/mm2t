@@ -102,12 +102,8 @@ public struct SpeakerEditing: Sendable {
         let from = meeting.speakers[sourceIndex], into = meeting.speakers[targetIndex]
 
         let person = into.person ?? from.person
-        let embeddings = into.embeddings + from.embeddings.filter { !into.embeddings.contains($0) }
-
         meeting.speakers[targetIndex].person = person
-        meeting.speakers[targetIndex].embeddings = embeddings
-        let brief = (into.briefEmbeddings ?? []) + (from.briefEmbeddings ?? []).filter { !(into.briefEmbeddings ?? []).contains($0) }
-        meeting.speakers[targetIndex].briefEmbeddings = brief.isEmpty ? nil : brief
+        meeting.speakers[targetIndex].absorbVoiceprints(from: from)
         meeting.speakers.remove(at: sourceIndex)
         meeting.mergedSpeakers[from.id] = into.id
         for index in meeting.utterances.indices where meeting.utterances[index].speaker == from.id {

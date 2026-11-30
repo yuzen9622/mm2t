@@ -17,6 +17,7 @@ public struct MeetingRow: Hashable, Sendable, Identifiable {
     public let duration: TimeInterval
     public let platform: MeetingPlatform?
     public let status: Status
+    public let canProcess: Bool
     /// The summary's one-line preview with speaker names filled in; nil until a summary exists.
     public let headline: String?
     public let participants: [Participant]
@@ -50,15 +51,19 @@ public final class MeetingListModel {
         do {
             let names = await voiceprints.names()
             let meetings = try await library.list()
-            rows = meetings.map { meeting in
+            var loaded: [MeetingRow] = []
+            for meeting in meetings {
                 let presentation = MeetingPresentation(meeting: meeting, names: names, labels: Self.labels(me: meLabel))
-                return MeetingRow(
+                let status = Self.status(meeting.status, job: queue.jobs[meeting.id])
+                let canProcess = if status != .completed { await library.hasAudio(meeting) } else { false }
+                loaded.append(MeetingRow(
                     id: meeting.id, title: meeting.metadata.title, startedAt: meeting.metadata.startedAt,
                     duration: meeting.metadata.duration, platform: meeting.metadata.platform,
-                    status: Self.status(meeting.status, job: queue.jobs[meeting.id]),
+                    status: status, canProcess: canProcess,
                     headline: meeting.outputs.summary?.headline.map(presentation.substitute),
-                    participants: Self.participants(meeting, presentation))
+                    participants: Self.participants(meeting, presentation)))
             }
+            rows = loaded
             errorMessage = nil
         } catch {
             errorMessage = String(describing: error)
@@ -68,16 +73,19 @@ public final class MeetingListModel {
     /// Removes the document and both audio tracks. A meeting being processed cannot be deleted.
     public func delete(_ id: MeetingID) async {
         guard !queue.isBusy(id) else { return }
-        do {
-            try await library.delete(id)
-            queue.remove(id)
-        } catch {
-            errorMessage = String(describing: error)
-        }
+        do { try await library.delete(id); queue.remove(id) }
+        catch { errorMessage = String(describing: error) }
         await reload()
     }
 
+    func removeCloudMeeting(_ id: MeetingID, replacing expected: Date) async throws -> Bool {
+        guard !queue.isBusy(id), try await library.deleteCloudDocument(id, replacing: expected) else { return false }
+        queue.remove(id)
+        return true
+    }
+
     public func process(_ id: MeetingID) async {
+        guard let meeting = try? await library.meeting(id), await library.hasAudio(meeting) else { return }
         await queue.run(.process, on: id)
         await reload()
     }

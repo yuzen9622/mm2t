@@ -16,6 +16,7 @@ public final class VoiceprintsModel {
     public private(set) var rows: [PersonRow] = []
     public private(set) var errorMessage: String?
 
+    @ObservationIgnored var onChanged: (() -> Void)?
     @ObservationIgnored private let store: VoiceprintStore
 
     public init(store: VoiceprintStore) {
@@ -43,6 +44,7 @@ public final class VoiceprintsModel {
         do {
             try await change(store)
             errorMessage = nil
+            onChanged?()
         } catch {
             errorMessage = String(describing: error)
         }

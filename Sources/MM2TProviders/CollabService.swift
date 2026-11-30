@@ -56,6 +56,12 @@ public struct CollabPlan: Decodable, Sendable, Equatable {
         }
     }
 
+    public struct StoredMeetings: Decodable, Sendable, Equatable {
+        public let limit: Int?
+        public let used: Int?
+    }
+
+    public let storedMeetings: StoredMeetings?
     public let name: String
     public let status: String
     public let periodEnd: Date
@@ -65,7 +71,7 @@ public struct CollabPlan: Decodable, Sendable, Equatable {
     public let asksUsed: Int
     public let scheduledChange: ScheduledChange?
 
-    private enum CodingKeys: String, CodingKey { case name, status, period, minutes, ai, scheduledChange }
+    private enum CodingKeys: String, CodingKey { case name, status, period, minutes, ai, scheduledChange, storedMeetings }
     private struct Period: Decodable { let end: String }
     private struct Minutes: Decodable { let limit: Int; let usedSeconds: Int }
     private struct AI: Decodable { let asksLimit: Int?; let asksUsed: Int }
@@ -82,6 +88,7 @@ public struct CollabPlan: Decodable, Sendable, Equatable {
         asksLimit = ai.asksLimit
         asksUsed = ai.asksUsed
         scheduledChange = try values.decodeIfPresent(ScheduledChange.self, forKey: .scheduledChange)
+        storedMeetings = try values.decodeIfPresent(StoredMeetings.self, forKey: .storedMeetings)
     }
 
     private static func date(_ value: String) throws -> Date {
@@ -165,6 +172,9 @@ public actor CollabService {
         let path: [String]
         let method: String
         let body: Data?
+        let query: [URLQueryItem]
+        let gzip: Bool
+        let rawStatus: Bool
 
         init(_ path: String...) { self.init(path: path, method: "GET", body: nil) }
         init(post path: [String]) { self.init(path: path, method: "POST", body: nil) }
@@ -173,10 +183,14 @@ public actor CollabService {
             encoder.outputFormatting = .sortedKeys
             self.init(path: path, method: "POST", body: try encoder.encode(body))
         }
-        private init(path: [String], method: String, body: Data?) {
+        init(path: [String], method: String, body: Data?, query: [URLQueryItem] = [],
+             gzip: Bool = false, rawStatus: Bool = false) {
             self.path = path
             self.method = method
             self.body = body
+            self.query = query
+            self.gzip = gzip
+            self.rawStatus = rawStatus
         }
     }
 
@@ -389,6 +403,12 @@ public actor CollabService {
         return try await task.value
     }
 
+    package func syncRequest(_ method: String, path: [String], query: [URLQueryItem],
+                             body: Data?, gzip: Bool, owner: String) async throws -> (Data, Int) {
+        try await authorized(Request(path: ["sync"] + path, method: method, body: body,
+                                     query: query, gzip: gzip, rawStatus: true), owner: owner)
+    }
+
     private func authorized(_ request: Request, owner: String? = nil) async throws -> (Data, Int) {
         let original = try currentTokens()
         if let owner, owner != signedInUser?.id { throw CollabError.notSignedIn }
@@ -422,11 +442,16 @@ public actor CollabService {
 
     private func send(_ request: Request, bearer: String? = nil) async throws -> (Data, Int) {
         try Task.checkCancellation()
-        var call = URLRequest(url: url(request.path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        let endpoint = url(request.path)
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
+        if !request.query.isEmpty { components?.queryItems = request.query }
+        guard let address = components?.url else { throw CollabError.unreachable }
+        var call = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         call.httpMethod = request.method
         call.httpBody = request.body
         call.setValue("application/json", forHTTPHeaderField: "Accept")
         if request.body != nil { call.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if request.gzip { call.setValue("gzip", forHTTPHeaderField: "Content-Encoding") }
         if let bearer { call.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
         let result: (Data, URLResponse)
         do { result = try await session.data(for: call) }
@@ -437,8 +462,9 @@ public actor CollabService {
         guard let response = result.1 as? HTTPURLResponse else { throw CollabError.unreachable }
         let status = response.statusCode
         guard !(200..<300).contains(status) else { return (result.0, status) }
-        let failure = try? JSONDecoder().decode(Failure.self, from: result.0)
         if status == 401 { throw CollabError.notSignedIn }
+        if request.rawStatus { return (result.0, status) }
+        let failure = try? JSONDecoder().decode(Failure.self, from: result.0)
         if status == 403, failure?.error == "plan_required" { throw CollabError.planRequired }
         if status == 429, failure?.error == "quota_exceeded", let used = failure?.used, let limit = failure?.limit {
             throw CollabError.quotaExceeded(used: used, limit: limit)

@@ -30,7 +30,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
     public let id: MeetingID
     public let room: MeetingRoom?
     public var metadata: MeetingMetadata
-    public let audio: RecordingAudio
+    public private(set) var audio: RecordingAudio
     public let highlights: [Highlight]
 
     /// Everyone but the user, who is `SpeakerID.me` and has no record: the remote track's speakers,
@@ -153,6 +153,58 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    package var cloudDocumentHasUnorderedFields: Bool {
+        pendingPlaybackWords != nil || deletedSpeakerRanges != nil || deletedSpeakerSharedRanges != nil
+    }
+
+    package func cloudDocument(names: [PersonID: String]) -> Self {
+        var copy = self
+        for index in copy.speakers.indices {
+            Self.removeVoiceprints(from: &copy.speakers[index], names: names)
+        }
+        for index in copy.backgroundSpeakers.indices {
+            Self.removeVoiceprints(from: &copy.backgroundSpeakers[index], names: names)
+        }
+        copy.suggestions.items.removeAll { if case .voiceprint = $0.source { true } else { false } }
+        return copy
+    }
+
+    private static func removeVoiceprints(from speaker: inout RemoteSpeaker, names: [PersonID: String]) {
+        speaker.label = speaker.person.flatMap { names[$0] } ?? speaker.label
+        speaker.embeddings = []
+        speaker.briefEmbeddings = nil
+    }
+
+    mutating func preserveLocalAudioAndVoiceprints(from local: Self) {
+        audio = local.audio
+        let priors = local.speakers + local.backgroundSpeakers
+        let merged = Dictionary(grouping: priors, by: { resolve($0.id) })
+        func restore(_ speaker: inout RemoteSpeaker) {
+            if let prior = priors.first(where: { $0.id == speaker.id }) {
+                speaker.embeddings = prior.embeddings
+                speaker.briefEmbeddings = prior.briefEmbeddings
+            }
+            for source in merged[speaker.id] ?? [] where source.id != speaker.id {
+                speaker.absorbVoiceprints(from: source)
+            }
+        }
+        for index in speakers.indices {
+            var speaker = speakers[index]
+            restore(&speaker)
+            speakers[index] = speaker
+        }
+        for index in backgroundSpeakers.indices {
+            var speaker = backgroundSpeakers[index]
+            restore(&speaker)
+            backgroundSpeakers[index] = speaker
+        }
+        let unnamed = Set((speakers + backgroundSpeakers).filter { $0.person == nil }.map(\.id))
+        suggestions.items += local.suggestions.items.filter {
+            if case .voiceprint = $0.source { return unnamed.contains($0.speaker) }
+            return false
+        }
+    }
+
     public func speaker(_ id: SpeakerID) -> RemoteSpeaker? {
         speakers.first { $0.id == resolve(id) }
     }
@@ -160,7 +212,8 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
     /// Follows merges so references kept in stale LLM outputs still land on a live speaker.
     public func resolve(_ id: SpeakerID) -> SpeakerID {
         var current = id
-        while let next = mergedSpeakers[current] { current = next }
+        var visited: Set<SpeakerID> = []
+        while let next = mergedSpeakers[current], visited.insert(current).inserted { current = next }
         return current
     }
 
@@ -226,6 +279,13 @@ public struct RemoteSpeaker: Codable, Hashable, Sendable, Identifiable {
     /// Vectors of a speaker with too little clean speech for `embeddings`. Never matched against
     /// voiceprints, but naming the speaker by hand teaches them. nil in meetings processed before.
     public internal(set) var briefEmbeddings: [Embedding]?
+
+    mutating func absorbVoiceprints(from speaker: Self) {
+        embeddings += speaker.embeddings.filter { !embeddings.contains($0) }
+        let existing = briefEmbeddings ?? []
+        let brief = existing + (speaker.briefEmbeddings ?? []).filter { !existing.contains($0) }
+        briefEmbeddings = brief.isEmpty ? nil : brief
+    }
 
     /// What naming this speaker teaches their person's voiceprint.
     public var learnableEmbeddings: [Embedding] { embeddings.isEmpty ? briefEmbeddings ?? [] : embeddings }

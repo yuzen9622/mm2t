@@ -6,6 +6,23 @@ import Observation
     public struct Folder: Identifiable, Codable, Equatable, Sendable {
         public let id: UUID
         public var name: String
+        public var cloud: Bool = false
+        var cloudOwner: String?
+
+        init(id: UUID, name: String, cloud: Bool = false, cloudOwner: String? = nil) {
+            self.id = id
+            self.name = name
+            self.cloud = cloud
+            self.cloudOwner = cloudOwner
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decode(UUID.self, forKey: .id)
+            name = try values.decode(String.self, forKey: .name)
+            cloud = try values.decodeIfPresent(Bool.self, forKey: .cloud) ?? false
+            cloudOwner = try values.decodeIfPresent(String.self, forKey: .cloudOwner)
+        }
     }
     public enum Origin: String, Codable, Sendable { case manual, assistant, automatic }
     private struct Placement: Codable {
@@ -26,6 +43,10 @@ import Observation
     }
     private let file: URL
     private var state: State
+    @ObservationIgnored var onChange: (([FolderChange], [Move]) -> Void)?
+    struct FolderChange { let before: Folder?; let after: Folder? }
+    struct Move { let id: MeetingID; let before: UUID?; let after: UUID? }
+
     public var selected: UUID?
     public var errorMessage: String?
     public var folders: [Folder] { state.folders }
@@ -69,6 +90,16 @@ import Observation
         next.folders[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return save(next)
     }
+    @discardableResult func setCloud(_ cloud: Bool, for id: UUID, owner: String?) -> Bool {
+        guard !cloud || owner != nil else { return false }
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return false }
+        guard folders[index].cloud != cloud else { return true }
+        var next = state
+        next.folders[index].cloud = cloud
+        next.folders[index].cloudOwner = cloud ? owner : nil
+        return save(next)
+    }
+
     public func delete(_ id: UUID) {
         var next = state
         next.folders.removeAll { $0.id == id }
@@ -129,11 +160,40 @@ import Observation
         }
         _ = save(next)
     }
-    private func save(_ next: State) -> Bool {
+    func applyCloudFolder(_ folder: Folder) -> Bool {
+        var next = state
+        if let index = next.folders.firstIndex(where: { $0.id == folder.id }) { next.folders[index] = folder }
+        else { next.folders.append(folder) }
+        return save(next, notify: false)
+    }
+
+    func applyCloudPlacement(_ id: MeetingID, folder: UUID?) -> Bool {
+        guard folder == nil || folders.contains(where: { $0.id == folder }) else { return false }
+        guard self.folder(of: id) != folder else { return true }
+        var next = state
+        next.placements[id] = Placement(folder: folder, origin: .manual, revision: UUID())
+        return save(next, notify: false)
+    }
+
+    private func save(_ next: State, notify: Bool = true) -> Bool {
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(next).write(to: file, options: .atomic)
+            let previous = state
             state = next
+            if notify, let onChange {
+                let before = Dictionary(uniqueKeysWithValues: previous.folders.map { ($0.id, $0) })
+                let after = Dictionary(uniqueKeysWithValues: next.folders.map { ($0.id, $0) })
+                let changes = Set(before.keys).union(after.keys).compactMap { id -> FolderChange? in
+                    guard before[id] != after[id] else { return nil }
+                    return FolderChange(before: before[id], after: after[id])
+                }
+                let moves = Set(previous.placements.keys).union(next.placements.keys).compactMap { id -> Move? in
+                    let from = previous.placements[id]?.folder, to = next.placements[id]?.folder
+                    return from == to ? nil : Move(id: id, before: from, after: to)
+                }
+                if !changes.isEmpty || !moves.isEmpty { onChange(changes, moves) }
+            }
             return true
         } catch { errorMessage = error.localizedDescription; return false }
     }

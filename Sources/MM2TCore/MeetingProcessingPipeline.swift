@@ -399,6 +399,7 @@ public struct MeetingProcessingPipeline: Sendable {
     @discardableResult
     public func reseparateSpeakers(_ id: MeetingID) async throws -> Meeting {
         var meeting = try await library.meeting(id)
+        guard await library.hasAudio(meeting) else { return meeting }
         guard meeting.status == .completed else { throw SpeakerSeparationError.meetingNotCompleted(meeting.status) }
         meeting.status = .pending(next: .diarize)
         try await library.save(meeting)

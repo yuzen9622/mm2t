@@ -6031,6 +6031,176 @@
           }
         }
       }
+    },
+    "Cloud storage holds %lld meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端可保留 %lld 場"
+          }
+        }
+      }
+    },
+    "Make Cloud Folder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make Cloud Folder"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設為雲端資料夾"
+          }
+        }
+      }
+    },
+    "Stop Cloud Sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Cloud Sync"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止雲端同步"
+          }
+        }
+      }
+    },
+    "Stop cloud sync?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop cloud sync?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止雲端同步？"
+          }
+        }
+      }
+    },
+    "The cloud copies will be deleted. Meetings on this Mac and your other devices stay." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud copies will be deleted. Meetings on this Mac and your other devices stay."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端上的副本會刪除，這台 Mac 與其他裝置上的會議不受影響。"
+          }
+        }
+      }
+    },
+    "Stop Sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Sync"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止同步"
+          }
+        }
+      }
+    },
+    "Your plan doesn't include cloud sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your plan doesn't include cloud sync"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前方案不含雲端同步"
+          }
+        }
+      }
+    },
+    "This meeting will be deleted from all your devices and the cloud." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This meeting will be deleted from all your devices and the cloud."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議會從所有裝置與雲端刪除。"
+          }
+        }
+      }
+    },
+    "This meeting is too large to upload" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This meeting is too large to upload"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議太大，無法上傳"
+          }
+        }
+      }
+    },
+    "Cloud storage is full; this meeting wasn't uploaded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud storage is full; this meeting wasn't uploaded"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端空間已滿，這場會議沒有上傳"
+          }
+        }
+      }
+    },
+    "Can't reach the cloud; will try again later" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't reach the cloud; will try again later"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線到雲端，稍後會再試"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
