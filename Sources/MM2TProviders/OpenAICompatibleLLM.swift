@@ -36,10 +36,11 @@ public struct OpenAICompatibleLLM: LLMProvider, StructuredGenerator {
     /// `baseURL` is the API root the user copies from their server, e.g. `http://host:8000/v1`.
     public init(
         baseURL: URL, apiKey: Secret?, model: String, session: URLSession = .shared,
-        limits: Limits = Limits(), timeout: TimeInterval = 900, authorization: HostedAuthorization? = nil
+        limits: Limits = Limits(), timeout: TimeInterval = 900, authorization: HostedAuthorization? = nil,
+        cloudService: Service = .openAICompatible
     ) {
         self.hosted = authorization
-        self.service = authorization == nil ? .openAICompatible : .mm2tPlan
+        self.service = authorization == nil ? cloudService : .mm2tPlan
         self.baseURL = Self.apiRoot(baseURL)
         self.apiKey = authorization == nil ? apiKey.flatMap { $0.isEmpty ? nil : $0 } : nil
         self.model = model
@@ -143,6 +144,12 @@ public struct OpenAICompatibleLLM: LLMProvider, StructuredGenerator {
     // MARK: Transport
 
     package func generate(system: String, input: String, schema: JSON) async throws -> String {
+        if service == .claude || service == .deepSeek || service == .qwen {
+            let hint = "\(system)\n\nReply with one JSON object that matches this JSON Schema:\n\(schema.serialized())"
+            let response = try await send(system: hint, input: input, format: service == .claude ? "" : #"{"type":"json_object"}"#)
+            guard response.status == 200 else { throw ProviderError(service, failure(response)) }
+            return try Self.messageText(response.body, service: service)
+        }
         let preferred = try await send(system: system, input: input, format: Self.schemaFormat(schema))
         if preferred.status == 400 {
             // Not every server implements `json_schema`; `json_object` is the common denominator,
@@ -184,7 +191,13 @@ public struct OpenAICompatibleLLM: LLMProvider, StructuredGenerator {
             ("model", JSON.text(model).serialized()),
             ("messages", JSON.list([Self.message("system", system), Self.message("user", input)]).serialized()),
         ]
-        if let format { fields.append(("response_format", format)) }
+        if let format, !format.isEmpty { fields.append(("response_format", format)) }
+        if service != .openAICompatible && service != .mm2tPlan {
+            fields.append(("stream", format == nil ? "true" : "false"))
+            fields.append((service == .openAI ? "max_completion_tokens" : "max_tokens", "8192"))
+            if service == .deepSeek { fields.append(("thinking", #"{"type":"disabled"}"#)) }
+            return fields
+        }
         fields += [
             ("temperature", "0.2"),
             ("stream", format == nil ? "true" : "false"),

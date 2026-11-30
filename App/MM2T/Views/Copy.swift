@@ -72,10 +72,10 @@ enum Copy {
         switch issue {
         case .transcriptionServiceNotConfigured(.mm2t), .summaryServiceNotConfigured(.mm2t):
             String(localized: "Sign in to use your mm2t plan.")
-        case .transcriptionServiceNotConfigured(.elevenLabs): String(localized: "Add your ElevenLabs API key.")
-        case .summaryServiceNotConfigured(.gemini): String(localized: "Add your Gemini API key.")
         case .transcriptionServiceNotConfigured(.server): String(localized: "Set up your transcription server.")
         case .summaryServiceNotConfigured(.openAICompatible): String(localized: "Set the OpenAI-compatible server URL and model name.")
+        case .transcriptionServiceNotConfigured: String(localized: "Set up your transcription provider.")
+        case .summaryServiceNotConfigured: String(localized: "Set up your summary provider.")
         case .hostedPlanCheck(_, let message): message
         case .diarizationModelsMissing: String(localized: "Download the speaker separation model.")
         }

@@ -73,13 +73,16 @@ extension ProgressiveClipTranscriber {
 public struct WindowedStreamingTranscription: StreamingTranscriptionProvider {
     let transcriber: any ClipTranscriber
 
-    public init(_ transcriber: any ClipTranscriber) {
+    private let settledOnly: Bool
+
+    public init(_ transcriber: any ClipTranscriber, settledOnly: Bool = false) {
+        self.settledOnly = settledOnly
         self.transcriber = transcriber
     }
 
     public func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
         try await transcriber.prepare()
-        return WindowedSession(transcriber: transcriber, request: request)
+        return WindowedSession(transcriber: transcriber, request: request, settledOnly: settledOnly)
     }
 }
 
@@ -97,7 +100,10 @@ actor WindowedSession: StreamingTranscriptionSession {
     private var worker: Task<Void, Never>?
     private var isClosed = false
 
-    init(transcriber: any ClipTranscriber, request: StreamingTranscriptionRequest) {
+    private let settledOnly: Bool
+
+    init(transcriber: any ClipTranscriber, request: StreamingTranscriptionRequest, settledOnly: Bool = false) {
+        self.settledOnly = settledOnly
         (events, output) = AsyncThrowingStream.makeStream()
         (wakes, wake) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
         self.transcriber = transcriber
@@ -113,6 +119,20 @@ actor WindowedSession: StreamingTranscriptionSession {
     }
 
     func close() async {
+        guard !isClosed else { return }
+        if settledOnly {
+            isClosed = true
+            if let last = window.finish() { settled.append(last) }
+            wake.yield()
+            wake.finish()
+            await worker?.value
+            output.finish()
+            return
+        }
+        await discard()
+    }
+
+    func discard() async {
         isClosed = true
         output.finish()
         worker?.cancel()
@@ -143,6 +163,7 @@ actor WindowedSession: StreamingTranscriptionSession {
 
     private func nextClip() -> ([Float], Bool)? {
         if !settled.isEmpty { return (settled.removeFirst(), true) }
+        guard !settledOnly else { return nil }
         return window.takePartial().map { ($0, false) }
     }
 }
@@ -207,6 +228,11 @@ struct SpeechWindow: Sendable {
     mutating func takePartial() -> [Float]? {
         guard heardSpeech, samples.count - partialMark >= partialStep else { return nil }
         partialMark = samples.count
+        return samples
+    }
+
+    mutating func finish() -> [Float]? {
+        guard heardSpeech else { return nil }
         return samples
     }
 

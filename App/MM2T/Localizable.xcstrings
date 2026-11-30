@@ -1,6 +1,136 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "My plan" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我的方案"
+          }
+        }
+      }
+    },
+    "OpenAI LLM server" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 的 LLM 伺服器"
+          }
+        }
+      }
+    },
+    "Provider" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "供應商"
+          }
+        }
+      }
+    },
+    "Choose a provider" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇供應商"
+          }
+        }
+      }
+    },
+    "Local" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機"
+          }
+        }
+      }
+    },
+    "Cloud services" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端服務"
+          }
+        }
+      }
+    },
+    "Set up your transcription provider." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請設定轉錄供應商。"
+          }
+        }
+      }
+    },
+    "Set up your summary provider." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請設定摘要供應商。"
+          }
+        }
+      }
+    },
+    "Caption service" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時字幕服務"
+          }
+        }
+      }
+    },
+    "Automatic" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
+    "Azure Speech resource name" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Speech 資源名稱"
+          }
+        }
+      }
+    },
+    "Model Studio workspace hostname" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model Studio 工作空間主機名稱"
+          }
+        }
+      }
+    },
+    "Choose your transcription and AI providers, billed to your accounts." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自行選擇轉錄與 AI 服務，由各供應商向你的帳戶計費。"
+          }
+        }
+      }
+    },
     "· Now" : {
       "localizations" : {
         "zh-Hant" : {
@@ -28,16 +158,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ · %2$lld / %3$lld 分鐘"
-          }
-        }
-      }
-    },
-    "%@ · %lld models" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · %lld 個模型"
           }
         }
       }
@@ -509,26 +629,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入「提醒事項」"
-          }
-        }
-      }
-    },
-    "Add your ElevenLabs API key." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請新增你的 ElevenLabs API 金鑰。"
-          }
-        }
-      }
-    },
-    "Add your Gemini API key." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請新增你的 Gemini API 金鑰。"
           }
         }
       }
@@ -1898,16 +1998,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯詞彙"
-          }
-        }
-      }
-    },
-    "ElevenLabs and Gemini, billed to your accounts." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ElevenLabs 與 Gemini，費用由你的帳戶支付。"
           }
         }
       }
@@ -4841,16 +4931,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字幕"
-          }
-        }
-      }
-    },
-    "Summaries" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "摘要"
           }
         }
       }

@@ -1,0 +1,78 @@
+import Foundation
+import Testing
+@testable import MM2TCore
+@testable import MM2TProviders
+
+@Suite struct CloudSpeechTests {
+    let root = URL(string: "https://provider.example/v1")!
+    let file = AudioFile.Upload(data: Data([0]), filename: "test.wav", mimeType: "audio/wav")
+
+    @Test func grokAndAzureConvertSpeakerTimes() async throws {
+        for service in [Service.grok, .microsoft] {
+            let body = service == .grok
+                ? #"{"text":"Hello","words":[{"text":"Hello","start":1,"end":1.5,"speaker":2}]}"#
+                : #"{"phrases":[{"text":"Hello","offsetMilliseconds":1000,"durationMilliseconds":500,"speaker":2}]}"#
+            let server = StubServer(status: 200, body: body)
+            let client = CloudTranscription(endpoint: .init(service: service, url: root, model: ""), key: Secret("test"),
+                                            language: .english, session: server.session)
+            let result = try await client.transcribe(file, hints: ["mm2t"], speakers: true)
+            #expect(result == .labeled([.init(.init("Hello", 1, 1.5), speaker: ClusterID("2"))]))
+            let request = try #require(server.requests.first)
+            if service == .grok { #expect(request.field("keyterm") == ["mm2t"]); #expect(request.url.lastPathComponent == "stt") }
+            else { #expect(request.field("definition").first?.contains("en-US") == true) }
+        }
+    }
+
+    @Test(arguments: [true, false]) func sonioxReleasesJobAndFile(success: Bool) async throws {
+        let server = StubServer { request in
+            if request.method == "DELETE" { return .status(204, "") }
+            switch request.url.lastPathComponent {
+            case "files": return .status(201, #"{"id":"audio"}"#)
+            case "transcriptions": return .status(201, #"{"id":"job"}"#)
+            case "job": return .status(200, success ? #"{"status":"completed"}"# : #"{"status":"error"}"#)
+            default: return .status(200, #"{"tokens":[{"text":"trans","start_ms":0,"end_ms":200},{"text":"cript","start_ms":200,"end_ms":500},{"text":" ready","start_ms":600,"end_ms":800}]}"#)
+            }
+        }
+        let client = CloudTranscription(endpoint: .init(service: .soniox, url: root, model: "stt-async-v6"), key: Secret("test"),
+                                        language: .auto, session: server.session)
+        if success {
+            let result = try await client.transcribe(file, hints: [], speakers: false)
+            #expect(result == .unlabeled([TimedWord("transcript", 0, 0.5), TimedWord(" ready", 0.6, 0.8)]))
+        } else {
+            await #expect(throws: ProviderError.self) { try await client.transcribe(file, hints: [], speakers: false) }
+        }
+        #expect(server.requests.filter { $0.method == "DELETE" }.map(\.url.lastPathComponent) == ["job", "audio"])
+    }
+
+    @Test func sonioxReplacesInterimAndCommitsOnceAtEndpoint() throws {
+        var committed = ""
+        func events(_ body: String) throws -> [StreamingTranscriptEvent] {
+            try JSONDecoder().decode(CaptionFrame.self, from: Data(body.utf8)).events(service: .soniox, committed: &committed)
+        }
+        #expect(try events(#"{"tokens":[{"text":"今天","is_final":true},{"text":"好","is_final":false}]}"#) == [.partial("今天好")])
+        #expect(try events(#"{"tokens":[{"text":"開會","is_final":true},{"text":"<end>","is_final":true}]}"#) == [.final("今天開會")])
+        #expect(try events(#"{"finished":true}"#).isEmpty)
+    }
+}
+
+@Suite struct CloudLanguageModelTests {
+    @Test(arguments: [Service.openAI, .claude, .grok, .deepSeek, .qwen])
+    func cloudRequestsUseTheSelectedModelAndItsStructuredFormat(service: Service) async throws {
+        let server = StubServer(status: 200, body: #"{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}"#)
+        let client = OpenAICompatibleLLM(baseURL: URL(string: "https://llm.example/v1")!, apiKey: Secret("selected"),
+                                         model: "chosen", session: server.session, cloudService: service)
+        #expect(try await client.generate(system: "Return JSON", input: "sample", schema: .dict([])) == "{}")
+        let request = try #require(server.requests.first)
+        #expect(request.url.path == "/v1/chat/completions")
+        #expect(request.headers["Authorization"] == "Bearer selected")
+        let body = try #require(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+        #expect(body["model"] as? String == "chosen")
+        let format = body["response_format"] as? [String: Any]
+        switch service {
+        case .claude: #expect(format == nil && request.bodyText.contains("JSON Schema"))
+        case .qwen, .deepSeek: #expect(format?["type"] as? String == "json_object")
+        default: #expect(format?["type"] as? String == "json_schema")
+        }
+        #expect(body["stream"] as? Bool == false)
+    }
+}

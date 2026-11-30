@@ -197,7 +197,7 @@ public final class AppController {
                 if case .ready(let configured)? = try? pipelineSetup.build(current, accountURL: accountURL) {
                     if let gemini = configured.llm as? GeminiLLM {
                         pipeline = configured.withLLM(gemini.forRecording())
-                    } else if current.summaryService == .openAICompatible, let compatible = configured.llm as? OpenAICompatibleLLM {
+                    } else if current.summaryService != .mm2t, let compatible = configured.llm as? OpenAICompatibleLLM {
                         pipeline = configured.withLLM(compatible.forRecording())
                     } else { pipeline = configured }
                 } else { pipeline = nil }
@@ -209,16 +209,8 @@ public final class AppController {
                     transcription = TranscriptionChain([route])
                 }
                 guard let chain = LiveTranscriber.recordingChain(transcription) else { return nil }
-                let transcriptionCredential: Credential? = switch current.transcriptionService {
-                case .elevenLabs: .elevenLabsAPIKey
-                case .server: .selfHostedToken
-                case .mm2t: nil // HostedAuthorization handles token rotation.
-                }
-                let summaryCredential: Credential? = switch current.summaryService {
-                case .gemini: .geminiAPIKey
-                case .openAICompatible: .openAICompatibleAPIKey
-                case .mm2t: nil // HostedAuthorization reads the current token for each request.
-                }
+                let transcriptionCredential = current.transcriptionService.connection.credential
+                let summaryCredential = current.summaryService.connection.credential
                 let credentialKinds = [transcriptionCredential, pipeline == nil ? nil : summaryCredential].compactMap { $0 }
                 guard let initialCredentials = try? credentialKinds.map({ try credentials.read($0) }) else { return nil }
                 let accountID = account?.user?.id
@@ -383,7 +375,7 @@ public final class AppController {
 
     public var shouldPrepareBreeze: Bool {
         let selected = settings.settings
-        return selected.liveCaptions && selected.effectiveCaptionModel == .breeze
+        return selected.liveCaptions && selected.captionService.mode != .cloud && selected.effectiveCaptionModel == .breeze
             && setup.offlineModels[.transcription] == .downloaded
     }
 
@@ -397,7 +389,7 @@ public final class AppController {
     public func launch(watchMeetings: Bool = true) async {
         collabAccount?.observeSignIn()
         Task(priority: .utility) {
-            if settings.settings.liveCaptions, settings.settings.effectiveCaptionModel == .breezeCoreML,
+            if settings.settings.liveCaptions, settings.settings.captionService.mode != .cloud, settings.settings.effectiveCaptionModel == .breezeCoreML,
                setup.offlineModels[.breezeCoreML] == .downloaded { await setup.prepareInstalledCoreML() }
             await preparePreferredBreeze()
         }

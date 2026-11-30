@@ -7,36 +7,66 @@ extension ModelService {
         switch self {
         case .mm2t: String(localized: "mm2t plan")
         case .elevenLabs: "ElevenLabs"
+        case .grok: "Grok"
+        case .soniox: "Soniox"
+        case .microsoft: "Microsoft Azure Speech"
+        case .openAI: "OpenAI"
+        case .claude: "Claude"
+        case .deepSeek: "DeepSeek"
+        case .qwen: "Qwen"
         case .gemini: "Gemini"
         case .openAICompatible: String(localized: "OpenAI-compatible server")
         case .transcriptionServer: String(localized: "Transcription server")
         }
     }
 
-    var icon: String {
-        switch self {
-        case .mm2t: "sparkles"
-        case .elevenLabs: "wave-sine"
-        case .gemini: "brand-google"
-        case .openAICompatible, .transcriptionServer: "server"
-        }
-    }
-
     var setupAction: LocalizedStringKey {
         switch self {
         case .mm2t: "Sign in"
-        case .elevenLabs, .gemini: "Add key"
+        case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen: "Add key"
         case .openAICompatible, .transcriptionServer: "Set up"
+        }
+    }
+}
+
+private enum ServiceGroup: CaseIterable, Identifiable {
+    case plan, transcription, summary, llmServer, transcriptionServer
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .plan: String(localized: "My plan")
+        case .transcription: String(localized: "Transcription")
+        case .summary: String(localized: "Summary")
+        case .llmServer: String(localized: "OpenAI LLM server")
+        case .transcriptionServer: String(localized: "Transcription server")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .plan: "sparkles"
+        case .transcription: "microphone"
+        case .summary: "file-text"
+        case .llmServer, .transcriptionServer: "server"
+        }
+    }
+
+    var fixedService: ModelService? {
+        switch self {
+        case .plan: .mm2t
+        case .llmServer: .openAICompatible
+        case .transcriptionServer: .transcriptionServer
+        case .transcription, .summary: nil
         }
     }
 }
 
 struct ModelsServicesPage: View {
     let app: AppController
-    @State private var editor: ModelService?
-    @State private var picker: Job?
+    @State private var editor: ServiceGroup?
+    @State private var selectedProvider: ModelService?
     @State private var modelCache: ModelList?
-    @State private var loadingModels = false
     @State private var listingFailed = false
 
     private enum Job: Hashable { case transcription, summaries }
@@ -52,6 +82,14 @@ struct ModelsServicesPage: View {
     }
 
     var body: some View {
+        if let editor {
+            detail(editor)
+        } else {
+            overview
+        }
+    }
+
+    private var overview: some View {
         VStack(alignment: .leading, spacing: 24) {
             if !app.setup.issues.isEmpty {
                 Panel(title: "Still needed") {
@@ -61,7 +99,13 @@ struct ModelsServicesPage: View {
                             Text(verbatim: Copy.issue(issue))
                             Spacer(minLength: 4)
                             if let service = issue.service {
-                                PillButton(service.setupAction) { editor = service }
+                                PillButton(service.setupAction) {
+                                    let group: ServiceGroup = switch issue {
+                                    case .summaryServiceNotConfigured: .summary
+                                    default: .transcription
+                                    }
+                                    openEditor(ServiceGroup.allCases.first { $0.fixedService == service } ?? group)
+                                }
                             } else {
                                 PillButton("Download") { Task { await app.setup.downloadModels() } }
                                     .disabled(app.setup.models == .downloaded || {
@@ -81,34 +125,44 @@ struct ModelsServicesPage: View {
             }
             Panel(title: "Services") {
                 VStack(spacing: 0) {
-                    ForEach(ModelService.allCases) { service in serviceRow(service) }
+                    ForEach(ServiceGroup.allCases) { service in serviceRow(service) }
                 }
             }
         }
-        .sheet(item: $editor) { service in
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(verbatim: service.title).font(Typo.title)
-                    Spacer()
-                    PillButton("Done") { editor = nil }.keyboardShortcut(.cancelAction)
-                }
-                ServiceEditor(app: app, service: service) { endpoint, models in
-                    modelCache = models.map { ModelList(endpoint: endpoint, models: $0) }
-                }
-                .card()
+    }
+
+    private func detail(_ service: ServiceGroup) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                IconButton("Back", icon: "chevron-left") { editor = nil }
+                Text(verbatim: service.title).font(Typo.heading)
             }
-            .padding(20)
-            .frame(width: 420)
-            .background(Palette.panel)
-            .foregroundStyle(Palette.text)
-            .font(Typo.body)
+            VStack(alignment: .leading, spacing: 12) {
+                if let fixed = service.fixedService {
+                    ServiceEditor(app: app, service: fixed, onModelsChanged: { endpoint, models in
+                        modelCache = models.map { ModelList(endpoint: endpoint, models: $0) }
+                    })
+                } else {
+                    let providers = service == .transcription ? TranscriptionService.cloudProviders.map(\.connection) : SummaryService.cloudProviders.map(\.connection)
+                    ProviderPicker(providers: providers, selection: Binding(get: { selectedProvider }, set: { provider in
+                        selectedProvider = provider
+                        if let provider, configured(provider) { useProvider(provider, group: service) }
+                    }))
+                    if let selectedProvider {
+                        ServiceEditor(app: app, service: selectedProvider, onKeySaved: {
+                            useProvider(selectedProvider, group: service)
+                        }).id(selectedProvider)
+                    }
+                }
+            }
+            .card()
         }
     }
 
     private var transcriptionLabel: String {
         switch settings.transcriptionService {
         case .mm2t: "mm2t"
-        case .elevenLabs: "ElevenLabs"
+        case .elevenLabs, .grok, .soniox, .microsoft: ServiceGroup.transcription.title
         case .server: settings.selfHostedURL?.host() ?? ModelService.transcriptionServer.title
         }
     }
@@ -116,9 +170,14 @@ struct ModelsServicesPage: View {
     private var summaryLabel: String {
         switch settings.summaryService {
         case .mm2t: "mm2t"
-        case .gemini: "Gemini"
+        case .gemini, .openAI, .claude, .grok, .deepSeek, .qwen: ServiceGroup.summary.title
         case .openAICompatible: settings.openAIModel.isEmpty ? ModelService.openAICompatible.title : settings.openAIModel
         }
+    }
+
+    private enum ModelChoice: Hashable {
+        case group(ServiceGroup)
+        case model(String)
     }
 
     private func jobRow(_ job: Job, title: LocalizedStringKey, icon: String, choice: String) -> some View {
@@ -126,82 +185,59 @@ struct ModelsServicesPage: View {
             tile(icon)
             Text(title).font(Typo.bodyStrong)
             Spacer(minLength: 8)
-            Button { picker = job } label: {
-                HStack(spacing: 6) {
-                    Text(verbatim: choice).lineLimit(1).truncationMode(.middle)
-                    Icon("selector", size: 13).foregroundStyle(Palette.secondary)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 28)
-                .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.muted.opacity(0.5), lineWidth: 0.5) }
-            }
-            .buttonStyle(Pressable())
-            .accessibilityLabel(Text(title))
-            .accessibilityValue(choice)
-            .popover(isPresented: Binding(get: { picker == job }, set: { if !$0, picker == job { picker = nil } }), arrowEdge: .top) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if job == .transcription { transcriptionChoices } else { summaryChoices }
-                    }
-                    .padding(8)
-                }
-                .defaultScrollAnchor(.top)
-                .frame(width: 260, height: menuHeight(job))
-                .background(Palette.panel)
-                .dropdownLayer()
-                .task(id: settings.openAIBaseURL) { if job == .summaries { await fetchModels() } }
-            }
+            Dropdown(label: title, options: modelOptions(job),
+                     selection: Binding(get: { currentChoice(job) }, set: { select($0, for: job) }),
+                     placeholder: choice, onOpen: {
+                         if job == .summaries { await fetchModels() }
+                     })
         }
         .frame(height: 44)
     }
 
-    private func menuHeight(_ job: Job) -> CGFloat {
-        guard job == .summaries else { return 190 }
-        let choices = openAIChoices
-        let rows = choices.selectable.count + (choices.unavailable == nil ? 0 : 1)
-        return min(360, 170 + CGFloat(max(1, rows)) * 30 + (loadingModels || listingFailed ? 28 : 0))
+    private func modelOptions(_ job: Job) -> [DropdownOption<ModelChoice>] {
+        let groups: [ServiceGroup] = job == .transcription ? [.plan, .transcription, .transcriptionServer] : [.plan, .summary]
+        var options = groups.map { DropdownOption(id: ModelChoice.group($0), title: $0.title) }
+        if job == .summaries {
+            let choices = openAIChoices
+            if let unavailable = choices.unavailable {
+                options.append(.init(id: .model(unavailable), title: String(localized: "\(unavailable) · Unavailable"), enabled: false))
+            }
+            options += choices.selectable.map { .init(id: .model($0), title: $0) }
+            if listingFailed || choices.selectable.isEmpty {
+                options.append(.init(id: .group(.llmServer), title: ServiceGroup.llmServer.title))
+            }
+        }
+        return options
     }
 
-    private var transcriptionChoices: some View {
-        ForEach(TranscriptionService.allCases, id: \.self) { source in
-            let service = source.connection
-            menuGroup(service) {
-                switch source {
-                case .mm2t: option("mm2t", selected: settings.transcriptionService == source) { choose(source) }
-                case .elevenLabs: option("Scribe", selected: settings.transcriptionService == source) { choose(source) }
-                case .server:
-                    option(settings.selfHostedURL?.host() ?? service.title, selected: settings.transcriptionService == source) { choose(source) }
-                }
+    private func currentChoice(_ job: Job) -> ModelChoice {
+        if job == .transcription {
+            switch settings.transcriptionService {
+            case .mm2t: return .group(.plan)
+            case .server: return .group(.transcriptionServer)
+            default: return .group(.transcription)
             }
+        }
+        switch settings.summaryService {
+        case .mm2t: return .group(.plan)
+        case .openAICompatible: return settings.openAIModel.isEmpty ? .group(.llmServer) : .model(settings.openAIModel)
+        default: return .group(.summary)
         }
     }
 
-    private var summaryChoices: some View {
-        ForEach(SummaryService.allCases, id: \.self) { source in
-            menuGroup(source.connection) {
-                switch source {
-                case .mm2t: option("mm2t", selected: settings.summaryService == source) { choose(source) }
-                case .gemini: option("Gemini", selected: settings.summaryService == source) { choose(source) }
-                case .openAICompatible:
-                    let choices = openAIChoices
-                    if let unavailable = choices.unavailable {
-                        menuButton(Text("\(unavailable) · Unavailable"), selected: false, secondary: true) {}
-                            .disabled(true)
-                    }
-                    ForEach(choices.selectable, id: \.self) { model in
-                        option(model, selected: settings.summaryService == source && settings.openAIModel == model) {
-                            var updated = settings
-                            updated.openAIModel = model
-                            updated.summaryService = source
-                            app.settings.settings = updated
-                            picker = nil
-                        }
-                    }
-                    if loadingModels { ProgressView().controlSize(.mini).padding(.horizontal, 8) }
-                    if listingFailed || (!loadingModels && choices.selectable.isEmpty) { setupOption(source.connection) }
-                }
-            }
+    private func select(_ choice: ModelChoice, for job: Job) {
+        switch choice {
+        case .model(let model):
+            var updated = settings
+            updated.openAIModel = model
+            updated.summaryService = .openAICompatible
+            app.settings.settings = updated
+        case .group(.plan) where configured(.mm2t):
+            if job == .transcription { app.settings.settings.transcriptionService = .mm2t }
+            else { app.settings.settings.summaryService = .mm2t }
+        case .group(.transcriptionServer) where configured(.transcriptionServer):
+            app.settings.settings.transcriptionService = .server
+        case .group(let group): openEditor(group)
         }
     }
 
@@ -211,57 +247,9 @@ struct ModelsServicesPage: View {
             savedModel: listingFailed || knownModels != nil ? settings.openAIModel : "")
     }
 
-    private func menuGroup<Content: View>(_ service: ModelService, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: service.title).font(Typo.caption).foregroundStyle(Palette.secondary).padding(.horizontal, 8)
-            if configured(service) { content() } else { setupOption(service) }
-        }
-    }
-
-    private func setupOption(_ service: ModelService) -> some View {
-        menuButton(Text(service.setupAction), selected: false, secondary: true) {
-            picker = nil
-            editor = service
-        }
-    }
-
-    private func option(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        menuButton(Text(verbatim: name), selected: selected, secondary: false, action: action)
-            .help(name)
-    }
-
-    private func menuButton(_ label: Text, selected: Bool, secondary: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                label.lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                if selected { Icon("check", size: 15).foregroundStyle(Palette.orange) }
-            }
-            .foregroundStyle(secondary ? Palette.secondary : Palette.text)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(selected ? Palette.selected : .clear, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(Pressable())
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func choose(_ service: TranscriptionService) {
-        app.settings.settings.transcriptionService = service
-        picker = nil
-    }
-
-    private func choose(_ service: SummaryService) {
-        app.settings.settings.summaryService = service
-        picker = nil
-    }
-
     private func fetchModels() async {
         listingFailed = false
-        loadingModels = false
         guard let endpoint = settings.openAIBaseURL else { return }
-        loadingModels = true
         do {
             let key = try app.setup.field(.openAICompatibleAPIKey).savedSecret()
             let models = try await OpenAICompatibleLLM(baseURL: endpoint, apiKey: key, model: "").availableModels()
@@ -271,51 +259,49 @@ struct ModelsServicesPage: View {
             guard !Task.isCancelled else { return }
             listingFailed = true
         }
-        loadingModels = false
     }
 
     private func configured(_ service: ModelService) -> Bool {
         app.setup.isConfigured(service, signedIn: app.collabAccount?.user != nil)
     }
 
-    private func serviceRow(_ service: ModelService) -> some View {
-        Button { editor = service } label: {
+    private func activeProvider(_ group: ServiceGroup) -> ModelService? {
+        switch group {
+        case .transcription: TranscriptionService.cloudProviders.contains(settings.transcriptionService) ? settings.transcriptionService.connection : nil
+        case .summary: SummaryService.cloudProviders.contains(settings.summaryService) ? settings.summaryService.connection : nil
+        default: group.fixedService
+        }
+    }
+
+    private func openEditor(_ group: ServiceGroup) {
+        selectedProvider = activeProvider(group)
+        editor = group
+    }
+
+    private func useProvider(_ provider: ModelService, group: ServiceGroup) {
+        guard editor == group, selectedProvider == provider else { return }
+        if group == .transcription, let source = TranscriptionService.cloudProviders.first(where: { $0.connection == provider }) {
+            app.settings.settings.transcriptionService = source
+        } else if group == .summary, let source = SummaryService.cloudProviders.first(where: { $0.connection == provider }) {
+            app.settings.settings.summaryService = source
+        }
+    }
+
+    private func serviceRow(_ group: ServiceGroup) -> some View {
+        Button { openEditor(group) } label: {
             HStack(spacing: 10) {
-                tile(service.icon, highlighted: service == .mm2t)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: service.title).font(Typo.bodyStrong)
-                    if let subtitle = subtitle(service) {
-                        Text(verbatim: subtitle).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
-                    }
-                }
+                tile(group.icon, highlighted: group == .plan)
+                Text(verbatim: group.title).font(Typo.bodyStrong)
                 Spacer()
-                if configured(service) {
-                    Circle().fill(Palette.success).frame(width: 7, height: 7)
-                        .accessibilityLabel("Configured")
-                } else {
-                    Text(service.setupAction).font(Typo.caption).foregroundStyle(Palette.secondary)
-                    Icon("chevron-right", size: 14).foregroundStyle(Palette.secondary)
+                if let service = activeProvider(group), configured(service) {
+                    Circle().fill(Palette.success).frame(width: 7, height: 7).accessibilityLabel("Configured")
                 }
+                Icon("chevron-right", size: 14).foregroundStyle(Palette.secondary)
             }
             .frame(height: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(Pressable())
-    }
-
-    private func subtitle(_ service: ModelService) -> String? {
-        switch service {
-        case .mm2t:
-            guard app.collabAccount?.user != nil else { return nil }
-            return app.collabAccount?.planAndQuotaLabel
-        case .elevenLabs: return String(localized: "Transcription")
-        case .gemini: return String(localized: "Summaries")
-        case .openAICompatible:
-            guard let host = settings.openAIBaseURL?.host() else { return nil }
-            guard let count = cachedModels?.count else { return host }
-            return String(localized: "\(host) · \(count) models")
-        case .transcriptionServer: return settings.selfHostedURL?.host()
-        }
     }
 
     private func tile(_ icon: String, highlighted: Bool = false) -> some View {

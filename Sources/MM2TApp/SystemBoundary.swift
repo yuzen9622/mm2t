@@ -209,6 +209,7 @@ public enum KeyValidation: Hashable, Sendable {
     case hostedTranscription(url: URL, token: Secret)
     case hostedSummaries(url: URL, token: Secret)
     case elevenLabs(Secret)
+    case cloud(CloudEndpoint, Secret)
     case gemini(Secret)
     case selfHosted(url: URL, token: Secret)
     /// `model` is only used when the server has no `/models` route and a one-token completion stands in.
@@ -240,6 +241,7 @@ public struct LiveKeyValidator: KeyValidating {
             await OpenAICompatibleLLM(baseURL: url, apiKey: nil, model: "mm2t", session: session,
                                       authorization: authorization(token)).validateKey()
         case .elevenLabs(let key): await ElevenLabsScribe(apiKey: key).validateKey()
+        case .cloud(let endpoint, let key): await endpoint.validate(key)
         case .gemini(let key): await GeminiLLM(apiKey: key).validateKey()
         case .selfHosted(let url, let token): await SelfHostedTranscription(baseURL: url, token: token).validateKey()
         case .openAICompatible(let url, let key, let model): await OpenAICompatibleLLM(baseURL: url, apiKey: key, model: model).validateKey()
