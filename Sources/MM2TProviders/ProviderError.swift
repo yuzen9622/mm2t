@@ -140,7 +140,7 @@ public struct ProviderError: Error, Equatable, Sendable, CustomStringConvertible
         case .sessionActive:
             String(localized: "Another Mac on this account is transcribing with the mm2t plan. Try again when it finishes.", bundle: .main)
         case .aiQuotaExceeded(.asks):
-            String(localized: "This month's mm2t plan AI requests are used up.", bundle: .main)
+            String(localized: "This question reached an AI limit. Check your monthly question usage in Account settings.", bundle: .main)
         case .aiQuotaExceeded(.auto):
             String(localized: "Summaries with the mm2t plan come with the plan's transcription minutes, and none are left for this meeting.", bundle: .main)
         case .aiQuotaExceeded(.daily):
