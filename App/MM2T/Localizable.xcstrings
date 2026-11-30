@@ -1,6 +1,56 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "This question reached an AI limit. Check your monthly question usage in Account settings." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這題已達 AI 使用上限，可至帳號設定查看本月提問用量。"
+          }
+        }
+      }
+    },
+    "Your account cannot host this meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳號無法主持這場會議"
+          }
+        }
+      }
+    },
+    "Hosted %lld/%lld meetings this month. You can still join other meetings via a link." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月已主持 %lld／%lld 場，仍可透過連結加入其他人的會議"
+          }
+        }
+      }
+    },
+    "Hosted %lld/%lld meetings this month." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月已主持 %lld／%lld 場"
+          }
+        }
+      }
+    },
+    "Start Sharing" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始共享"
+          }
+        }
+      }
+    },
     "My plan" : {
       "localizations" : {
         "zh-Hant" : {
@@ -2252,17 +2302,6 @@
         }
       }
     },
-    "Hosting a room needs a Standard or Pro plan." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主持協作會議室需要 Standard 或 Pro 方案。"
-          }
-        }
-      }
-    },
     "Hours in meetings" : {
       "localizations" : {
         "zh-Hant" : {
@@ -4144,17 +4183,6 @@
         }
       }
     },
-    "Room limit reached (%lld/%lld)." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已達房間上限（%lld／%lld）。"
-          }
-        }
-      }
-    },
     "Said ^[%lld time](inflect: true)" : {
       "localizations" : {
         "zh-Hant" : {
@@ -5373,17 +5401,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這場會議已達 mm2t 方案單場可轉錄的長度，錄音仍保留在本機。"
-          }
-        }
-      }
-    },
-    "This month's mm2t plan AI requests are used up." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本月 mm2t 方案的 AI 請求次數已用完。"
           }
         }
       }

@@ -12,7 +12,7 @@ struct CollabCapsuleRows: View {
         VStack(spacing: 8) {
             commandRow
             if session.room != nil, session.hostBrowserFailed { Text("Couldn’t open the host page.") }
-            if session.allowsRoomCommands, let suggestion = session.suggestion, let card = session.card {
+            if let suggestion = session.suggestion, let card = session.card {
                 VStack(spacing: 6) {
                     HStack(spacing: 10) {
                         Icon(suggestion.kind.icon, size: 16)
@@ -37,11 +37,6 @@ struct CollabCapsuleRows: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .onChange(of: session.allowsRoomCommands) { _, allowed in
-            if !allowed && (session.state == .confirmingStart || session.commandStatus == .input) {
-                session.dismissCommand()
-            }
-        }
         .motion(Motion.reveal, value: session.commandStatus)
         .motion(Motion.reveal, value: session.suggestion != nil)
         .motion(Motion.reveal, value: session.state)
@@ -49,7 +44,8 @@ struct CollabCapsuleRows: View {
 
     @ViewBuilder private var commandRow: some View {
         switch session.state {
-        case .confirmingStart where session.allowsRoomCommands:
+        case .confirmingStart:
+            if let usage = session.hostingUsage { Text(verbatim: usage).font(Typo.caption) }
             HStack(spacing: 10) {
                 Text("Start sharing for this meeting?")
                 CapsulePill("Start", filled: true, action: session.startSharing).keyboardShortcut(.defaultAction)
@@ -66,7 +62,7 @@ struct CollabCapsuleRows: View {
         default:
             switch session.commandStatus {
             case .hidden: EmptyView()
-            case .input where session.allowsRoomCommands:
+            case .input:
                 HStack(spacing: 9) {
                     Icon("sparkles", size: 15).foregroundStyle(.white.opacity(0.65))
                     TextField("Ask to build or change something…", text: $command)
@@ -86,7 +82,6 @@ struct CollabCapsuleRows: View {
                 .frame(width: 420, height: 36)
                 .background(.white.opacity(0.12), in: Capsule())
                 .transition(.opacity.combined(with: .move(edge: .top)))
-            case .input: EmptyView()
             case .listening(let heard):
                 HStack(spacing: 9) {
                     Icon("microphone", size: 15).foregroundStyle(Palette.orange)
@@ -115,11 +110,11 @@ struct CollabCapsuleRows: View {
             case .failed(let error):
                 HStack(spacing: 8) {
                     Icon("alert-triangle", size: 16).foregroundStyle(Palette.danger)
-                    Text(verbatim: error.message).lineLimit(1)
+                    Text(verbatim: error.message).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if error != .service(.planRequired) { CapsulePill("Retry", action: session.retry) }
                     CircleButton("Close", icon: "x", action: session.dismissCommand)
-                }.frame(width: 420, height: 36)
+                }.frame(width: 420).frame(minHeight: 36)
             }
         }
     }

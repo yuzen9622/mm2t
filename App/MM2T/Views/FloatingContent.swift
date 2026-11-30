@@ -63,7 +63,7 @@ struct FloatingContent: View {
     /// the pointer.
     private var staysOpen: Bool {
         if let session = app.capture.collaboration,
-           (session.allowsRoomCommands && (session.suggestion != nil || session.state == .confirmingStart))
+           (session.suggestion != nil || session.state == .confirmingStart)
             || session.commandStatus != .hidden || session.state == .needsSignIn { return true }
         return switch app.capture.state {
         case .prompting, .awaitingMicrophone, .endingSoon, .failed: true
@@ -599,6 +599,9 @@ struct CapsuleBar: View {
                     CollabCopyLink(url: room.shareUrl)
                 }
                 if collaboration.showsCommandButton {
+                    if collaboration.state == .idle, collaboration.commandStatus == .hidden {
+                        CapsulePill("Start Sharing", filled: true, action: collaboration.confirmSharing)
+                    }
                     CircleButton("Voice Command", icon: "microphone", action: collaboration.toggleVoiceCommand)
                     CircleButton("Command", icon: "sparkles", action: collaboration.toggleCommand)
                 }
