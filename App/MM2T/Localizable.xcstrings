@@ -2473,16 +2473,6 @@
         }
       }
     },
-    "Live captions are off" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "即時字幕已關閉"
-          }
-        }
-      }
-    },
     "Loading your calendar…" : {
       "localizations" : {
         "zh-Hant" : {
