@@ -97,6 +97,26 @@
         }
       }
     },
+    "This meeting will be deleted from all your devices and the cloud." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "This meeting will be deleted from all your devices and the cloud." }
+        },
+        "zh-Hant" : {
+          "stringUnit" : { "state" : "translated", "value" : "這場會議會從所有裝置與雲端刪除。" }
+        }
+      }
+    },
+    "This meeting is too large to upload" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "This meeting is too large to upload" }
+        },
+        "zh-Hant" : {
+          "stringUnit" : { "state" : "translated", "value" : "這場會議太大，無法上傳" }
+        }
+      }
+    },
     "Cloud storage is full; this meeting wasn't uploaded" : {
       "localizations" : {
         "en" : {

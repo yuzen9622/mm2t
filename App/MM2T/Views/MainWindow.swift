@@ -309,7 +309,8 @@ struct MainWindow: View {
             .confirmationDialog("Stop cloud sync?", isPresented: .init(
                 get: { stoppingCloudFolder != nil }, set: { if !$0 { stoppingCloudFolder = nil } }),
                 presenting: stoppingCloudFolder) { folder in
-                Button("Stop Sync", role: .destructive) { app.folders.setCloud(false, for: folder.id) }
+                Button("Stop Sync", role: .destructive) { app.setCloudFolder(folder.id, enabled: false) }
+                    .disabled(!app.canDeleteCloudContent(in: folder.id))
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("The cloud copies will be deleted. Meetings on this Mac and your other devices stay.")
@@ -486,11 +487,16 @@ struct MainWindow: View {
                         Button("Edit Folder") { editingFolder = folder }
                         if folder.cloud {
                             Button("Stop Cloud Sync") { stoppingCloudFolder = folder }
+                                .disabled(!app.canDeleteCloudContent(in: folder.id))
                         } else if app.canMakeCloudFolder {
-                            Button("Make Cloud Folder") { app.folders.setCloud(true, for: folder.id) }
+                            Button("Make Cloud Folder") { app.setCloudFolder(folder.id, enabled: true) }
                         }
                         Divider()
-                        Button("Delete Folder", role: .destructive) { expandedFolderIDs.remove(id); app.folders.delete(folder.id) }
+                        Button("Delete Folder", role: .destructive) {
+                            guard app.canDeleteCloudContent(in: folder.id) else { return }
+                            expandedFolderIDs.remove(id); app.folders.delete(folder.id)
+                        }
+                        .disabled(!app.canDeleteCloudContent(in: folder.id))
                     }
                 }
             if expanded {

@@ -20,11 +20,11 @@ import zlib
         private var scripted: [(Data, Int)] = []
         private var gate: CheckedContinuation<Void, Never>?
         private var entered: CheckedContinuation<Void, Never>?
-        private var holdsFirstRequest = false
+        private var heldPath: [String]?
 
         func script(_ text: String, status: Int = 200) { scripted.append((Data(text.utf8), status)) }
         func script(_ data: Data, status: Int = 200) { scripted.append((data, status)) }
-        func holdFirstRequest() { holdsFirstRequest = true }
+        func holdRequest(path: [String] = ["changes"]) { heldPath = path }
         func waitUntilHeld() async {
             if gate != nil { return }
             await withCheckedContinuation { entered = $0 }
@@ -33,12 +33,12 @@ import zlib
         func syncRequest(_ method: String, path: [String], query: [URLQueryItem],
                          body: Data?, gzip: Bool, owner: String) async throws -> (Data, Int) {
             requests.append(Request(method: method, path: path, query: query, body: body, gzip: gzip, owner: owner))
-            if holdsFirstRequest {
-                holdsFirstRequest = false
+            if heldPath == path {
+                heldPath = nil
                 await withCheckedContinuation { gate = $0; entered?.resume(); entered = nil }
             }
             if !scripted.isEmpty { return scripted.removeFirst() }
-            if path == ["changes"] { return (Data(CloudSyncTests.empty.utf8), 200) }
+            if path == ["changes"] { return (Data(CloudSyncTests.empty.replacingOccurrences(of: #""cursor":0"#, with: #""cursor":\#(query.first?.value ?? "0")"#).utf8), 200) }
             throw URLError(.badServerResponse)
         }
     }
@@ -58,6 +58,9 @@ import zlib
         var access: CloudSync.Access?
         var sync: CloudSync!
         var reloads = 0
+        var busyIDs: Set<MeetingID> = []
+        var names: [PersonID: String]
+        var clock: Date?
 
         init(limit: Int? = 200, names: [PersonID: String] = [:]) throws {
             root = try temporaryDirectory()
@@ -65,11 +68,19 @@ import zlib
             folders = try MeetingFolders(file: root.appending(path: "folders.json"))
             library = MeetingLibrary(root: root.appending(path: "meetings"))
             todos = TodoStatus(file: root.appending(path: "todos.json"))
+            self.names = names
             access = limit.map { .init(owner: "test-owner", limit: $0) }
+            try restart()
+        }
+
+        var accountFile: URL { root.appending(path: "cloud-sync-\(access!.owner).json") }
+
+        func restart() throws {
             sync = try CloudSync(http: server, file: file, library: library, folders: folders, todos: todos,
-                                 access: { [weak self] in self?.access }, names: { names }, me: { "本人" }, busy: { _ in false },
+                                 access: { [weak self] in self?.access }, names: { [weak self] in self?.names ?? [:] }, me: { "本人" },
+                                 busy: { [weak self] in self?.busyIDs.contains($0) == true },
                                  remove: { [library] in try await library.deleteCloudDocument($0, replacing: $1) },
-                                 refresh: { [weak self] in self?.reloads += 1 })
+                                 refresh: { [weak self] in self?.reloads += 1 }, now: { [weak self] in self?.clock ?? Date() })
         }
 
         func run() async { sync.trigger(); await sync.waitForIdle() }
@@ -100,7 +111,7 @@ import zlib
 
     private func file(_ meeting: Meeting, in world: World, folder: UUID? = nil) async throws -> UUID {
         let destination = try #require(folder ?? world.folders.create("Work"))
-        #expect(world.folders.setCloud(true, for: destination))
+        #expect(world.sync.enableFolder(destination))
         try await world.library.save(meeting)
         #expect(world.folders.move([meeting.id: destination], origin: .manual))
         return destination
@@ -116,10 +127,12 @@ import zlib
     }
 
     private func change(folder: UUID, meeting: MeetingID, version: Int = 2, deleted: Bool = false, evicted: Bool = false,
-                        reason: String? = nil, folderDeleted: Bool = false, cursor: Int = 1, more: Bool = false) -> String {
+                        reason: String? = nil, folderDeleted: Bool = false, cursor: Int = 1, more: Bool = false,
+                        device: String = "remote", time: String? = nil) -> String {
+        let editedAt = time ?? future
         let fields = reason.map { #", "reason":"\#($0)""# } ?? ""
-        let folders = folderDeleted ? #"{"id":"\#(folder)","editedAt":"\#(future)","deleted":true}"# : ""
-        return #"{"folders":[\#(folders)],"meetings":[{"id":"\#(meeting)","folderId":"\#(folder)","editedAt":"\#(future)","version":\#(version),"deleted":\#(deleted),"evicted":\#(evicted)\#(fields)}],"cursor":\#(cursor),"hasMore":\#(more)}"#
+        let folders = folderDeleted ? #"{"id":"\#(folder)","editedAt":"\#(editedAt)","deviceId":"\#(device)","deleted":true}"# : ""
+        return #"{"folders":[\#(folders)],"meetings":[{"id":"\#(meeting)","folderId":"\#(folder)","editedAt":"\#(editedAt)","deviceId":"\#(device)","version":\#(version),"deleted":\#(deleted),"evicted":\#(evicted)\#(fields)}],"cursor":\#(cursor),"hasMore":\#(more)}"#
     }
 
     private struct Reply: Encodable {
@@ -135,7 +148,7 @@ import zlib
         try Data(#"{"folders":[{"id":"\#(id)","name":"Old"}],"placements":[],"batches":[]}"#.utf8).write(to: file)
         let folders = try MeetingFolders(file: file)
         #expect(folders.folders == [.init(id: id, name: "Old", cloud: false)])
-        #expect(folders.setCloud(true, for: id))
+        #expect(folders.setCloud(true, for: id, owner: "test-owner"))
         #expect(try MeetingFolders(file: file).folders.first?.cloud == true)
         let encoded = #"{"name":"standard","status":"active","period":{"end":"2026-12-31T00:00:00Z"},"minutes":{"limit":300,"usedSeconds":0},"ai":{"asksUsed":0},"storedMeetings":{"limit":200}}"#
         let plan = try JSONDecoder().decode(CollabPlan.self, from: Data(encoded.utf8))
@@ -188,7 +201,7 @@ import zlib
         #expect((speakers[0]["embeddings"] as? [Any])?.isEmpty == true)
         #expect(speakers[0]["briefEmbeddings"] == nil)
         #expect((uploaded["suggestions"] as? [String: Any])?["items"] as? [String] == [])
-        let persisted = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: world.file)) as? [String: Any])
+        let persisted = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: world.accountFile)) as? [String: Any])
         #expect(object["deviceId"] as? String == persisted["deviceId"] as? String)
     }
 
@@ -199,7 +212,8 @@ import zlib
         let remote = try self.meeting(id: meeting.id, title: "Remote")
         await world.server.script(Self.empty)
         await world.server.script("{}")
-        await world.server.script(#"{"error":"stale","version":2,"editedAt":"\#(future)"}"#, status: 409)
+        await world.server.script(#"{"error":"stale","version":2,"editedAt":"\#(future)","deviceId":"remote"}"#, status: 409)
+        await world.server.script(change(folder: folder, meeting: meeting.id))
         await world.server.script(try CloudSync.encoder().encode(Reply(version: 2, editedAt: Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(future), folderId: folder,
                                   doc: .init(meeting: remote.cloudDocument(names: [person: "王小明"]), todoDone: [1]))))
         await world.run()
@@ -222,7 +236,7 @@ import zlib
         await world.server.script("{}")
         await world.server.script(#"{"error":"\#(code)"}"#, status: code == "meeting_too_large" ? 413 : 409)
         await world.run()
-        #expect(world.sync.status(of: meeting.id) == (code == "evicted" ? .evicted : .notInCloud))
+        #expect(world.sync.status(of: meeting.id) == (code == "evicted" ? .evicted : (code == "meeting_too_large" ? .tooLarge : .notInCloud)))
         await world.run()
         #expect(await world.server.requests.filter { $0.path.first == "meetings" }.count == 1)
         let noFolder: UUID? = nil
@@ -239,7 +253,7 @@ import zlib
         let meeting = try meeting()
         let folder = try await uploadFirst(meeting, in: world)
         await world.server.script(change(folder: folder, meeting: meeting.id, deleted: true, reason: "moved", more: true))
-        await world.server.script(#"{"folders":[{"id":"\#(folder)","editedAt":"\#(future)","deleted":true}],"meetings":[],"cursor":2,"hasMore":false}"#)
+        await world.server.script(#"{"folders":[{"id":"\#(folder)","editedAt":"\#(future)","deviceId":"remote","deleted":true}],"meetings":[],"cursor":2,"hasMore":false}"#)
         await world.run()
         #expect(world.folders.folders.first?.cloud == false)
         #expect(world.folders.folder(of: meeting.id) == folder)
@@ -247,18 +261,84 @@ import zlib
         #expect(await world.server.requests.last?.query.first == URLQueryItem(name: "since", value: "1"))
     }
 
-    @Test(arguments: ["moved", "deleted", "evicted"])
-    func meetingTombstonesKeepUnfileOrDelete(_ kind: String) async throws {
+    @Test(arguments: ["moved", "evicted"])
+    func movedAndEvictedTombstonesKeepLocalMeeting(_ kind: String) async throws {
         let world = try World()
-        let meeting = try meeting()
-        let folder = try await uploadFirst(meeting, in: world)
-        await world.server.script(change(folder: folder, meeting: meeting.id, deleted: kind != "evicted", evicted: kind == "evicted",
-                                        reason: kind == "evicted" ? nil : kind))
+        let entry = try meeting()
+        let folder = try await uploadFirst(entry, in: world)
+        await world.server.script(change(folder: folder, meeting: entry.id, deleted: kind == "moved", evicted: kind == "evicted",
+                                        reason: kind == "moved" ? kind : nil))
         await world.run()
-        let local = try await world.library.indexRecord(meeting.id)
-        #expect((local != nil) == (kind != "deleted"))
-        #expect(world.folders.folder(of: meeting.id) == (kind == "evicted" ? folder : nil))
-        if kind == "evicted" { #expect(world.sync.status(of: meeting.id) == .evicted) }
+        #expect(try await world.library.indexRecord(entry.id) != nil)
+        #expect(world.folders.folder(of: entry.id) == (kind == "evicted" ? folder : nil))
+        if kind == "evicted" { #expect(world.sync.status(of: entry.id) == .evicted) }
+    }
+
+    @Test(arguments: [false, true])
+    func remoteDeletionMovesBothRecordingTracksToTrash(_ evicted: Bool) async throws {
+        let world = try World()
+        let entry = try meeting()
+        let folder = try await uploadFirst(entry, in: world)
+        let files = FileManager.default
+        let mic = await world.library.audioURL(entry, track: .me)
+        let remote = await world.library.audioURL(entry, track: .remote)
+        let micData = Data("microphone fixture".utf8), remoteData = Data("remote fixture".utf8)
+        try micData.write(to: mic)
+        try remoteData.write(to: remote)
+        let trash = try files.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: mic, create: false)
+            .appending(path: entry.id.description)
+        defer { try? files.removeItem(at: trash) }
+        await world.server.script(change(folder: folder, meeting: entry.id, deleted: true, evicted: evicted, reason: "deleted"))
+        await world.run()
+        #expect(try await world.library.indexRecord(entry.id) == nil)
+        #expect(try Data(contentsOf: trash.appending(path: mic.lastPathComponent)) == micData)
+        #expect(try Data(contentsOf: trash.appending(path: remote.lastPathComponent)) == remoteData)
+    }
+
+    @Test func purgeLeavesFolderLocalUntilExplicitlyEnabledAndReuploadsUntouchedContent() async throws {
+        let world = try World()
+        let entry = try meeting()
+        let folder = try await uploadFirst(entry, in: world)
+        world.access = .init(owner: "test-owner", limit: 0)
+        await world.server.script(change(folder: folder, meeting: entry.id, deleted: true, reason: "moved", folderDeleted: true))
+        await world.run()
+        #expect(world.folders.folders.first?.cloudOwner == nil)
+        #expect(world.folders.folder(of: entry.id) == folder)
+        try world.restart()
+        world.access = .init(owner: "test-owner", limit: 200)
+        await world.run()
+        #expect(await world.server.requests.last?.path == ["changes"])
+        world.clock = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(future).addingTimeInterval(1)
+        #expect(world.sync.enableFolder(folder))
+        await world.server.script(#"{"folders":[],"meetings":[],"cursor":1,"hasMore":false}"#)
+        await world.server.script("{}")
+        await world.server.script(#"{"version":3}"#)
+        await world.run()
+        let uploads = await world.server.requests.filter { $0.method == "PUT" }
+        #expect(uploads.suffix(2).map(\.path) == [["folders", folder.uuidString], ["meetings", entry.id.description]])
+    }
+
+    @Test(arguments: ["meeting_too_large", "payload_too_large"])
+    func oversizedMeetingRetriesAfterAnEditWithoutRefiling(_ code: String) async throws {
+        let world = try World()
+        var entry = try meeting()
+        _ = try await file(entry, in: world)
+        await world.server.script(Self.empty)
+        await world.server.script("{}")
+        await world.server.script(#"{"error":"\#(code)"}"#, status: 413)
+        await world.run()
+        #expect(world.sync.status(of: entry.id) == .tooLarge)
+        #expect(world.sync.notice == .tooLarge)
+        await world.run()
+        #expect(await world.server.requests.filter { $0.path.first == "meetings" }.count == 1)
+        entry.metadata.title = "Smaller replacement"
+        try await world.library.save(entry)
+        await world.server.script(Self.empty)
+        await world.server.script(#"{"version":1}"#)
+        await world.run()
+        #expect(world.sync.status(of: entry.id) == .synced)
+        #expect(world.sync.notice == nil)
+        #expect(await world.server.requests.filter { $0.path.first == "meetings" }.count == 2)
     }
 
     @Test func pullCreatesNewTextOnlyMeetingAndDeduplicatesNames() async throws {
@@ -268,7 +348,7 @@ import zlib
         let folder = UUID()
         let meeting = try meeting(title: "Downloaded")
         let time = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(future)
-        await world.server.script(#"{"folders":[{"id":"\#(folder)","name":"work","editedAt":"\#(future)","deleted":false}],"meetings":[{"id":"\#(meeting.id)","folderId":"\#(folder)","version":1,"editedAt":"\#(future)"}],"cursor":1,"hasMore":false}"#)
+        await world.server.script(#"{"folders":[{"id":"\#(folder)","name":"work","editedAt":"\#(future)","deviceId":"remote","deleted":false}],"meetings":[{"id":"\#(meeting.id)","folderId":"\#(folder)","version":1,"editedAt":"\#(future)","deviceId":"remote"}],"cursor":1,"hasMore":false}"#)
         await world.server.script(try CloudSync.encoder().encode(Reply(version: 1, editedAt: time, folderId: folder,
                                   doc: .init(meeting: meeting.cloudDocument(names: [:]), todoDone: [0]))))
         await world.run()
@@ -307,12 +387,15 @@ import zlib
             return (request.path.last!, json["reason"])
         })
         #expect(reasons == [first.id.description: "moved", second.id.description: "deleted"])
-        #expect(world.folders.setCloud(false, for: folder))
+        #expect(world.folders.setCloud(false, for: folder, owner: nil))
         await world.server.script(Self.empty)
         await world.server.script("{}", status: 204)
         await world.run()
         let last = await world.server.requests.last
-        #expect(last?.method == "DELETE" && last?.path == ["folders", folder.uuidString] && last?.body == nil)
+        #expect(last?.method == "DELETE" && last?.path == ["folders", folder.uuidString])
+        let data = try #require(last?.body)
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+        #expect(Set(body.keys) == ["editedAt", "deviceId"])
         #expect(try await world.library.indexRecord(first.id) != nil)
     }
 
@@ -328,8 +411,8 @@ import zlib
         let removal = try #require(await world.server.requests.last?.body)
         let body = try #require(JSONSerialization.jsonObject(with: removal) as? [String: String])
         let timestamp = try #require(body["editedAt"])
-        await world.server.script(change(folder: cloud, meeting: meeting.id, deleted: true, reason: "moved")
-            .replacingOccurrences(of: future, with: timestamp))
+        await world.server.script(change(folder: cloud, meeting: meeting.id, deleted: true, reason: "moved",
+                                         device: try #require(body["deviceId"]), time: timestamp))
         await world.run()
         #expect(world.folders.folder(of: meeting.id) == local)
     }
@@ -349,7 +432,7 @@ import zlib
 
     @Test func simultaneousTriggersScheduleExactlyOneFollowUp() async throws {
         let world = try World()
-        await world.server.holdFirstRequest()
+        await world.server.holdRequest()
         world.sync.trigger()
         await world.server.waitUntilHeld()
         for _ in 0..<8 { world.sync.trigger() }
@@ -360,31 +443,294 @@ import zlib
     }
 
     @Test(arguments: [0, nil] as [Int?])
-    func noRequestsWithoutPlanOrSignIn(_ limit: Int?) async throws {
+    func onlyWritesRequirePlanAndReadsDoNotReportForbidden(_ limit: Int?) async throws {
         let world = try World(limit: limit)
-        _ = try await file(meeting(), in: world)
+        let folder = try #require(world.folders.create("Local"))
+        #expect(!world.sync.enableFolder(folder))
+        await world.server.script("{}", status: 403)
         await world.run()
-        #expect(await world.server.requests.isEmpty)
+        #expect(world.sync.notice == nil)
+        #expect(await world.server.requests.map(\.method) == (limit == nil ? [] : ["GET"]))
     }
 
-    @Test func switchingAccountsNeverRepublishesAnotherAccountsFolders() async throws {
+    @Test func switchingAccountsDetachesFoldersAndDiscardsOfflineAndQueuedChanges() async throws {
         let world = try World()
-        let meeting = try meeting()
-        _ = try await uploadFirst(meeting, in: world)
-        let count = await world.server.requests.count
+        let existing = try meeting()
+        let folder = try await uploadFirst(existing, in: world)
+        let removed = try #require(world.folders.create("Removed"))
+        #expect(world.sync.enableFolder(removed))
+        await world.server.script(Self.empty)
+        await world.server.script("{}")
+        await world.run()
+        #expect(world.folders.setCloud(false, for: removed, owner: nil))
+        world.access = nil
+        world.sync.accountChanged()
+        let offline = try meeting()
+        try await world.library.save(offline)
+        #expect(world.folders.move([offline.id: folder], origin: .manual))
+        world.access = .init(owner: "different-owner", limit: 200)
+        try world.restart()
+        await world.run()
+        #expect(world.sync.canEnable)
+        #expect(world.folders.folders.first(where: { $0.id == folder }) == .init(id: folder, name: "Work"))
+        #expect(FileManager.default.fileExists(atPath: world.accountFile.path))
+        let other = try meeting()
+        try await world.library.save(other)
+        #expect(world.folders.move([other.id: folder], origin: .manual))
+        let before = await world.server.requests.count
+        world.access = .init(owner: "test-owner", limit: 200)
+        await world.server.script(#"{"folders":[{"id":"\#(folder)","name":"Work","editedAt":"\#(future)","deviceId":"remote"}],"meetings":[],"cursor":1,"hasMore":false}"#)
+        await world.run()
+        #expect(await world.server.requests.dropFirst(before).map(\.method) == ["GET"])
+        #expect(world.folders.folders.first(where: { $0.id == folder })?.cloud == false)
+        #expect(world.sync.enableFolder(folder))
+        #expect(world.folders.folders.first(where: { $0.id == folder })?.cloudOwner == "test-owner")
+    }
+
+    @Test func switchingInFlightDoesNotApplyOldAccountsResponse() async throws {
+        let world = try World()
+        let folder = UUID()
+        await world.server.script(#"{"folders":[{"id":"\#(folder)","name":"A only","editedAt":"\#(future)","deviceId":"remote"}],"meetings":[],"cursor":1,"hasMore":false}"#)
+        await world.server.holdRequest()
+        world.sync.trigger()
+        await world.server.waitUntilHeld()
         world.access = .init(owner: "different-owner", limit: 200)
         world.sync.accountChanged()
-        await world.run()
-        #expect(!world.sync.canEnable)
-        #expect(await world.server.requests.count == count)
+        await world.server.release()
+        await world.sync.waitForIdle()
+        #expect(!world.folders.folders.contains { $0.id == folder })
+        #expect(await world.server.requests.map(\.owner) == ["test-owner", "different-owner"])
     }
 
-    @Test func newerLocalEditsDoNotGetOverwrittenByAnOlderPull() throws {
-        let older = Date(timeIntervalSince1970: 1_000)
-        let newer = older.addingTimeInterval(3)
-        #expect(!CloudSync.shouldDownload(remote: older, local: newer))
-        #expect(CloudSync.shouldDownload(remote: newer, local: older))
-        #expect(CloudSync.shouldDownload(remote: newer, local: nil))
+    @Test func deferredDownloadSurvivesRestartAndCursorProgress() async throws {
+        let world = try World()
+        let existing = try meeting()
+        let folder = try await uploadFirst(existing, in: world)
+        let remote = try meeting(id: existing.id, title: "Recovered after busy")
+        let body = try reply(remote, folder: folder, version: 2)
+        await world.server.script(change(folder: folder, meeting: existing.id))
+        await world.server.script(body)
+        await world.server.holdRequest(path: ["meetings", existing.id.description])
+        world.sync.trigger()
+        await world.server.waitUntilHeld()
+        world.busyIDs.insert(existing.id)
+        await world.server.release()
+        await world.sync.waitForIdle()
+        #expect(try await world.library.meeting(existing.id).metadata.title == "Local")
+        try world.restart()
+        world.busyIDs.removeAll()
+        await world.server.script(#"{"folders":[],"meetings":[],"cursor":2,"hasMore":false}"#)
+        await world.server.script(body)
+        await world.run()
+        #expect(try await world.library.meeting(existing.id).metadata.title == "Recovered after busy")
+        let requests = await world.server.requests
+        #expect(requests.dropLast().last?.query.first?.value == "1")
+    }
+
+    @Test func downloadResumesAfterDocumentWasWrittenButPlacementWasNotSaved() async throws {
+        let world = try World()
+        let entry = try meeting(title: "Imported")
+        let folder = UUID()
+        await world.server.script(#"{"folders":[{"id":"\#(folder)","name":"Cloud","editedAt":"\#(future)","deviceId":"remote"}],"meetings":[{"id":"\#(entry.id)","folderId":"\#(folder)","version":1,"editedAt":"\#(future)","deviceId":"remote"}],"cursor":1,"hasMore":false}"#)
+        await world.server.script("{}", status: 403)
+        await world.run()
+        let time = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(future)
+        let state = try Data(contentsOf: world.accountFile)
+        var checkpoint = try #require(JSONSerialization.jsonObject(with: state) as? [String: Any])
+        checkpoint["meetings"] = [entry.id.description: ["state": "pending", "applyingVersion": 1]]
+        try JSONSerialization.data(withJSONObject: checkpoint).write(to: world.accountFile)
+        #expect(try await world.library.restoreCloudDocument(entry, editedAt: time, replacing: nil))
+        #expect(world.folders.folder(of: entry.id) == nil)
+        try world.restart()
+        await world.server.script(#"{"folders":[],"meetings":[],"cursor":1,"hasMore":false}"#)
+        await world.server.script(try reply(entry, folder: folder, version: 1))
+        await world.run()
+        #expect(world.folders.folder(of: entry.id) == folder)
+        #expect(world.sync.status(of: entry.id) == .synced)
+    }
+
+    @Test func unknownSourcePutOutcomeStillProtectsSourceFolderUntilMoveCommits() async throws {
+        let world = try World()
+        let entry = try meeting()
+        let source = try await file(entry, in: world)
+        await world.server.script(Self.empty)
+        await world.server.script("{}")
+        await world.server.script("{}", status: 500)
+        await world.run()
+        let destination = try #require(world.folders.create("Destination"))
+        #expect(world.sync.enableFolder(destination))
+        #expect(world.folders.move([entry.id: destination], origin: .manual))
+        #expect(world.folders.setCloud(false, for: source, owner: nil))
+        try world.restart()
+        await world.server.script(Self.empty)
+        await world.server.script("{}")
+        await world.server.script("{}", status: 500)
+        await world.run()
+        #expect(!(await world.server.requests.contains { $0.method == "DELETE" }))
+        await world.server.script(Self.empty)
+        await world.server.script(#"{"version":2}"#)
+        await world.server.script("{}", status: 204)
+        await world.run()
+        #expect(await world.server.requests.suffix(2).map(\.method) == ["PUT", "DELETE"])
+    }
+
+    @Test(arguments: [204, 404, 500])
+    func failedOrIdempotentDeletesDoNotBlockAndOnlyFailuresRetry(_ status: Int) async throws {
+        let world = try World()
+        let ordered = try [meeting(), meeting()].sorted { $0.id.description < $1.id.description }
+        let folder = try await uploadFirst(ordered[0], in: world)
+        _ = try await file(ordered[1], in: world, folder: folder)
+        await world.server.script(Self.empty)
+        await world.server.script(#"{"version":1}"#)
+        await world.run()
+        for entry in ordered { #expect(world.folders.move([entry.id: nil], origin: .manual)) }
+        world.access = .init(owner: "test-owner", limit: 0)
+        await world.server.script("{}", status: 403)
+        await world.server.script("{}", status: status)
+        await world.server.script("{}", status: 204)
+        await world.run()
+        let firstRun = await world.server.requests.filter { $0.method == "DELETE" }
+        #expect(firstRun.map { $0.path.last } == ordered.map { $0.id.description })
+        if status != 500 { #expect(world.sync.notice == nil) }
+        if status == 500 {
+            await world.server.script(Self.empty)
+            await world.server.script("{}", status: 204)
+        }
+        await world.run()
+        #expect(await world.server.requests.filter { $0.method == "DELETE" }.count == (status == 500 ? 3 : 2))
+    }
+
+    @Test func movePutSucceedsBeforeSourceFolderDeleteEvenAfterFailure() async throws {
+        let world = try World()
+        let existing = try meeting()
+        let source = try await uploadFirst(existing, in: world)
+        let destination = try #require(world.folders.create("Destination"))
+        #expect(world.sync.enableFolder(destination))
+        #expect(world.folders.move([existing.id: destination], origin: .manual))
+        #expect(world.folders.setCloud(false, for: source, owner: nil))
+        await world.server.script(Self.empty)
+        await world.server.script("{}")
+        await world.server.script("{}", status: 500)
+        await world.run()
+        #expect(!(await world.server.requests.contains { $0.method == "DELETE" }))
+        world.access = .init(owner: "test-owner", limit: 0)
+        await world.run()
+        #expect(!(await world.server.requests.contains { $0.method == "DELETE" }))
+        world.access = .init(owner: "test-owner", limit: 200)
+        await world.server.script(Self.empty)
+        await world.server.script(#"{"version":2}"#)
+        await world.server.script("{}", status: 404)
+        await world.run()
+        let operations = await world.server.requests.suffix(2)
+        #expect(operations.map(\.method) == ["PUT", "DELETE"])
+        #expect(operations.map { $0.path.last } == [existing.id.description, source.uuidString])
+        await world.run()
+        #expect(await world.server.requests.filter { $0.method == "DELETE" }.count == 1)
+    }
+
+    @Test func staleFolderDeleteReconcilesAgainstWinningDevice() async throws {
+        let world = try World()
+        let entry = try meeting()
+        let folder = try await uploadFirst(entry, in: world)
+        world.clock = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(future)
+        #expect(world.folders.setCloud(false, for: folder, owner: nil))
+        await world.server.script(Self.empty)
+        await world.server.script(#"{"error":"stale","editedAt":"\#(future)","deviceId":"zzz-other"}"#, status: 409)
+        await world.server.script(#"{"folders":[{"id":"\#(folder)","name":"Remote rename","editedAt":"\#(future)","deviceId":"zzz-other"}],"meetings":[],"cursor":1,"hasMore":false}"#)
+        await world.run()
+        #expect(world.folders.folders.first?.name == "Remote rename")
+        #expect(world.folders.folders.first?.cloudOwner == "test-owner")
+        #expect(world.folders.folder(of: entry.id) == folder)
+        await world.run()
+        #expect(await world.server.requests.filter { $0.method == "DELETE" }.count == 1)
+        #expect(await world.server.requests.last?.path == ["changes"])
+    }
+
+    @Test(arguments: ["!other", "zzz-other"])
+    func equalMillisecondUsesServerDeviceOrder(_ device: String) async throws {
+        let world = try World()
+        var existing = try meeting()
+        let folder = try await uploadFirst(existing, in: world)
+        existing.metadata.title = "Locally edited"
+        try await world.library.save(existing)
+        let url = world.root.appending(path: "meetings/\(existing.id)/meeting.json")
+        let time = "2040-12-05T12:00:00.002Z"
+        let edited = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(time)
+        try FileManager.default.setAttributes([.modificationDate: edited], ofItemAtPath: url.path)
+        await world.server.script(change(folder: folder, meeting: existing.id, device: device, time: time))
+        let localWins = device == "!other"
+        if localWins {
+            await world.server.script(#"{"version":3}"#)
+        } else {
+            await world.server.script(try reply(meeting(id: existing.id, title: "Remote edit"), folder: folder, version: 2, time: time))
+        }
+        await world.run()
+        #expect(try await world.library.meeting(existing.id).metadata.title == (localWins ? "Locally edited" : "Remote edit"))
+        let request = try #require(await world.server.requests.last)
+        #expect(request.method == (localWins ? "PUT" : "GET"))
+        if localWins {
+            let body = try uploadBody(request)
+            #expect(body["editedAt"] as? String == time)
+        }
+    }
+
+    @Test func peopleRenameWithUnchangedMeetingJSONRetriesAtDetectionTimeUntilAccepted() async throws {
+        let world = try World(names: [person: "Before"])
+        let entry = try meeting()
+        _ = try await uploadFirst(entry, in: world)
+        let modified = try await world.library.indexRecord(entry.id)?.modified
+        let detection = "2040-12-05T12:00:00.002Z"
+        world.clock = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(detection)
+        world.names[person] = "After"
+        await world.server.script(Self.empty)
+        await world.server.script("{}", status: 500)
+        await world.run()
+        let rejected = try #require(await world.server.requests.last)
+        #expect(try uploadBody(rejected)["editedAt"] as? String == detection)
+        #expect((try uploadBody(rejected)["view"] as? [String: Any])?["summaryMarkdown"] as? String == "# Edited After")
+        await world.server.script(Self.empty)
+        await world.server.script(#"{"version":2}"#)
+        await world.run()
+        #expect(await world.server.requests.last?.body == rejected.body)
+        #expect(try await world.library.indexRecord(entry.id)?.modified == modified)
+        await world.run()
+        #expect(await world.server.requests.last?.path == ["changes"])
+    }
+
+    @Test func downloadRestoresForegroundBackgroundMergedEmbeddingsAndOnlyUnnamedSuggestions() async throws {
+        let world = try World()
+        var local = try meeting()
+        local.speakers[0].person = nil
+        let background = SpeakerID("bg"), merged = SpeakerID("merged"), named = SpeakerID("named")
+        let v1 = Embedding([1, 2]), v2 = Embedding([3, 4]), v3 = Embedding([5, 6])
+        local.backgroundSpeakers = [.init(id: background, label: "BG", person: nil, embeddings: [v1], briefEmbeddings: [v2])]
+        local.speakers += [.init(id: merged, label: "Merged", person: nil, embeddings: [v3], briefEmbeddings: [v3]),
+                           .init(id: named, label: "Named", person: nil, embeddings: [], briefEmbeddings: nil)]
+        for id in [background, merged, named] { local.suggestions.items.append(.init(speaker: id, source: .voiceprint(person, similarity: 0.8))) }
+        let folder = try await uploadFirst(local, in: world)
+        var remote = local
+        remote.speakers.removeAll { $0.id == merged }
+        remote.mergedSpeakers[merged] = speaker
+        remote.speakers[1].person = person
+        await world.server.script(change(folder: folder, meeting: local.id))
+        await world.server.script(try reply(remote, folder: folder, version: 2))
+        await world.run()
+        let stored = try await world.library.meeting(local.id)
+        #expect(stored.speakers[0].embeddings == local.speakers[0].embeddings + [v3])
+        #expect(stored.speakers[0].briefEmbeddings == (local.speakers[0].briefEmbeddings ?? []) + [v3])
+        #expect(stored.backgroundSpeakers == local.backgroundSpeakers)
+        #expect(stored.suggestions.items == local.suggestions.items.filter { $0.speaker == speaker || $0.speaker == background })
+    }
+
+    private func reply(_ meeting: Meeting, folder: UUID, version: Int, time: String? = nil) throws -> Data {
+        try CloudSync.encoder().encode(Reply(version: version,
+            editedAt: Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(time ?? future),
+            folderId: folder, doc: .init(meeting: meeting.cloudDocument(names: [:]), todoDone: [])))
+    }
+
+    private func uploadBody(_ request: Request) throws -> [String: Any] {
+        let body = try #require(request.body)
+        return try #require(JSONSerialization.jsonObject(with: gunzip(body)) as? [String: Any])
     }
 
     private func gunzip(_ data: Data) throws -> Data {

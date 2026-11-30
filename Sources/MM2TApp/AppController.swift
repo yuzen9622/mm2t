@@ -50,6 +50,15 @@ public final class AppController {
     let cloudSync: CloudSync?
     public var cloudSyncRevision: Int { cloudSync?.revision ?? 0 }
     public var canMakeCloudFolder: Bool { cloudSync?.canEnable == true }
+    public func canDeleteCloudContent(in id: UUID?) -> Bool {
+        guard let folder = folders.folders.first(where: { $0.id == id && $0.cloud }) else { return true }
+        return cloudSync?.canWriteDeletes(for: folder) == true
+    }
+
+    public func setCloudFolder(_ id: UUID, enabled: Bool) {
+        if enabled { _ = cloudSync?.enableFolder(id) }
+        else if canDeleteCloudContent(in: id) { folders.setCloud(false, for: id, owner: nil) }
+    }
     public let meetings: MeetingListModel
     public let people: VoiceprintsModel
     public let dashboard: DashboardModel
@@ -324,9 +333,8 @@ public final class AppController {
             sync = try account.map { account in
                 try CloudSync(http: account.service, file: paths.root.appending(path: "cloud-sync.json"),
                               library: library, folders: folders, todos: todoStatus, access: { [weak account] in
-                    guard let account, !account.signingOut, let user = account.user,
-                          let limit = account.plan?.storedMeetings?.limit else { return nil }
-                    return .init(owner: user.id, limit: limit)
+                    guard let account, !account.signingOut, let user = account.user else { return nil }
+                    return .init(owner: user.id, limit: account.plan?.storedMeetings?.limit ?? 0)
                 }, names: { await voiceprints.names() }, me: { meetings.meLabel }, busy: { queue.isBusy($0) },
                    failed: { if case .failed = queue.jobs[$0] { true } else { false } },
                    remove: { try await meetings.removeCloudMeeting($0, replacing: $1) }, refresh: { await meetings.reload() })
@@ -336,6 +344,7 @@ public final class AppController {
             folders.errorMessage = CloudSync.Notice.network.message
         }
         cloudSync = sync
+        people.onChanged = { [weak sync] in sync?.trigger() }
         account?.onSyncAccessChanged = { [weak sync] in sync?.accountChanged() }
         queue.onJobFinished = { [weak account, weak sync] in
             sync?.trigger()

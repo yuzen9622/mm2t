@@ -7,11 +7,13 @@ import Observation
         public let id: UUID
         public var name: String
         public var cloud: Bool = false
+        var cloudOwner: String?
 
-        init(id: UUID, name: String, cloud: Bool = false) {
+        init(id: UUID, name: String, cloud: Bool = false, cloudOwner: String? = nil) {
             self.id = id
             self.name = name
             self.cloud = cloud
+            self.cloudOwner = cloudOwner
         }
 
         public init(from decoder: Decoder) throws {
@@ -19,6 +21,7 @@ import Observation
             id = try values.decode(UUID.self, forKey: .id)
             name = try values.decode(String.self, forKey: .name)
             cloud = try values.decodeIfPresent(Bool.self, forKey: .cloud) ?? false
+            cloudOwner = try values.decodeIfPresent(String.self, forKey: .cloudOwner)
         }
     }
     public enum Origin: String, Codable, Sendable { case manual, assistant, automatic }
@@ -87,11 +90,13 @@ import Observation
         next.folders[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return save(next)
     }
-    @discardableResult public func setCloud(_ cloud: Bool, for id: UUID) -> Bool {
+    @discardableResult func setCloud(_ cloud: Bool, for id: UUID, owner: String?) -> Bool {
+        guard !cloud || owner != nil else { return false }
         guard let index = folders.firstIndex(where: { $0.id == id }) else { return false }
         guard folders[index].cloud != cloud else { return true }
         var next = state
         next.folders[index].cloud = cloud
+        next.folders[index].cloudOwner = cloud ? owner : nil
         return save(next)
     }
 

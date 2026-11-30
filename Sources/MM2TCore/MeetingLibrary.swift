@@ -133,8 +133,7 @@ public actor MeetingLibrary {
             !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") && $0 != "meeting.json"
         }) else { throw CocoaError(.fileReadCorruptFile) }
         let url = documentURL(meeting.id)
-        try JSONFile.write(meeting, to: url)
-        try files.setAttributes([.modificationDate: editedAt], ofItemAtPath: url.path)
+        try JSONFile.write(meeting, to: url, modified: editedAt)
         observer?(meeting.id)
         return true
     }
@@ -172,18 +171,18 @@ public actor MeetingLibrary {
     }
 
     /// Removes the document and both audio tracks.
-    public func delete(_ id: MeetingID) throws { try delete(id, synced: false) }
-
-    package func delete(_ id: MeetingID, synced: Bool) throws {
+    public func delete(_ id: MeetingID) throws {
         guard files.fileExists(atPath: documentURL(id).path) else { throw LibraryError.unknownMeeting(id) }
         try files.removeItem(at: directory(id))
         observer?(id)
-        if !synced { syncObserver?(id, true) }
+        syncObserver?(id, true)
     }
 
     package func deleteCloudDocument(_ id: MeetingID, replacing expected: Date) throws -> Bool {
         guard try indexRecord(id)?.modified == expected else { return false }
-        try delete(id, synced: true)
+        try Task.checkCancellation()
+        try files.trashItem(at: directory(id), resultingItemURL: nil)
+        observer?(id)
         return true
     }
 
