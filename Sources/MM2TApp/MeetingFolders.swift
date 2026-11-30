@@ -6,6 +6,20 @@ import Observation
     public struct Folder: Identifiable, Codable, Equatable, Sendable {
         public let id: UUID
         public var name: String
+        public var cloud: Bool = false
+
+        init(id: UUID, name: String, cloud: Bool = false) {
+            self.id = id
+            self.name = name
+            self.cloud = cloud
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decode(UUID.self, forKey: .id)
+            name = try values.decode(String.self, forKey: .name)
+            cloud = try values.decodeIfPresent(Bool.self, forKey: .cloud) ?? false
+        }
     }
     public enum Origin: String, Codable, Sendable { case manual, assistant, automatic }
     private struct Placement: Codable {
@@ -69,6 +83,14 @@ import Observation
         next.folders[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return save(next)
     }
+    @discardableResult public func setCloud(_ cloud: Bool, for id: UUID) -> Bool {
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return false }
+        guard folders[index].cloud != cloud else { return true }
+        var next = state
+        next.folders[index].cloud = cloud
+        return save(next)
+    }
+
     public func delete(_ id: UUID) {
         var next = state
         next.folders.removeAll { $0.id == id }

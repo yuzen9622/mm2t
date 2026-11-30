@@ -56,6 +56,12 @@ public struct CollabPlan: Decodable, Sendable, Equatable {
         }
     }
 
+    public struct StoredMeetings: Decodable, Sendable, Equatable {
+        public let limit: Int?
+        public let used: Int?
+    }
+
+    public let storedMeetings: StoredMeetings?
     public let name: String
     public let status: String
     public let periodEnd: Date
@@ -65,7 +71,7 @@ public struct CollabPlan: Decodable, Sendable, Equatable {
     public let asksUsed: Int
     public let scheduledChange: ScheduledChange?
 
-    private enum CodingKeys: String, CodingKey { case name, status, period, minutes, ai, scheduledChange }
+    private enum CodingKeys: String, CodingKey { case name, status, period, minutes, ai, scheduledChange, storedMeetings }
     private struct Period: Decodable { let end: String }
     private struct Minutes: Decodable { let limit: Int; let usedSeconds: Int }
     private struct AI: Decodable { let asksLimit: Int?; let asksUsed: Int }
@@ -82,6 +88,7 @@ public struct CollabPlan: Decodable, Sendable, Equatable {
         asksLimit = ai.asksLimit
         asksUsed = ai.asksUsed
         scheduledChange = try values.decodeIfPresent(ScheduledChange.self, forKey: .scheduledChange)
+        storedMeetings = try values.decodeIfPresent(StoredMeetings.self, forKey: .storedMeetings)
     }
 
     private static func date(_ value: String) throws -> Date {
