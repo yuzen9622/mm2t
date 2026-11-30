@@ -112,6 +112,7 @@ struct MainWindow: View {
     @State private var foldersExpanded = true
     @State private var filingDrag = FilingDragState()
     @State private var addingFolder = false
+    @State private var stoppingCloudFolder: MeetingFolders.Folder?
     @State private var editingFolder: MeetingFolders.Folder?
     @State private var expandedFolderIDs: Set<UUID?> = []
     @State private var assistant: AssistantModel
@@ -305,6 +306,14 @@ struct MainWindow: View {
                     if app.folders.rename(folder.id, to: name) { editingFolder = nil }
                 }, dismiss: { editingFolder = nil })
             }
+            .confirmationDialog("Stop cloud sync?", isPresented: .init(
+                get: { stoppingCloudFolder != nil }, set: { if !$0 { stoppingCloudFolder = nil } }),
+                presenting: stoppingCloudFolder) { folder in
+                Button("Stop Sync", role: .destructive) { app.folders.setCloud(false, for: folder.id) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("The cloud copies will be deleted. Meetings on this Mac and your other devices stay.")
+            }
             .overlay { settings(isOpen: navigation.settingsOpen) }
         }
         .disabled(navigation.searchOpen)
@@ -452,6 +461,9 @@ struct MainWindow: View {
                     }
                 }.entrance(from: .top, distance: 6)
             }
+            if let message = app.folders.errorMessage {
+                Text(verbatim: message).font(Typo.caption).foregroundStyle(Palette.danger)
+            }
         }.padding(.top, 12)
         .motion(Motion.reveal, value: foldersExpanded)
         .motion(Motion.reveal, value: expandedFolderIDs)
@@ -463,7 +475,7 @@ struct MainWindow: View {
         let selected = section == .meetings && app.folders.selected == id
         let target = FilingTarget.folder(id)
         VStack(alignment: .leading, spacing: 2) {
-            FolderSidebarRow(name: folder?.name ?? String(localized: "Unfiled"), icon: "folder", expanded: expanded,
+            FolderSidebarRow(name: folder?.name ?? String(localized: "Unfiled"), icon: folder?.cloud == true ? "cloud" : "folder", expanded: expanded,
                 selected: selected, accepting: filingDrag.hovered == target, received: filingDrag.received == target) {
                     if expanded && selected && meeting == nil { expandedFolderIDs.remove(id) }
                     else { expandedFolderIDs.insert(id) }
@@ -472,6 +484,11 @@ struct MainWindow: View {
                 .contextMenu {
                     if let folder {
                         Button("Edit Folder") { editingFolder = folder }
+                        if folder.cloud {
+                            Button("Stop Cloud Sync") { stoppingCloudFolder = folder }
+                        } else if app.canMakeCloudFolder {
+                            Button("Make Cloud Folder") { app.folders.setCloud(true, for: folder.id) }
+                        }
                         Divider()
                         Button("Delete Folder", role: .destructive) { expandedFolderIDs.remove(id); app.folders.delete(folder.id) }
                     }

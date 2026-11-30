@@ -60,6 +60,15 @@ struct PlanUsage: View {
                 UsageBar(title: "AI questions this month", value: String(localized: "\(plan.asksUsed) / \(limit)"),
                          fraction: UsageBar.fraction(used: plan.asksUsed, limit: limit))
             }
+            if let stored = plan.storedMeetings, let limit = stored.limit, limit > 0 {
+                HStack {
+                    Text("Cloud meetings")
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(stored.used?.formatted() ?? "—") / \(limit.formatted())")
+                        .monospacedDigit().foregroundStyle(Palette.secondary).fixedSize()
+                }
+                .accessibilityElement(children: .combine)
+            }
             if plan.status == "past_due" {
                 Text("Payment didn't go through.").font(Typo.caption).foregroundStyle(Palette.danger)
             }

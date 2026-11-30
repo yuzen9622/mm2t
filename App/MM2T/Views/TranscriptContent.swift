@@ -23,7 +23,7 @@ struct TranscriptContent: View {
                 LazyVStack(alignment: .leading, spacing: lines == nil ? 10 : 2) {
                     if let lines { lyrics(lines, current: current, translations: translations, focus: focus) } else { NotGenerated() }
                 }
-                .padding(.bottom, 96)
+                .padding(.bottom, model.hasAudio ? 96 : 0)
                 .id(model.selectedView)
                 .transition(.opacity)
             }

@@ -108,7 +108,7 @@ struct MeetingDetailView: View {
             }
             .motion(Motion.page, value: showSpeakers)
         }
-        .task(id: app.queue.revision) {
+        .task(id: [app.queue.revision, app.cloudSyncRevision]) {
             if !openedAtUtterance, todoKey != nil { model.selectedView = .summary }
             await model.load(at: openedAtUtterance ? nil : utterance)
             if !Task.isCancelled { openedAtUtterance = true }
@@ -216,7 +216,7 @@ struct MeetingDetailView: View {
             Banner(icon: "refresh", tone: .info) {
                 Text(Copy.job(job))
                 Spacer()
-                if case .failed = job {
+                if case .failed = job, model.hasAudio {
                     PillButton("Retry") { Task { await model.retry() } }
                 } else if job.isActive {
                     PillButton("Cancel") { model.cancelProcessing() }
@@ -228,13 +228,13 @@ struct MeetingDetailView: View {
             Banner(icon: "alert-triangle", tone: .danger) {
                 Text("\(Copy.step(step)) failed: \(reason)")
                 Spacer()
-                PillButton("Retry") { Task { await model.retry() } }
+                if model.hasAudio { PillButton("Retry") { Task { await model.retry() } } }
             }
         } else if case .pending = model.meeting?.status {
             Banner(icon: "refresh", tone: .info) {
                 Text("This meeting has not been processed.")
                 Spacer()
-                PillButton("Process") { Task { await model.retry() } }
+                if model.hasAudio { PillButton("Process") { Task { await model.retry() } } }
             }
         }
         if model.isStale {
@@ -249,8 +249,9 @@ struct MeetingDetailView: View {
             Banner(icon: "user-question", tone: .danger) {
                 Text("Speaker separation failed: \(failure)")
                 Spacer()
-                PillButton("Separate Again…") { confirmReseparate = true }
-                    .disabled(!model.canReseparate)
+                if model.hasAudio {
+                    PillButton("Separate Again…") { confirmReseparate = true }.disabled(!model.canReseparate)
+                }
             }
         }
     }

@@ -218,7 +218,7 @@ struct MeetingCard: View {
                 Icon("alert-triangle", size: 16).foregroundStyle(Palette.danger)
                 Text(reason).foregroundStyle(Palette.danger).lineLimit(2)
                 Spacer()
-                PillButton("Retry", icon: "refresh", action: process)
+                if row.canProcess { PillButton("Retry", icon: "refresh", action: process) }
             }
         case .needsSetup:
             HStack {
@@ -230,7 +230,7 @@ struct MeetingCard: View {
             HStack {
                 Text(isRecovered ? "Recovered recording" : "Not processed").foregroundStyle(Palette.secondary)
                 Spacer()
-                PillButton("Process", action: process)
+                if row.canProcess { PillButton("Process", action: process) }
             }
         }
     }
