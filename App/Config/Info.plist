@@ -60,9 +60,9 @@
 	<string>tNTCK7RVmn65aCg6F2B+PXGmIN+31W7/5YC2Yu6sQaE=</string>
 
 	<key>MM2TCollabAPIURL</key>
-	<string></string>
+	<string>$(MM2T_COLLAB_API_URL)</string>
 	<key>MM2TCollabWebURL</key>
-	<string></string>
+	<string>$(MM2T_COLLAB_WEB_URL)</string>
 	<key>MM2TAccountWebURL</key>
 	<string></string>
 	<key>MM2TGoogleClientID</key>

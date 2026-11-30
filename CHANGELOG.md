@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-30
+
+### Fixed
+
+- 修正正式版缺少帳號服務網址，導致無法登入及載入「我的 mm2t 方案」。
+- 修正免費方案的即時字幕資格判斷，並保留轉錄音訊視窗。
+- 錄音期間切換輸出裝置時重設回音處理，改善播放聲音的逐字稿比對，並保留可辨識的現場發言。
+
 ## [1.0.0] - 2026-11-29
 
 ### Added
@@ -223,7 +231,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/yuzen9622/mm2t/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/yuzen9622/mm2t/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/yuzen9622/mm2t/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yuzen9622/mm2t/compare/v0.3.0...v0.4.0
