@@ -51,7 +51,7 @@ public actor LiveTranscriber {
     private var words: [Track: [TimedWord]] = [.me: [], .remote: []]
     private var sources: [Track: TranscriptionSource] = [:]
     private var echo: EchoProfile?
-    private var aec: AEC3?
+    private let cleaner = RouteAwareEchoCleaner()
     // STT can fail after AEC3 processed the pair. Retry the PCM, not the adaptive filter.
     private struct PreparedPiece {
         let range: Range<Int>
@@ -368,10 +368,8 @@ public actor LiveTranscriber {
     private func readPiece(_ range: Range<Int>, rate: Int, remoteFrames: Int) throws -> PreparedPiece {
         let mine = try WAVFormat.read(mic, frames: range).samples
         let theirs = try Self.render(remote, range: range, available: remoteFrames)
-        if rate == AEC3.sampleRate, aec == nil { aec = AEC3() }
-        let cleaned = aec?.clean(mic: mine, remote: theirs)
-            ?? EchoCanceller.clean(mic: mine, remote: theirs, sampleRate: rate)
-            ?? EchoCanceller.Result(samples: mine, echo: EchoCanceller.unchangedProfile(mic: mine, sampleRate: rate))
+        let changes = try OutputRouteChanges.read(beside: mic)
+        let cleaned = cleaner.clean(mic: mine, remote: theirs, start: range.lowerBound, rate: rate, changes: changes)
         return PreparedPiece(range: range, mic: cleaned, remote: theirs, rawMicIsSilent: QuietCut.isSilent(mine))
     }
 

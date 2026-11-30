@@ -60,6 +60,10 @@ public actor MeetingLibrary {
         let audio = RecordingAudio(
             micFile: "mic." + recording.micTrack.pathExtension,
             remoteFile: "remote." + recording.remoteTrack.pathExtension)
+        let routeChanges = try OutputRouteChanges.read(beside: recording.micTrack)
+        if !routeChanges.isEmpty {
+            try OutputRouteChanges.write(routeChanges, beside: directory.appending(path: audio.micFile))
+        }
         try files.moveItem(at: recording.micTrack, to: directory.appending(path: audio.micFile))
         try files.moveItem(at: recording.remoteTrack, to: directory.appending(path: audio.remoteFile))
         let meeting = Meeting(id: id, metadata: recording.metadata, audio: audio, highlights: recording.highlights, room: room)

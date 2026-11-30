@@ -100,6 +100,8 @@ final class Resampler {
                  _ body: (UnsafeBufferPointer<Float>, _ buffered: Double) -> Void) {
         guard !samples.isEmpty else { return }
         if inputRate == outputRate {
+            // A later return to the previous rate must start with the new device’s audio.
+            converter = nil
             body(samples, 0)
             return
         }
