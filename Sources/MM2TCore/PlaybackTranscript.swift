@@ -19,13 +19,99 @@ enum PlaybackTranscript {
         }
     }
 
+    /// Hosted ASR may time a whole Chinese sentence at its final syllable on one
+    /// track and time each character separately on the other. Match complete
+    /// words and require evidence over the spoken interval before removing any.
+    private static func sentenceEchoes(mic: [TimedWord], remote: [TimedWord], profile: EchoProfile) -> Set<TimedWord> {
+        func parts(_ words: [TimedWord]) -> [Token] {
+            words.enumerated().compactMap { index, word in
+                let text = word.text.lowercased().filter { $0.isLetter || $0.isNumber }
+                return text.isEmpty ? nil : Token(text: text, word: index, range: word.range)
+            }
+        }
+        let capture = parts(mic), reference = parts(remote)
+        var dropped = Set<TimedWord>()
+        func match(_ sentences: [Token], against words: [Token], sentenceOnMic: Bool) {
+            var first = 0
+            let reach = Alignment.maxUtteranceDuration + Alignment.repeatWindow
+            for sentence in sentences where sentence.range.duration <= Alignment.maxUtteranceDuration
+                && sentence.text.count >= Alignment.repeatRun
+                && sentence.text.unicodeScalars.contains(where: { $0.properties.isIdeographic }) {
+                while first < words.count && words[first].range.end < sentence.range.start - reach { first += 1 }
+                var best: Range<Int>?
+                var bestDistance = Double.infinity
+                for start in first..<words.count {
+                    let onset = words[start].range.start
+                    if onset > sentence.range.end + Alignment.repeatWindow { break }
+                    var remaining = sentence.text[...]
+                    for end in start..<words.count {
+                        let part = words[end]
+                        if end > start && part.range.start - words[end - 1].range.end > EchoProfile.runGap { break }
+                        guard remaining.hasPrefix(part.text) else { break }
+                        remaining = remaining.dropFirst(part.text.count)
+                        guard remaining.isEmpty else { continue }
+                        let span = TimeRange(start: onset, end: max(onset, part.range.end))
+                        let distance = span.distance(to: sentence.range)
+                        if span.duration <= Alignment.maxUtteranceDuration, distance <= Alignment.repeatWindow,
+                           distance < bestDistance {
+                            let spoken = sentenceOnMic ? sentence.range : span
+                            // A recognizer can extend the last character deep into the next
+                            // sound. The other individually timed mic words still have evidence.
+                            let group = words[start...end]
+                            let supportedByWords = !sentenceOnMic && group.count >= Alignment.repeatRun
+                                && group.filter { profile.referenceExplains($0.range) }.count * 2 > group.count
+                            if supportedByWords || profile.referenceExplains(spoken) {
+                                best = start..<(end + 1)
+                                bestDistance = distance
+                            }
+                        }
+                        break
+                    }
+                }
+                guard let best else { continue }
+                if sentenceOnMic { dropped.insert(mic[sentence.word]) }
+                else { dropped.formUnion(words[best].map { mic[$0.word] }) }
+            }
+        }
+        match(reference, against: capture, sentenceOnMic: false)
+        match(capture, against: reference, sentenceOnMic: true)
+        return dropped
+    }
+
+    /// Used only after the mic diarizer completed without detecting a speaker.
+    static func unconfirmedRuns(mic: [TimedWord], remote: [TimedWord], removed: Set<TimedWord>,
+                                profile: EchoProfile) -> [TimeRange] {
+        let words = Alignment.dropping(repeatsOf: remote, from: mic)
+            .filter { !removed.contains($0) }
+        return profile.wordRuns(words).filter { run in
+            let text = Alignment.joined(Array(words[run.indices])).filter { $0.isLetter || $0.isNumber }
+            // A single quiet syllable can be stretched across seconds of silence by ASR.
+            // Keep it in review when neither track supports a speaker turn.
+            if !run.playbackNearby, text.count == 1, profile.isQuietCapture(run.range) { return true }
+            if run.range.duration < 0.2 {
+                return !profile.hasRetainedMicAudio(from: run.range.start - EchoProfile.runGap, through: run.range.end + EchoProfile.margin)
+            }
+            // With no detected mic speaker, a partial transcription of a simultaneous
+            // playback phrase is ambiguous. Keep the whole run available for review.
+            guard run.playbackNearby, text.count >= Alignment.repeatRun,
+                  text.unicodeScalars.contains(where: { $0.properties.isIdeographic }) else { return false }
+            let reference = remote.filter {
+                $0.range.distance(to: run.range) <= EchoProfile.margin
+            }.map(\.text).joined().filter { $0.isLetter || $0.isNumber }
+            return text.indices.contains { index in
+                let phrase = text[index...].prefix(Alignment.repeatRun)
+                return phrase.count == Alignment.repeatRun && reference.contains(phrase)
+            }
+        }.map(\.range)
+    }
+
     static func echoes(mic: [TimedWord], remote: [TimedWord], profile: EchoProfile) -> Set<TimedWord> {
         guard !mic.isEmpty, !remote.isEmpty else { return [] }
         let capture = tokens(mic)
         let parts = Dictionary(grouping: capture, by: \.word).mapValues(\.count)
         let reference = tokens(remote)
         var matches: [(mic: Token, remote: Int)] = []
-        var dropped: Set<TimedWord> = []
+        var dropped = sentenceEchoes(mic: mic, remote: remote, profile: profile)
         func finish() {
             defer { matches.removeAll(keepingCapacity: true) }
             guard Set(matches.map { $0.mic.word }).count >= Alignment.repeatRun else { return }

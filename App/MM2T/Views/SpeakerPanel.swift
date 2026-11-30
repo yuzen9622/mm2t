@@ -46,6 +46,9 @@ struct SpeakerPanel: View {
                                 }
                             }
                             Spacer()
+                            if model.playback != nil, let start = model.meeting?.backgroundPlaybackStart(for: speaker.id) {
+                                PillButton("Play", kind: .ghost) { model.play(at: start) }
+                            }
                             PillButton("Restore", kind: .ghost) {
                                 Task { await model.restoreBackground(speaker.id) }
                             }
