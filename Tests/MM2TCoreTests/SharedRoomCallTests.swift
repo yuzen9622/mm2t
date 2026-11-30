@@ -78,6 +78,26 @@ import Testing
         #expect(world.diarizer.calls.get == 1 && world.diarizer.micCalls.get == 1)
     }
 
+    @Test(arguments: [false, true])
+    func playbackEvidenceSurvivesMissingMicSpeakerResults(modelInstalled: Bool) async throws {
+        let world = try await World(localModel: modelInstalled ? .diarizerAndEmbedder : .none)
+        world.diarizer.fails.update { $0 = true }
+        let record = try await world.record()
+        let text = "我們開四家新店"
+        let syllables = text.enumerated().map { i, character in
+            TimedWord(String(character), 1 + Double(i) / 10, 1.1 + Double(i) / 10)
+        }
+        let local = TimedWord("明天下午開會", 1.7, 2)
+        let words = Transcription(me: TrackTranscript(source: .cloud, content: .unlabeled(syllables + [local])),
+            remote: TrackTranscript(source: .cloud, content: .unlabeled([TimedWord(text, 1.8, 1.8)])))
+        let power = [Float](repeating: 1, count: 100)
+        let echo = EchoProfile(frameDuration: 0.05, before: power, after: power.map { $0 / 100 }, remote: power)
+        try await world.pipeline.attachRecording(words, diarizations: [.remote: Script.diarization], echo: echo, to: record.id)
+        let saved = try await world.library.meeting(record.id)
+        #expect(saved.utterances.filter { $0.speaker == .me }.flatMap(\.words) == [local])
+        #expect(saved.transcription?.me.words == syllables + [local])
+    }
+
     @Test func wordsTheMicOnlyHeardFromTheSpeakersAreDropped() async throws {
         let world = try await world(mic: Self.mic(other: [Embedding(bob)]))
         world.micCleaner.update { $0 = ScriptedCleaner(echo: TimeRange(start: 50.5, end: 52.5)) }
@@ -125,6 +145,23 @@ import Testing
 
         let agreeing = (0..<4).map { TimedWord("對", 9 + Double($0) * 0.2, 9.1 + Double($0) * 0.2) }
         #expect(Alignment.dropping(repeatsOf: [TimedWord("對", 9, 9.2)], from: agreeing) == agreeing, "one word heard is not four words repeated")
+    }
+
+    @Test func aSentenceTimestampAtTheEndOfCharacterTimedEchoStillMatches() {
+        let times = [42.96, 43.04, 43.12, 43.12, 43.28, 43.36, 43.60, 44, 44.16, 44.40, 44.64, 44.72, 44.80]
+        let words = zip("因為我們現在開四家新店然後", times.indices).map { char, i in
+            TimedWord(String(char), times[i], i + 1 < times.count ? times[i + 1] : 46.48)
+        }
+        let sentence = TimedWord("因為我們現在開四家新店，然後。", 45.16, 45.16)
+        let aside = TimedWord("我確認明天三點", 45.17, 46.5)
+        let signal = [Float](repeating: 0.1, count: 1_000)
+        let echo = EchoProfile(frameDuration: 0.05, before: signal, after: signal.map { $0 / 10 }, remote: signal)
+        let dry = EchoProfile(frameDuration: 0.05, before: signal, after: signal, remote: signal)
+        #expect(PlaybackTranscript.echoes(mic: words + [aside], remote: [sentence], profile: echo) == Set(words))
+        #expect(PlaybackTranscript.echoes(mic: [sentence, aside], remote: words, profile: echo) == [sentence])
+        #expect(PlaybackTranscript.echoes(mic: words, remote: [sentence], profile: dry).isEmpty)
+        #expect(PlaybackTranscript.echoes(mic: [TimedWord(sentence.text + aside.text, 45, 46)], remote: words, profile: echo).isEmpty)
+        #expect(PlaybackTranscript.echoes(mic: words, remote: [TimedWord(sentence.text, 20, 20)], profile: echo).isEmpty)
     }
 
     @Test func playbackWithDifferentTokenBoundariesKeepsSimultaneousLocalSpeech() async throws {

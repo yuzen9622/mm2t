@@ -28,6 +28,22 @@ import Testing
         #expect(audio.samples[16_480..<24_000].allSatisfy { abs(Int($0)) < 10 })
     }
 
+    @Test func changingThroughTheFileRateDoesNotReplayThePreviousDevice() {
+        let resampler = Resampler(outputRate: 16_000)
+        func convert(value: Float, rate: Double) -> [Float] {
+            var result: [Float] = []
+            [Float](repeating: value, count: 1024).withUnsafeBufferPointer { input in
+                resampler.process(input, inputRate: rate) { output, _ in result.append(contentsOf: output) }
+            }
+            return result
+        }
+        _ = convert(value: 0.8, rate: 48_000)
+        #expect(convert(value: 0, rate: 16_000).allSatisfy { $0 == 0 })
+        let silence = convert(value: 0, rate: 48_000)
+        #expect(!silence.isEmpty)
+        #expect(silence.allSatisfy { $0 == 0 })
+    }
+
     @Test func bothTracksStayAlignedAcrossPauseAndDeviceGap() throws {
         let directory = try temporaryDirectory()
         let mic = try TrackPipeline(track: .me, url: directory.appending(path: "mic.wav"), sampleRate: 16_000)

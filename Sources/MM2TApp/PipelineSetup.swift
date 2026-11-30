@@ -74,11 +74,20 @@ public protocol ProviderCatalog: Sendable {
     /// nil until the models are on disk.
     func localSpeakerModels() -> LocalSpeakerModels?
     func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage) -> any TranscriptionProvider
+    func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
+                             pieceSeconds: Int) -> any TranscriptionProvider
     func hostedLLM(url: URL, authorization: HostedAuthorization) -> any LLMProvider
     func localTranscription(model: LocalSpeechModel, language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     /// Live caption translation into `target` on this Mac; nil until the models it needs are on disk.
     func captionTranslator(for target: CaptionTarget, engine: CaptionEngine, source: CaptionLanguage?) async -> (any CaptionTranslator)?
     var thresholds: MatchThresholds { get }
+}
+
+public extension ProviderCatalog {
+    func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
+                             pieceSeconds: Int) -> any TranscriptionProvider {
+        hostedTranscription(url: url, authorization: authorization, language: language)
+    }
 }
 
 public enum PipelineBuild: Sendable {
@@ -114,9 +123,10 @@ public struct PipelineSetup: Sendable {
     }
 
     /// Throws only when the Keychain cannot be read.
-    public func build(_ settings: AppSettings, accountURL: URL? = nil) throws -> PipelineBuild {
+    public func build(_ settings: AppSettings, accountURL: URL? = nil,
+                      hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> PipelineBuild {
         var issues: [SetupIssue] = []
-        let route = try transcriptionRoute(settings, accountURL: accountURL)
+        let route = try transcriptionRoute(settings, accountURL: accountURL, hostedPieceSeconds: hostedPieceSeconds)
         if route == nil { issues.append(.transcriptionServiceNotConfigured(settings.transcriptionService)) }
 
         let llm: (any LLMProvider)?
@@ -151,7 +161,8 @@ public struct PipelineSetup: Sendable {
             isSilentTrack: WAVFormat.isDigitalSilence))
     }
 
-    func transcriptionRoute(_ settings: AppSettings, accountURL: URL?) throws -> TranscriptionChain.Route? {
+    func transcriptionRoute(_ settings: AppSettings, accountURL: URL?,
+                            hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> TranscriptionChain.Route? {
         let language = settings.transcriptionLanguage
         switch settings.transcriptionService {
         case .elevenLabs:
@@ -167,14 +178,21 @@ public struct PipelineSetup: Sendable {
                 return .init(.local, local)
             }
             return .init(.selfHosted, catalog.hostedTranscription(url: Self.hostedURL(accountURL, job: "stt"),
-                                                                  authorization: authorization(token), language: language))
+                                                                  authorization: authorization(token), language: language, pieceSeconds: hostedPieceSeconds))
         }
     }
 
-    public func buildCaptions(_ settings: AppSettings, accountURL: URL? = nil, hostedMeeting: String? = nil,
+    public func buildCaptions(_ settings: AppSettings, accountURL: URL? = nil, hostedCaptionsAllowed: Bool = true, hostedMeeting: String? = nil,
                               interfaceLanguage: String = InterfaceLanguage.locale?.identifier ?? Bundle.main.preferredLocalizations.first ?? "en") -> StreamingTranscriptionChain? {
         let traditionalChinese = Locale.Language(identifier: interfaceLanguage).maximalIdentifier.hasPrefix("zh-Hant")
-        let routes: [StreamingTranscriptionChain.Route] = settings.captionSources.compactMap { source in
+        // A Free account can still use its configured on-device model, including with a legacy cloud-only order.
+        let sources: [TranscriptionSource] = settings.transcriptionService == .mm2t && !hostedCaptionsAllowed
+            ? [.local] : settings.captionSources
+        func localProvider() -> (any StreamingTranscriptionProvider)? {
+            guard let model = settings.effectiveCaptionModel else { return nil }
+            return catalog.localStreamingTranscription(model: model, alongsideBreeze: false)
+        }
+        let routes: [StreamingTranscriptionChain.Route] = sources.compactMap { source in
             switch source {
             case .mm2t:
                 guard let accountURL, let token = try? accountToken(for: accountURL) else { return nil }
@@ -188,12 +206,12 @@ public struct PipelineSetup: Sendable {
                       case .success(let token) = Result(catching: { try nonEmpty(.selfHostedToken) }) else { return nil }
                 return .init(.selfHosted, catalog.selfHostedStreamingTranscription(url: url, token: token))
             case .local:
-                guard let choice = settings.effectiveCaptionModel,
-                      let local = catalog.localStreamingTranscription(model: choice, alongsideBreeze: false) else { return nil }
-                return .init(.local, local)
+                return localProvider().map { .init(.local, $0) }
             }
         }
-        return routes.isEmpty ? nil : StreamingTranscriptionChain(routes)
+        guard !routes.isEmpty else { return nil }
+        let fallback = sources == [.mm2t] ? localProvider() : nil
+        return StreamingTranscriptionChain(routes, ineligibleFallback: fallback)
     }
 
     /// Text-only tasks need the selected LLM, independently of recording and speaker setup.

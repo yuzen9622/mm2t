@@ -105,7 +105,42 @@ public struct SpeakerGate: Sendable {
         destinations(for: Evidence(for: heard, energy: mode == .call ? nil : energy), mode: mode, protecting: user)
     }
 
-    public func destinations(for evidence: Evidence, mode: Mode, protecting user: ClusterID? = nil) -> [Destination] {
+    /// A transcribed word inside an isolated room turn is independent support for
+    /// a participant, even if they spoke softly or only once.
+    static func independentRoomVoices(segments: [Diarization.Segment], words: [TimedWord]) -> Set<ClusterID> {
+        // A lone voice has no other participant for comparison. A full acoustic turn
+        // containing recognized speech still counts when some of its frames are quiet.
+        let multipleVoices = Set(segments.map(\.cluster)).count > 1
+        let turns = segments.filter { multipleVoices || $0.range.duration >= minForegroundSpeech }
+            .sorted { $0.range.start < $1.range.start }
+        guard !turns.isEmpty else { return [] }
+        var first = 0
+        var supported: Set<ClusterID> = []
+        for word in words.sorted(by: { $0.range.start < $1.range.start }) {
+            // Hosted ASR can place a complete phrase at its last syllable.
+            let point = word.range.duration == 0
+            let letters = word.text.lazy.filter { $0.isLetter || $0.isNumber }
+            guard point ? letters.prefix(Alignment.repeatRun).count == Alignment.repeatRun : !letters.isEmpty else { continue }
+            while first < turns.count && turns[first].range.end < word.range.start { first += 1 }
+            var index = first
+            var candidate: ClusterID?
+            var ambiguous = false
+            while index < turns.count && turns[index].range.start <= word.range.end {
+                let turn = turns[index]
+                if (point && turn.range.end >= word.range.start) || turn.range.overlap(with: word.range) > 0 {
+                    if let candidate, candidate != turn.cluster { ambiguous = true; break }
+                    candidate = turn.cluster
+                    if turn.range.start > word.range.start || turn.range.end < word.range.end { ambiguous = true }
+                }
+                index += 1
+            }
+            if let candidate, !ambiguous { supported.insert(candidate) }
+        }
+        return supported
+    }
+
+    public func destinations(for evidence: Evidence, mode: Mode, protecting user: ClusterID? = nil,
+                             roomVoices: Set<ClusterID> = []) -> [Destination] {
         let heard = evidence.heard, segments = heard.segments
         let levels = evidence.levels
         let reference = percentile(levels.compactMap { $0 }, Self.referencePercentile)
@@ -117,7 +152,10 @@ public struct SpeakerGate: Sendable {
         var foreground: Set<ClusterID> = []
         var quiet: Set<ClusterID> = []
         for (cluster, indices) in groups {
-            if cluster == user { foreground.insert(cluster); continue }
+            if cluster == user || (mode == .room && roomVoices.contains(cluster)) {
+                foreground.insert(cluster)
+                continue
+            }
             let speech = evidence.speechDurations?[cluster] ?? indices.filter { audible[$0] }.reduce(0.0) { seconds, i in
                 seconds + (levels[i]?.seconds ?? segments[i].range.duration)
             }

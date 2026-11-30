@@ -19,6 +19,8 @@ concurrency:
 
 env:
   WORK: ${{ github.workspace }}/.build/release
+  MM2T_COLLAB_API_URL: ${{ vars.MM2T_COLLAB_API_URL }}
+  MM2T_COLLAB_WEB_URL: ${{ vars.MM2T_COLLAB_WEB_URL }}
   DERIVED: ${{ github.workspace }}/.build/xcode-release
 
 jobs:
@@ -160,6 +162,7 @@ jobs:
             -project App/MM2T.xcodeproj -scheme mm2t -configuration Release \
             -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$DERIVED/SourcePackages" \
             -archivePath "$WORK/mm2t.xcarchive" \
+            MM2T_COLLAB_API_URL="$MM2T_COLLAB_API_URL" MM2T_COLLAB_WEB_URL="$MM2T_COLLAB_WEB_URL" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$VERSION" \
             CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM="$TEAM_ID" \
             OTHER_CODE_SIGN_FLAGS="--options=runtime --timestamp --keychain $KEYCHAIN"
@@ -235,6 +238,7 @@ jobs:
             -project App/MM2T.xcodeproj -scheme mm2t -configuration Release \
             -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$DERIVED/SourcePackages" \
             -archivePath "$WORK/mm2t.xcarchive" \
+            MM2T_COLLAB_API_URL="$MM2T_COLLAB_API_URL" MM2T_COLLAB_WEB_URL="$MM2T_COLLAB_WEB_URL" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$VERSION" \
             CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
           app="$WORK/mm2t.xcarchive/Products/Applications/mm2t.app"
@@ -267,6 +271,26 @@ jobs:
           ditto -c -k --keepParent "$APP" "$WORK/mm2t.zip"
           .github/scripts/notarize.sh "$WORK/mm2t.zip"
           xcrun stapler staple "$APP"
+
+      - name: Check the packaged account endpoints
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import plistlib
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          with (Path(os.environ["APP"]) / "Contents/Info.plist").open("rb") as file:
+              info = plistlib.load(file)
+          for key, variable in [("MM2TCollabAPIURL", "MM2T_COLLAB_API_URL"),
+                                ("MM2TCollabWebURL", "MM2T_COLLAB_WEB_URL")]:
+              value = os.environ[variable]
+              url = urlsplit(value)
+              if (info.get(key) != value or url.scheme != "https" or not url.hostname
+                      or url.username is not None or url.password is not None
+                      or url.query or url.fragment or "$(" in value):
+                  raise SystemExit(f"Invalid packaged endpoint for {key}; check {variable}")
+          PYTHON
 
       - name: Build the DMG
         run: .github/scripts/build_dmg.sh "$APP" "$DMG"

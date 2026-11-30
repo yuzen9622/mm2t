@@ -8,6 +8,7 @@ import MM2TCore
 public struct HostedTranscription: TranscriptionProvider {
     /// `…/v1/hosted/stt`.
     public static let recordingPieceSeconds = 30
+    public static let offlinePieceSeconds = 110
     let baseURL: URL
     let authorization: HostedAuthorization
     let languageCode: String?
@@ -18,7 +19,7 @@ public struct HostedTranscription: TranscriptionProvider {
     let timeout: TimeInterval
 
     public init(baseURL: URL, authorization: HostedAuthorization, languageCode: String? = nil, leases: HostedLeases,
-                session: URLSession = .shared, pieceSeconds: Int = 110, parallelPieces: Int = 1, timeout: TimeInterval = 600) {
+                session: URLSession = .shared, pieceSeconds: Int = HostedTranscription.offlinePieceSeconds, parallelPieces: Int = 1, timeout: TimeInterval = 600) {
         self.baseURL = baseURL
         self.authorization = authorization
         self.languageCode = languageCode
@@ -82,7 +83,8 @@ public struct HostedTranscription: TranscriptionProvider {
         let offset = TranscriptionContext.current?.recordingOffset
         if offset != nil { await leases.beginRecording(key) }
         let recording = await leases.isRecording(key)
-        let pieces = try HostedPieces(audio, seconds: recording ? Self.recordingPieceSeconds : pieceSeconds)
+        let seconds = recording ? Self.recordingPieceSeconds : await leases.offlineWindow(for: key, preferred: pieceSeconds)
+        let pieces = try HostedPieces(audio, seconds: seconds)
         guard !pieces.starts.isEmpty else { return [] }
         let form = Form(languageCode: languageCode, hints: hints)
         var words: [Int: [TimedWord]] = [:]
@@ -143,7 +145,11 @@ public struct HostedTranscription: TranscriptionProvider {
             await leases.remember(audio, for: id)
         }
         let response = try await upload(audio, piece: id, form: form)
-        let words = try SelfHostedTranscription.parse(response.body, service: .mm2tPlan)
+        // AAC padding can put a returned timestamp beyond the PCM that was submitted.
+        let duration = min(Double(pieces.seconds), Double(pieces.frames) / pieces.sampleRate - Double(start))
+        let words = try SelfHostedTranscription.parse(response.body, service: .mm2tPlan).map { word in
+            TimedWord(word.text, min(word.range.start, duration), min(word.range.end, duration))
+        }
         await leases.store(words, for: id)
         return shifted(words, by: start)
     }
@@ -210,7 +216,11 @@ public struct HostedTranscription: TranscriptionProvider {
         return try await lease(from: first)
     }
 
-    private struct LeaseBody: Decodable { let id: String; let maxSeconds: Int? }
+    private struct LeaseBody: Decodable {
+        let id: String
+        let maxSeconds: Int?
+        let features: HostedSessionFeatures?
+    }
 
     private func lease(from response: HTTPResponse) async throws -> String {
         guard response.status == 200 || response.status == 201 else {
@@ -220,6 +230,7 @@ public struct HostedTranscription: TranscriptionProvider {
             throw ProviderError(.mm2tPlan, .malformedResponse)
         }
         await leases.setDurationLimit(lease.maxSeconds, for: lease.id)
+        if let features = lease.features { await leases.setFeatures(features, for: lease.id) }
         return lease.id
     }
 
@@ -316,6 +327,10 @@ struct HostedPieces: Sendable {
     }
 }
 
+struct HostedSessionFeatures: Decodable, Sendable {
+    let liveCaptions: Bool
+}
+
 /// The plan's leases on this Mac, and what each meeting's pieces got back. One lives for the app's
 /// lifetime so a retried meeting reuses its lease and resends identical bytes.
 public actor HostedLeases {
@@ -323,6 +338,14 @@ public actor HostedLeases {
         let meeting: String
         let track: Track
         let start: Int
+    }
+
+    // A retry or concurrent track must use the same piece offsets, even after a plan change.
+    private var offlineWindows: [String: Int] = [:]
+    func offlineWindow(for meeting: String, preferred: Int) -> Int {
+        if let existing = offlineWindows[meeting] { return existing }
+        offlineWindows[meeting] = preferred
+        return preferred
     }
 
     private var recordings: Set<String> = []
@@ -338,6 +361,10 @@ public actor HostedLeases {
     func reachedLimit(_ meeting: String, at start: Int) {
         limitStarts[meeting] = min(start, limitStarts[meeting] ?? start)
     }
+
+    private var sessionFeatures: [String: HostedSessionFeatures] = [:]
+    func setFeatures(_ features: HostedSessionFeatures, for id: String) { sessionFeatures[id] = features }
+    func allowsCaptions(_ id: String) -> Bool { sessionFeatures[id]?.liveCaptions ?? true }
 
     // Only a lease opened for ASR has a known budget. An adopted caption lease may already have spent it.
     private var durationLimits: [String: Int] = [:]
@@ -456,6 +483,7 @@ public actor HostedLeases {
     }
 
     func finished(_ id: String) {
+        sessionFeatures[id] = nil
         durationLimits[id] = nil
         keep(recall().filter { $0 != id })
     }
@@ -470,6 +498,7 @@ public actor HostedLeases {
     }
 
     private func clear(_ meeting: String) {
+        offlineWindows[meeting] = nil
         sentAudio = sentAudio.filter { $0.key.meeting != meeting }
         results = results.filter { $0.key.meeting != meeting }
     }

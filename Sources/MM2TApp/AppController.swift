@@ -157,7 +157,11 @@ public final class AppController {
             }
         }
         let queue = ProcessingQueue(
-            makePipeline: { try pipelineSetup.build(settings.settings, accountURL: accountURL) },
+            makePipeline: {
+                // On Free, long uploads can collapse separate sentences onto one timestamp.
+                let seconds = account?.plan?.name == "free" ? HostedTranscription.recordingPieceSeconds : HostedTranscription.offlinePieceSeconds
+                return try pipelineSetup.build(settings.settings, accountURL: accountURL, hostedPieceSeconds: seconds)
+            },
             makeSpeakerPipeline: { pipelineSetup.speakerSeparationPipeline() },
             makeLLM: { try pipelineSetup.buildLLM(settings.settings, accountURL: accountURL) })
         if let account {
@@ -248,7 +252,11 @@ public final class AppController {
             },
             makeCaptions: { captions, meeting in
                 let current = settings.settings
-                guard current.liveCaptions, let provider = pipelineSetup.buildCaptions(current, accountURL: accountURL, hostedMeeting: current.transcriptionService == .mm2t ? meeting.description : nil) else { return nil }
+                guard current.liveCaptions, let provider = pipelineSetup.buildCaptions(
+                    current, accountURL: accountURL,
+                    hostedCaptionsAllowed: account?.plan?.name != "free",
+                    hostedMeeting: current.transcriptionService == .mm2t ? meeting.description : nil
+                ) else { return nil }
                 captions.translationSession = meeting
                 await captions.configureTranslation(settings: current, catalog: catalog)
                 let names = await voiceprints.spokenNames()

@@ -100,6 +100,15 @@ public struct EchoProfile: Hashable, Sendable {
         return Self.isPlayback(heard: heard, left: left, linearLeft: linearLeft)
     }
 
+    /// Independent evidence for an exact cross-track text match, even when
+    /// the playback audio policy has chosen to keep the microphone untouched.
+    func referenceExplains(_ range: TimeRange) -> Bool {
+        let span = frames(from: range.start - Self.margin, to: range.end + Self.margin, inclusiveEnd: true)
+        guard span.contains(where: active) else { return false }
+        let heard = before[span].reduce(0, +)
+        return heard > 0 && heard >= Self.echoRatio * linearAfter[span].reduce(0, +)
+    }
+
     private static func isPlayback(heard: Float, left: Float, linearLeft: Float) -> Bool {
         // AEC3's suppressor can attenuate near-end speech in double-talk. Only
         // attribute that loss to playback if the render-aligned subtraction agrees.
@@ -174,8 +183,33 @@ public struct EchoProfile: Hashable, Sendable {
         return runs
     }
 
+    func isQuietCapture(_ range: TimeRange) -> Bool {
+        let span = frames(from: range.start, to: range.end, inclusiveEnd: true)
+        return !span.isEmpty && before[span].reduce(0, +) < Float(span.count) * Self.quietRun
+    }
+
     func hasActivePlayback(during range: TimeRange) -> Bool {
         frames(from: range.start - Self.margin, to: range.end + Self.margin).contains(where: active)
+    }
+
+    var hasAttenuatedPlayback: Bool {
+        before.indices.contains { active($0) && before[$0] > 0 && before[$0] >= Self.echoRatio * after[$0] }
+    }
+
+    /// ASR can timestamp an entire near-end sentence at its last syllable.
+    /// Look back one word run for a sustained, audible residual during playback.
+    func hasRetainedMicAudio(from startTime: TimeInterval, through endTime: TimeInterval) -> Bool {
+        let nearby = frames(from: startTime, to: endTime)
+        let width = Self.loudnessFrames
+        guard nearby.count >= width else { return false }
+        for start in nearby.lowerBound...(nearby.upperBound - width) {
+            let window = start..<start + width
+            guard window.filter(active).count * 2 >= width else { continue }
+            let retained = after[window].reduce(0, +)
+            if retained >= Float(width) * Self.quietRun,
+               before[window].reduce(0, +) < retained * Self.speakerRatio { return true }
+        }
+        return false
     }
 
     private func active(_ frame: Int) -> Bool { (remote[frame] ?? 0) >= Self.activePlayback }

@@ -6,6 +6,22 @@ import Testing
 @Suite struct SpeakerGateTests {
     private let a = ClusterID("near"), b = ClusterID("neighbour"), tv = ClusterID("tv")
 
+    @Test func backgroundPlaybackStartsInsideTheLongestUncontestedTurn() async throws {
+        let world = try await World()
+        var meeting = try await world.record()
+        let candidate = SpeakerID.remote(3)
+        meeting.remoteSegments = [
+            SpeakerSegment(speaker: candidate, range: TimeRange(start: 20, end: 25)),
+            SpeakerSegment(speaker: candidate, range: TimeRange(start: 51, end: 56)),
+            SpeakerSegment(speaker: .remote(1), range: TimeRange(start: 19, end: 23))
+        ]
+        meeting.micSegments = [SpeakerSegment(speaker: .me, range: TimeRange(start: 50, end: 52))]
+        #expect(meeting.backgroundPlaybackStart(for: candidate) == 52)
+        meeting.micSegments = [SpeakerSegment(speaker: .me, range: TimeRange(start: 0, end: 60))]
+        #expect([20.0, 51.0].contains(meeting.backgroundPlaybackStart(for: candidate) ?? -1))
+        #expect(meeting.backgroundPlaybackStart(for: .remote(4)) == nil)
+    }
+
     @Test func callMicKeepsClosePeopleAndCutsDistantTurnsEvenInsideTheirCluster() throws {
         let heard = Diarization(segments: [turn(a, 0, 4), turn(b, 4, 8), turn(tv, 8, 12), turn(a, 12, 16)],
                                 overlaps: [], embeddings: [:])
@@ -39,6 +55,115 @@ import Testing
         let energy = try #require(syntheticEnergy([0.2, 0.2, 0.001, 0.001] + Array(repeating: 0.001, count: 4)))
         #expect(SpeakerGate().destinations(for: heard, mode: .room, energy: energy, protecting: b) ==
                 [.foreground(a), .foreground(b), .background(tv), .foreground(distant)])
+    }
+
+    @Test func micWithoutDetectedTurnsKeepsARealPhraseAndSetsUnconfirmedBlipAside() async throws {
+        let world = try await World()
+        let record = try await world.record()
+        let near = TimedWord("我補充一下", 6, 6.8)
+        let unsupported = TimedWord("不存在的長句", 9, 9.12)
+        let compressed = TimedWord("我還有問題", 2.18, 2.26)
+        let pair = transcript(mic: [compressed, near, unsupported], remote: [TimedWord("遠端發言", 4, 4.6)])
+        var original = [Float](repeating: 0, count: 220)
+        var processed = original
+        var playback = original
+        for i in 32..<45 {
+            original[i] = 0.0012
+            processed[i] = 0.001
+            playback[i] = 0.01
+        }
+        for i in 80..<92 {
+            original[i] = 0.2
+            processed[i] = 0.01
+            playback[i] = 0.1
+        }
+        for i in 120..<136 {
+            original[i] = 0.1
+            processed[i] = 0.1
+        }
+        let echo = EchoProfile(frameDuration: 0.05, before: original, after: processed, remote: playback)
+        let mic = Diarization(segments: [], overlaps: [], embeddings: [:])
+        let far = Diarization(segments: [turn(a, 3, 5.8)], overlaps: [], embeddings: [:])
+        let draft = await world.pipeline.recordingDraft(transcription: pair, diarizations: [.me: mic, .remote: far],
+            echo: echo, metadata: record.metadata, highlights: [])
+        #expect(draft.utterances.contains { $0.text == "我還有問題" && $0.speaker == .me })
+        #expect(draft.utterances.contains { $0.text == "我補充一下" && $0.speaker == .me })
+        #expect(draft.backgroundUtterances.map(\.text) == ["不存在的長句"])
+    }
+
+    @Test func shortCallMicTurnsKeepTheOriginalSpeakerGate() async throws {
+        let world = try await World()
+        let record = try await world.record()
+        let mic = Diarization(segments: [turn(a, 4, 5.8)], overlaps: [], embeddings: [:])
+        let far = Diarization(segments: [turn(b, 3, 6)], overlaps: [], embeddings: [:])
+        let original = [Float](repeating: 0.01, count: 200)
+        var cleaned = original
+        for i in 60..<80 { cleaned[i] = 0.0001 }
+        let echo = EchoProfile(frameDuration: 0.05, before: original, after: cleaned, remote: original)
+        let played = TimedWord("我們開四家新店", 5.81, 5.89)
+        let noise = TimedWord("嗯", 8.3, 8.35)
+        for text in ["年輕人比較多", "我們開四家新店"] {
+            let pair = transcript(mic: [TimedWord(text, 5.6, 5.68), noise], remote: [played])
+            let draft = await world.pipeline.recordingDraft(transcription: pair, diarizations: [.me: mic, .remote: far],
+                echo: echo, metadata: record.metadata, highlights: [], micEnergy: syntheticEnergy([0.1, 0.1, 0.1]))
+            #expect(!draft.utterances.contains { $0.speaker == .me && $0.text == text })
+            #expect(!draft.utterances.contains { $0.text.contains("嗯") })
+        }
+    }
+
+    @Test func roomKeepsAQuietParticipantWhoseOnlyWordHasItsOwnTurn() async throws {
+        let heard = Diarization(segments: [turn(a, 0, 4), turn(b, 5, 5.6), turn(tv, 1, 1.7)],
+                                overlaps: [.init(start: 1, end: 1.7)], embeddings: [:])
+        let world = try await World(diarization: heard)
+        let record = try await world.record()
+        let micURL = await world.library.audioURL(record, track: .me)
+        try writeMic([0.2, 0.002], to: micURL)
+        let words = transcript(mic: [TimedWord("開會", 2, 3), TimedWord("同意", 5.1, 5.5)], remote: [])
+        _ = try await world.library.attach(words, to: record.id)
+        let meeting = try await world.pipeline.process(record.id)
+        #expect(meeting.utterances.contains { $0.text == "同意" })
+        #expect(meeting.backgroundUtterances.allSatisfy { $0.text != "同意" })
+        let supported = SpeakerGate.independentRoomVoices(segments: heard.segments,
+            words: [TimedWord("一起", 1.1, 1.4), TimedWord("同意", 5.1, 5.5)])
+        #expect(supported == [b])
+    }
+
+    @Test func singleRoomVoiceKeepsAFullQuietTurnSupportedByTheTranscript() async throws {
+        let sentence = TimedWord("大多都是年輕人比較多一些。", 4.96, 5.04)
+        let full = [turn(a, 3.03, 5.04)]
+        #expect(SpeakerGate.independentRoomVoices(segments: full, words: [sentence]) == [a])
+        #expect(SpeakerGate.independentRoomVoices(segments: [turn(a, 4.8, 5.04)], words: [sentence]).isEmpty)
+        #expect(SpeakerGate.independentRoomVoices(segments: full, words: [TimedWord("嗯", 6, 6.2)]).isEmpty)
+        let atEnd = TimedWord(sentence.text, 5.04, 5.04)
+        #expect(SpeakerGate.independentRoomVoices(segments: full, words: [atEnd]) == [a])
+        #expect(SpeakerGate.independentRoomVoices(segments: full + [turn(b, 5.04, 6)], words: [atEnd]).isEmpty)
+        #expect(SpeakerGate.independentRoomVoices(segments: full, words: [TimedWord("嗯", 5.04, 5.04)]).isEmpty)
+        let world = try await World()
+        let record = try await world.record()
+        let heard = Diarization(segments: full, overlaps: [], embeddings: [:])
+        let draft = await world.pipeline.recordingDraft(transcription: transcript(mic: [sentence], remote: []),
+            diarizations: [.me: heard], echo: nil, metadata: record.metadata, highlights: [],
+            micEnergy: syntheticEnergy([0, 0.006]))
+        #expect(draft.utterances.map(\.text) == [sentence.text])
+        #expect(draft.backgroundUtterances.isEmpty)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MM2T_SOLO_ROOM_MEETING"] != nil))
+    func replaysSavedSoloUtteranceWithItsMeasuredMicEnergy() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["MM2T_SOLO_ROOM_MEETING"])
+        let folder = URL(fileURLWithPath: path)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let source = try decoder.decode(Meeting.self, from: Data(contentsOf: folder.appending(path: "meeting.json")))
+        let words = try #require(source.transcription)
+        let energy = try SpeechEnergy(reading: folder.appending(path: "mic.wav"))
+        let turns = source.remoteSegments.map { Diarization.Segment(cluster: ClusterID($0.speaker.rawValue), range: $0.range) }
+        let heard = Diarization(segments: turns, overlaps: [], embeddings: [:])
+        let world = try await World()
+        let draft = await world.pipeline.recordingDraft(transcription: words, diarizations: [.me: heard], echo: nil,
+            metadata: source.metadata, highlights: [], micEnergy: energy)
+        #expect(draft.utterances.map(\.text) == ["大多都是年輕人比較多一些。"])
+        #expect(draft.backgroundUtterances.isEmpty)
     }
 
     @Test func dualThresholdKeepsSoftTurnsOnlyForEstablishedVoices() throws {

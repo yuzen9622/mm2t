@@ -133,7 +133,11 @@ public final class LiveProviderCatalog: ProviderCatalog {
         SelfHostedTranscription(baseURL: url, token: token, languageCode: language.code)
     }
     public func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage) -> any TranscriptionProvider {
-        HostedTranscription(baseURL: url, authorization: authorization, languageCode: language.code, leases: hostedLeases)
+        hostedTranscription(url: url, authorization: authorization, language: language, pieceSeconds: HostedTranscription.offlinePieceSeconds)
+    }
+    public func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
+                                    pieceSeconds: Int) -> any TranscriptionProvider {
+        HostedTranscription(baseURL: url, authorization: authorization, languageCode: language.code, leases: hostedLeases, pieceSeconds: pieceSeconds)
     }
     public func hostedLLM(url: URL, authorization: HostedAuthorization) -> any LLMProvider {
         OpenAICompatibleLLM(baseURL: url, apiKey: nil, model: "mm2t", authorization: authorization)

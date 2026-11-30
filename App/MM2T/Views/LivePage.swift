@@ -19,15 +19,17 @@ struct LivePage: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             if let collaboration = capture.collaboration, let room = collaboration.room {
-                Segmented(options: Tab.allCases, selection: $selected) { tab in
-                    switch tab {
-                    case .captions: String(localized: "Captions")
-                    case .shared: String(localized: "Shared")
+                if captions.isActive {
+                    Segmented(options: Tab.allCases, selection: $selected) { tab in
+                        switch tab {
+                        case .captions: String(localized: "Captions")
+                        case .shared: String(localized: "Shared")
+                        }
                     }
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 10)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 10)
-                if selected == .shared {
+                if selected == .shared || !captions.isActive {
                     HStack {
                         if collaboration.hostBrowserFailed { Text("Couldn’t open the host page.") }
                         Spacer()
@@ -59,14 +61,15 @@ struct LivePage: View {
     }
 
     @ViewBuilder private var captionBody: some View {
-        if app.settings.settings.liveCaptions || captions.isActive {
-            if captions.segments.isEmpty && captions.partial.isEmpty {
-                placeholder(title: "Listening…", detail: "Captions appear here as people speak.")
-            } else {
-                transcript
+        if captions.isActive {
+            if case .unavailable(let reason) = captions.status {
+                Text(verbatim: reason).foregroundStyle(Palette.secondary)
             }
-        } else {
-            placeholder(title: "Live captions are off", detail: nil)
+            if !captions.segments.isEmpty || !captions.partial.isEmpty {
+                transcript
+            } else if case .live = captions.status {
+                listeningPlaceholder
+            }
         }
     }
 
@@ -164,15 +167,12 @@ struct LivePage: View {
             .accessibilityAddTraits(.updatesFrequently)
     }
 
-    private func placeholder(title: LocalizedStringKey, detail: LocalizedStringKey?) -> some View {
+    private var listeningPlaceholder: some View {
         VStack(spacing: 10) {
             Icon("badge-cc", size: 30).foregroundStyle(Palette.muted)
-            Text(title).foregroundStyle(Palette.secondary)
-            if let detail {
-                Text(detail).font(Typo.caption).foregroundStyle(Palette.muted)
-            } else {
-                PillButton("Open Settings") { MainNavigation.shared.open(.settings) }
-            }
+            Text("Listening…").foregroundStyle(Palette.secondary)
+            Text("Captions appear here as people speak.")
+                .font(Typo.caption).foregroundStyle(Palette.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

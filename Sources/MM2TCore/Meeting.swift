@@ -278,6 +278,34 @@ public struct SpeakerSegment: Codable, Hashable, Sendable {
     var requiresOverlap: Bool? = nil
 }
 
+extension Meeting {
+    /// Start playback where the background voice can be heard most clearly. Recognition
+    /// timestamps can put an entire sentence at the end of the wrong person's turn.
+    public func backgroundPlaybackStart(for speaker: SpeakerID) -> TimeInterval? {
+        let turns = remoteSegments + (micSegments ?? [])
+        let target = turns.filter { $0.speaker == speaker }.map(\.range).sorted { $0.start < $1.start }
+        let others = turns.filter { $0.speaker != speaker }.map(\.range).sorted { $0.start < $1.start }
+        var best: TimeRange?
+        func consider(_ start: TimeInterval, _ end: TimeInterval) {
+            if end - start > (best?.duration ?? 0) { best = TimeRange(start: start, end: end) }
+        }
+        var firstOther = others.startIndex
+        for turn in target {
+            while firstOther < others.endIndex && others[firstOther].end <= turn.start { firstOther += 1 }
+            var start = turn.start
+            for other in others[firstOther...] {
+                if other.start >= turn.end || start >= turn.end { break }
+                if other.end <= start { continue }
+                consider(start, other.start)
+                start = max(start, other.end)
+            }
+            consider(start, turn.end)
+        }
+        return best?.start ?? target.max { $0.duration < $1.duration }?.start
+            ?? backgroundUtterances.first(where: { $0.speaker == speaker })?.range.start
+    }
+}
+
 public struct Transcription: Codable, Hashable, Sendable {
     public let me: TrackTranscript
     public let remote: TrackTranscript

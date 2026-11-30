@@ -474,3 +474,28 @@ private actor ConfigurationSpeakerSession: StreamingDiarizationSession {
         return target
     }
 }
+
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["MM2T_ROUTE_SWITCH_RECORDING"] != nil))
+struct LiveOutputRouteChangeTests {
+    @Test func livePlaybackMatchesFinishedFileAcrossOutputSwitch() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["MM2T_ROUTE_SWITCH_RECORDING"])
+        let source = URL(fileURLWithPath: path)
+        let dir = try temporaryDirectory()
+        let mic = dir.appending(path: "mic.wav"), remote = dir.appending(path: "remote.wav")
+        for name in ["mic.wav", "remote.wav"] {
+            try FileManager.default.copyItem(at: source.appending(path: name), to: dir.appending(path: name))
+        }
+        let changes = try OutputRouteChanges.read(beside: source.appending(path: "mic.wav"))
+        try OutputRouteChanges.write(changes, beside: mic)
+        let live = LiveTranscriber(mic: mic, remote: remote, chain: TranscriptionChain([.init(.cloud, PieceSTT())]),
+                                   hints: [], scratch: dir.appending(path: "scratch"),
+                                   hostedMeeting: "route-regression", keepsPlayback: true)
+        await live.advance()
+        _ = try #require(await live.finish(mic: mic, remote: remote))
+        let finished = try #require(try EchoRemover().clean(mic: mic, remote: remote))
+        defer { try? FileManager.default.removeItem(at: finished.audio) }
+        let playback = try WAVFormat.read(PlaybackMic.url(beside: mic))
+        let expected = try WAVFormat.read(finished.audio)
+        #expect(playback.samples == expected.samples)
+    }
+}

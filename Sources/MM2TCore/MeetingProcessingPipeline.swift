@@ -404,7 +404,7 @@ public struct MeetingProcessingPipeline: Sendable {
         try await library.save(meeting)
 
         var separated = meeting
-        await diarize(&separated)
+        await diarize(&separated, recheckingMicEcho: true)
         if Task.isCancelled {
             // Separation falls back when stopped, so its result is not kept.
             meeting.status = .completed
@@ -431,7 +431,7 @@ public struct MeetingProcessingPipeline: Sendable {
     /// Never fails: when every source is unavailable or throws, the meeting keeps its transcript
     /// under one unnamed speaker and records why, so the user can re-run separation later.
     private func diarize(_ meeting: inout Meeting, recorded: [Track: Diarization]? = nil, echo: EchoProfile? = nil,
-                         audioURLs: [Track: URL] = [:], micEnergy: SpeechEnergy? = nil) async {
+                         audioURLs: [Track: URL] = [:], micEnergy: SpeechEnergy? = nil, recheckingMicEcho: Bool = false) async {
         guard let transcription = meeting.transcription else { preconditionFailure("diarize before transcribe") }
         let track: Track = transcription.remote.words.isEmpty && !transcription.me.words.isEmpty ? .me : .remote
         let transcript = track == .me ? transcription.me : transcription.remote
@@ -454,7 +454,14 @@ public struct MeetingProcessingPipeline: Sendable {
             wordSpeech = nil
         }
         let evidence = SpeakerGate.Evidence(for: current, energy: energy, speechDurations: wordSpeech)
-        let decisions = SpeakerGate().destinations(for: evidence, mode: track == .me ? .room : .call, protecting: user)
+        let roomVoices: Set<ClusterID>
+        if track == .me, case .local = attribution {
+            roomVoices = SpeakerGate.independentRoomVoices(segments: current.segments, words: transcript.words)
+        } else {
+            roomVoices = []
+        }
+        let decisions = SpeakerGate().destinations(for: evidence, mode: track == .me ? .room : .call,
+                                                   protecting: user, roomVoices: roomVoices)
         meeting.speakers = []
         meeting.backgroundSpeakers = []
         meeting.backgroundUtterances = []
@@ -479,34 +486,55 @@ public struct MeetingProcessingPipeline: Sendable {
                 else { micURL = await library.audioURL(meeting, track: .me) }
                 await applyMic(mic, audio: micURL, echo: echo, energy: micEnergy, to: &meeting)
             } else {
-                await separateMic(&meeting)
+                await separateMic(&meeting, recordedEcho: echo, recheckingEcho: recheckingMicEcho)
             }
         }
     }
 
-    /// Without a local model, or when it throws, every mic word stays the user's.
-    private func separateMic(_ meeting: inout Meeting) async {
-        guard let diarizer else { return }
+    /// Playback evidence can outlive a failed or unavailable speaker model.
+    private func separateMic(_ meeting: inout Meeting, recordedEcho: EchoProfile?, recheckingEcho: Bool) async {
         let mic = await library.audioURL(meeting, track: .me), remote = await library.audioURL(meeting, track: .remote)
-        let cleaned = try? micCleaner?.clean(mic: mic, remote: remote)
+        let needsAudio = diarizer != nil || recordedEcho == nil
+        let cleaned = needsAudio ? try? micCleaner?.clean(mic: mic, remote: remote) : nil
+        let echo = recordedEcho ?? cleaned?.echo
         defer { if let cleaned { try? FileManager.default.removeItem(at: cleaned.audio) } }
         let url = cleaned?.audio ?? mic
-        guard let heard = try? await diarizer.diarize(track: url) else { return }
-        await applyMic(heard, audio: url, echo: cleaned?.echo, to: &meeting)
+        // Older saved transcripts can predate the current echo remover. Apply its
+        // acoustic evidence to alignment on explicit re-separation, retaining the source words.
+        if recheckingEcho, let echo, let words = meeting.transcription?.me.words {
+            meeting.pendingPlaybackWords = Set(words).subtracting(echo.droppingEcho(from: words))
+        }
+        let heard = try? await diarizer?.diarize(track: url)
+        await applyMic(heard, audio: url, echo: echo, to: &meeting)
     }
 
     private func speechEnergy(at url: URL, for heard: Diarization) -> SpeechEnergy? {
         try? SpeechEnergy(reading: url, through: heard.segments.map(\.range.end).max())
     }
 
-    private func applyMic(_ diarization: Diarization, audio: URL, echo: EchoProfile?, energy: SpeechEnergy? = nil,
+    private func applyMic(_ diarization: Diarization?, audio: URL, echo: EchoProfile?, energy: SpeechEnergy? = nil,
                           to meeting: inout Meeting) async {
         guard let transcription = meeting.transcription else { return }
         if let echo {
             let repeats = PlaybackTranscript.echoes(mic: transcription.me.words, remote: transcription.remote.words, profile: echo)
-            if !repeats.isEmpty { meeting.pendingPlaybackWords = repeats }
+            if !repeats.isEmpty { meeting.pendingPlaybackWords = (meeting.pendingPlaybackWords ?? []).union(repeats) }
         }
-        guard !diarization.segments.isEmpty else { return }
+        guard let diarization else { return }
+        if diarization.segments.isEmpty {
+            // Recognition can invent words on residual echo or room noise. The mic
+            // diarizer ran successfully but found no turn to attribute to a person.
+            // Keep the words reviewable without crediting them to the enrolled user.
+            guard let echo, echo.hasAttenuatedPlayback else { return }
+            let uncertain = PlaybackTranscript.unconfirmedRuns(mic: transcription.me.words, remote: transcription.remote.words,
+                                                               removed: meeting.pendingPlaybackWords ?? [], profile: echo)
+            guard !uncertain.isEmpty else { return }
+            let next = (meeting.speakers.compactMap { Int($0.id.rawValue.dropFirst()) }.max() ?? 0) + 1
+            let id = SpeakerID.remote(next)
+            meeting.speakers.append(RemoteSpeaker(id: id, label: Self.label(meeting.speakers.count), person: nil, embeddings: []))
+            meeting.pendingBackgroundSpeakerIDs?.append(id)
+            meeting.micSegments = uncertain.map { SpeakerSegment(speaker: id, range: $0, requiresOverlap: true) }
+            return
+        }
         let heard = removingDeletedSpeech(from: diarization, on: .me, in: meeting)
         let enrollment = await voiceprints.user()?.embeddings ?? []
         let energy = energy ?? (try? SpeechEnergy(reading: audio, through: transcription.me.words.last?.range.end))

@@ -242,8 +242,11 @@ public struct EchoRemover: MicCleaner {
         let rate = try WAVFormat.read(mic, frames: 0..<1).sampleRate
         // Tracks at different rates do not line up sample for sample; the recorder never writes them so.
         guard rate > 0, try WAVFormat.read(remote, frames: 0..<1).sampleRate == rate else { return nil }
-        let chunk = Self.chunkSeconds * rate
-        let aec = rate == AEC3.sampleRate ? AEC3() : nil
+        let changes = try OutputRouteChanges.read(beside: mic)
+        // Reproduce the live 30-second windows across a recorded route change.
+        // Stable routes keep the original offline acoustic context.
+        let chunk = (changes.isEmpty ? Self.chunkSeconds : 30) * rate
+        let cleaner = RouteAwareEchoCleaner()
         let url = FileManager.default.temporaryDirectory.appending(path: "mm2t-mic-\(UUID().uuidString).wav")
         let writer = try WAVWriter(url: url, sampleRate: rate)
         var keepFile = false
@@ -256,11 +259,10 @@ public struct EchoRemover: MicCleaner {
             let heard = try WAVFormat.read(mic, frames: range).samples
             let played = range.lowerBound < shared
                 ? try WAVFormat.read(remote, frames: range.lowerBound..<min(range.upperBound, shared)).samples : []
-            let cleaned = aec?.clean(mic: heard, remote: played)
-                ?? EchoCanceller.clean(mic: heard, remote: played, sampleRate: rate)
-            writer.appendPCM(cleaned?.samples ?? heard)
+            let cleaned = cleaner.clean(mic: heard, remote: played, start: start, rate: rate, changes: changes)
+            writer.appendPCM(cleaned.samples)
             try writer.flush()
-            let piece = cleaned?.echo ?? EchoCanceller.unchangedProfile(mic: heard, sampleRate: rate)
+            let piece = cleaned.echo
             profile = profile.appending(piece, at: Double(start) / Double(rate))
             removedAny = removedAny || piece.remote.contains { ($0 ?? 0) > 0 }
         }

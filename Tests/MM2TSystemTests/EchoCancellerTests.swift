@@ -72,6 +72,31 @@ import Testing
         #expect((aec.estimatedDelayMilliseconds ?? 0) > 0)
     }
 
+    @Test func repeatedRenderDelayAloneDoesNotEnableMicrophoneProcessing() throws {
+        let rate = Self.rate, delay = 1_350
+        let remote = Self.noise(12 * rate, seed: 42, level: 0.35).map { Int16($0 * 32767) }
+        // The delay stays fixed but the polarity changes, so a single acoustic
+        // response does not explain this capture throughout the window.
+        let mic: [Int16] = remote.indices.map { i in
+            guard i >= delay else { return 0 }
+            let sign = (i / rate).isMultiple(of: 2) ? 1 : -1
+            return Int16(Int(remote[i - delay]) * sign / 3)
+        }
+        let result = try #require(AEC3()).clean(mic: mic, remote: remote)
+        #expect(result.samples == mic)
+    }
+
+    @Test func resettingAtDeviceChangesPreservesTheHeadsetMicrophone() {
+        let remote = Self.room.remote
+        let mic = Self.noise(remote.count, seed: 8, level: 0.08).map { Int16($0 * 32767) }
+        let cleaner = RouteAwareEchoCleaner()
+        let changes = [Double(mic.count) / Double(Self.rate)]
+        let speaker = cleaner.clean(mic: Self.room.mic, remote: remote, start: 0, rate: Self.rate, changes: changes)
+        let headset = cleaner.clean(mic: mic, remote: remote, start: mic.count, rate: Self.rate, changes: changes)
+        #expect(speaker.samples != Self.room.mic)
+        #expect(headset.samples == mic)
+    }
+
     @Test func uncoupledMicrophoneIsBitIdenticalDespiteLoudPlayback() throws {
         let remote = Self.room.remote
         let mic = Self.noise(remote.count, seed: 8, level: 0.08).map { Int16($0 * 32767) }

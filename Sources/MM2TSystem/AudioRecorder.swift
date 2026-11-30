@@ -1,6 +1,7 @@
 import CoreAudio
 import Foundation
 import MM2TCore
+import os
 
 public enum SystemAudioCapture: Sendable, Equatable {
     /// No process tap; the remote track is written as silence.
@@ -103,6 +104,12 @@ public actor AudioRecorder {
     private var systemListeners: [PropertyListener] = []
     private let listenerQueue = DispatchQueue(label: "mm2t.recorder.listeners")
     private var drainTask: Task<Void, Never>?
+    // Core Audio delivers callbacks in order on listenerQueue. Keep them there until the
+    // recorder drains them, including callbacks already queued when stop() is called.
+    private let pendingOutputs = OSAllocatedUnfairLock(initialState: [(Double, AudioObjectID?)]())
+    private var outputDevice: AudioObjectID?
+    private var outputChanges: [TimeInterval] = []
+    private var outputChangesDirty = false
     private var lastFlush = 0.0
     private var micStartedAt = 0.0
     private var tapStartedAt = 0.0
@@ -181,6 +188,14 @@ public actor AudioRecorder {
                     Task { await self?.restartMicrophone(reason: "default input changed") }
                 })
             }
+            if configuration.captureMicrophone && configuration.systemAudio != .off {
+                outputDevice = try? AudioDevices.defaultOutput()
+                systemListeners.append(try PropertyListener(systemObject, kAudioHardwarePropertyDefaultOutputDevice, queue: queue) { [pendingOutputs] in
+                    let time = HostTime.now
+                    let device = try? AudioDevices.defaultOutput()
+                    pendingOutputs.withLock { $0.append((time, device)) }
+                })
+            }
             if configuration.systemAudio != .off {
                 systemListeners.append(try PropertyListener(systemObject, kAudioHardwarePropertyProcessObjectList, queue: queue) { [weak self] in
                     Task { await self?.refreshTapProcesses() }
@@ -198,6 +213,25 @@ public actor AudioRecorder {
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
+    }
+
+    private func flushOutputChanges() throws {
+        let pending = pendingOutputs.withLock { events in
+            let pending = events
+            events.removeAll(keepingCapacity: true)
+            return pending
+        }
+        for (time, device) in pending where device != outputDevice {
+            outputDevice = device
+            let position = timeline.elapsed(at: time)
+            if position != outputChanges.last {
+                outputChanges.append(position)
+                outputChangesDirty = true
+            }
+        }
+        guard outputChangesDirty else { return }
+        try OutputRouteChanges.write(outputChanges, beside: configuration.directory.appending(path: RecordingManifest.micFile))
+        outputChangesDirty = false
     }
 
     public var state: RecordingTimeline.State { timeline.state }
@@ -256,6 +290,7 @@ public actor AudioRecorder {
         guard timeline.state != .stopped else { throw RecorderError.alreadyStopped }
         let now = HostTime.now
         stopCaptures()
+        listenerQueue.sync {}
         timeline.stop(at: now)
         drainTask?.cancel()
         drainTask = nil
@@ -265,6 +300,7 @@ public actor AudioRecorder {
         // Alignment tolerates small callback jitter, so a track may already reach past the clock.
         let fileDuration = max(duration, Double(max(mic.writer.framesAppended, remote.writer.framesAppended)) / Double(configuration.sampleRate))
         do {
+            try flushOutputChanges()
             try mic.finish(duration: fileDuration)
             try remote.finish(duration: fileDuration)
         } catch {
@@ -283,6 +319,7 @@ public actor AudioRecorder {
     private func tick() {
         guard timeline.state != .stopped else { return }
         let now = HostTime.now
+        do { try flushOutputChanges() } catch { continuation.yield(.writeFailed(error.localizedDescription)) }
         mic.drain(timeline)
         remote.drain(timeline)
         for pipeline in [mic, remote] {

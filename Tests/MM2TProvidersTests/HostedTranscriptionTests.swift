@@ -55,6 +55,39 @@ import Testing
         #expect(server.requests.last?.method == "POST")
     }
 
+    @Test func timestampsStayWithinEachSubmittedPieceIncludingTheShortTail() async throws {
+        let server = StubServer { request in
+            if request.url.path == "/v1/hosted/sessions" { return .status(201, #"{"id":"lease"}"#) }
+            return .status(200, #"{"segments":[{"start":1.5,"end":2.05,"text":"甲","words":[]},{"start":2.05,"end":2.05,"text":"乙","words":[]}]}"#)
+        }
+        let hosted = provider(server)
+        let clip = try tone(seconds: 3.55)
+        let expected = [TimedWord("甲", 1.5, 2), TimedWord("乙", 2, 2),
+                        TimedWord("甲", 3.5, 3.55), TimedWord("乙", 3.55, 3.55)]
+        #expect(try await run(hosted, clip) == expected)
+        #expect(try await run(hosted, clip) == expected)
+        #expect(uploads(server).count == 2)
+    }
+
+    @Test func bothTracksKeepTheirOriginalPieceDurationWhenTheAccountPlanChanges() async throws {
+        let server = StubServer { request in
+            if request.url.path == "/v1/hosted/sessions" { return .status(201, #"{"id":"lease"}"#) }
+            return .status(200, Self.word)
+        }
+        let leases = HostedLeases()
+        let short = provider(server, leases: leases)
+        let long = HostedTranscription(baseURL: base, authorization: .fixed("tok"), leases: leases,
+                                       session: server.session, pieceSeconds: 5)
+        let audio = try tone(seconds: 5)
+        let first = try await run(short, audio, track: .me)
+        let second = try await run(long, audio, track: .remote)
+        #expect(first.map(\.range.start) == [0.5, 2.5, 4.5])
+        #expect(second == first)
+        await long.finishSession(meeting: "m1")
+        #expect(try await run(long, audio).map(\.range.start) == [0.5])
+        await long.finishSession(meeting: "m1")
+    }
+
     @Test func finalPiecesRunConcurrentlyOnlyWithKnownRoomOnTheRecordingLease() async throws {
         let server = StubServer { request in
             if request.url.path == "/v1/hosted/sessions" { return .status(201, #"{"id":"lease","maxSeconds":1800}"#) }
