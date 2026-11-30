@@ -4,10 +4,9 @@ import MM2TCore
 /// One instance per recording. The lease outlives its single-use Soniox connections.
 public actor HostedCaptions: StreamingTranscriptionProvider {
     private struct Lease: Decodable, Sendable {
-        struct Features: Decodable, Sendable { let liveCaptions: Bool }
         let id: String
         let expiresAt: Date
-        let features: Features
+        let features: HostedSessionFeatures
     }
 
     private struct Ticket: Decodable {
@@ -131,7 +130,12 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
         let leaseID: String
         let expiresAt: Date
         if let meeting {
-            leaseID = try await leases.lease(for: meeting) { [api] in try await api.begin().id }
+            leaseID = try await leases.lease(for: meeting) { [api, leases] in
+                let lease = try await api.begin()
+                await leases.setFeatures(lease.features, for: lease.id)
+                return lease.id
+            }
+            guard await leases.allowsCaptions(leaseID) else { throw StreamingTranscriptionAvailability.ineligible }
             expiresAt = .distantFuture // The backend caps every ticket at the remaining lease duration.
         } else {
             let lease = try await lease()

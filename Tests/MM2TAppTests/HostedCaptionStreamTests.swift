@@ -108,6 +108,24 @@ struct HostedCaptionStreamTests {
         input.finish()
     }
 
+    @Test func freeRecordingUsesOnlyAnInstalledLocalModel() throws {
+        let world = try World()
+        let api = URL(string: "https://captions.invalid")!
+        try world.credentials.save(Secret(#"{"apiURL":"\#(api.absoluteString)","tokens":{"accessToken":"fixture","refreshToken":"fixture"}}"#), for: .collabAccount)
+        let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
+                                  credentials: world.credentials, catalog: world.catalog)
+        var settings = AppSettings()
+        func routes() -> [TranscriptionSource]? {
+            setup.buildCaptions(settings, accountURL: api, hostedCaptionsAllowed: false,
+                                hostedMeeting: "meeting")?.routes.map(\.source)
+        }
+        #expect(routes() == nil)
+        settings.localCaptionModel = .breeze
+        #expect(routes() == nil)
+        world.catalog.offlineDownloaded[.transcription]!.set(true)
+        #expect(routes() == [.local])
+    }
+
     @Test func freePlanFallsThroughSilentlyToLocal() async throws {
         let (provider, local) = try makeRoute(free: true) { _ in
             Issue.record("Free must not attempt a Soniox connection")
@@ -124,7 +142,27 @@ struct HostedCaptionStreamTests {
         feed.finish()
     }
 
-    private func makeRoute(free: Bool = false, rateLimited: Bool = false, socket: @escaping @Sendable (URL) -> any CaptionWebSocket) throws
+    @Test(arguments: [false, true])
+    func savedHostedOnlyOrderUsesLocalOnlyWhenBackendDeniesCaptions(rateLimited: Bool) async throws {
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data(
+            #"{"transcriptionService":"mm2t","captionSourceOrder":["cloud"]}"#.utf8))
+        let (chain, local) = try makeRoute(free: !rateLimited, rateLimited: rateLimited, settings: settings) { _ in
+            Issue.record("An ineligible or rate-limited account opened a caption socket")
+            return CaptionSocket()
+        }
+        let request = StreamingTranscriptionRequest(languageCode: nil, hints: [], sampleRate: 16_000)
+        if rateLimited {
+            await #expect(throws: TranscriptionError.self) { try await chain.open(request) }
+            #expect(local.last == nil)
+        } else {
+            let session = try await chain.open(request)
+            #expect(local.last != nil)
+            await session.close()
+        }
+        await chain.stop(retainingLeaseFor: nil)
+    }
+
+    private func makeRoute(free: Bool = false, rateLimited: Bool = false, settings initial: AppSettings = AppSettings(), socket: @escaping @Sendable (URL) -> any CaptionWebSocket) throws
         -> (StreamingTranscriptionChain, FakeStreamingSTT) {
         let plan = rateLimited ? "limited" : (free ? "free" : "paid")
         let api = URL(string: "https://captions.invalid/\(plan)")!
@@ -137,13 +175,13 @@ struct HostedCaptionStreamTests {
             HostedCaptions(url: url, authorization: authorization, traditionalChinese: traditionalChinese,
                            leases: HostedLeases(), http: session, socket: socket)
         }
-        var settings = AppSettings()
+        var settings = initial
         settings.localCaptionModel = .breeze
         world.catalog.offlineDownloaded[.transcription]!.set(true)
         let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
                                   credentials: world.credentials, catalog: world.catalog)
         let provider = try #require(setup.buildCaptions(settings, accountURL: api, interfaceLanguage: "zh-TW"))
-        #expect(provider.routes.map(\.source) == [.mm2t, .local])
+        #expect(provider.routes.map(\.source) == initial.captionSources)
         return (provider, world.catalog.localStreaming)
     }
 }

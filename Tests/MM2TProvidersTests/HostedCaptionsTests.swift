@@ -104,6 +104,40 @@ struct HostedCaptionsTests {
         #expect(server.requests.allSatisfy { $0.method == "POST" && $0.headers["Authorization"] == "Bearer account-fixture" })
     }
 
+    @Test(arguments: [false, true])
+    func sharedRecordingWithoutHostedCaptionsFallsBackAndKeepsItsTranscriptionLease(transcribeFirst: Bool) async throws {
+        let server = StubServer { request in
+            switch request.url.path {
+            case Self.sessions.path: .status(200, Self.lease(false))
+            case "/v1/hosted/stt/v1/transcriptions": .status(200, HostedTranscriptionTests.word)
+            case Self.sessions.path + "/lease/finish": .status(204, "")
+            default: .status(500, "unexpected request")
+            }
+        }
+        let leases = HostedLeases(), id = MeetingID()
+        let hosted = HostedCaptions(url: Self.sessions, authorization: .fixed("account-fixture"),
+            traditionalChinese: false, leases: leases, meeting: id.description, http: server.session,
+            socket: { _ in Issue.record("Unexpected cloud caption connection"); return Socket() })
+        let chain = StreamingTranscriptionChain([.init(.mm2t, hosted), .init(.local, Local())])
+        let stt = HostedTranscriptionTests().provider(server, leases: leases)
+        let clip = try HostedTranscriptionTests().tone(seconds: 1)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        func transcribe() async throws {
+            let words = try await TranscriptionContext.$current.withValue(.init(meeting: id.description, track: .me)) {
+                try await stt.transcribe(audio: clip, hints: [], labelSpeakers: false).words
+            }
+            #expect(words.map(\.text) == ["好"])
+        }
+        if transcribeFirst { try await transcribe() }
+        let session = try await chain.open(.init(languageCode: nil, hints: [], sampleRate: 16_000))
+        var events = session.events.makeAsyncIterator()
+        #expect(try await events.next() == .final("本機字幕"))
+        await chain.stop(retainingLeaseFor: id)
+        if !transcribeFirst { try await transcribe() }
+        await stt.finishSession(meeting: id.description)
+        #expect(server.requests.map(\.url.path) == [Self.sessions.path, "/v1/hosted/stt/v1/transcriptions", Self.sessions.path + "/lease/finish"])
+    }
+
     @Test func simultaneousRecordingAndCaptionsKeepOneLeaseUntilTranscriptFinishes() async throws {
         let server = paidServer()
         let leases = HostedLeases(), id = MeetingID()
