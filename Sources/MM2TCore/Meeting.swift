@@ -30,7 +30,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
     public let id: MeetingID
     public let room: MeetingRoom?
     public var metadata: MeetingMetadata
-    public let audio: RecordingAudio
+    public private(set) var audio: RecordingAudio
     public let highlights: [Highlight]
 
     /// Everyone but the user, who is `SpeakerID.me` and has no record: the remote track's speakers,
@@ -150,6 +150,44 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         if outputs.cleaned != nil || outputs.digests != nil || outputs.summary != nil ||
             summaryMarkdown != nil || perPersonMarkdown != nil {
             outputs.isStale = true
+        }
+    }
+
+    package var cloudDocumentHasUnorderedFields: Bool {
+        pendingPlaybackWords != nil || deletedSpeakerRanges != nil || deletedSpeakerSharedRanges != nil
+    }
+
+    package func cloudDocument(names: [PersonID: String]) -> Self {
+        var copy = self
+        for index in copy.speakers.indices {
+            Self.removeVoiceprints(from: &copy.speakers[index], names: names)
+        }
+        for index in copy.backgroundSpeakers.indices {
+            Self.removeVoiceprints(from: &copy.backgroundSpeakers[index], names: names)
+        }
+        copy.suggestions.items.removeAll { if case .voiceprint = $0.source { true } else { false } }
+        return copy
+    }
+
+    private static func removeVoiceprints(from speaker: inout RemoteSpeaker, names: [PersonID: String]) {
+        speaker.label = speaker.person.flatMap { names[$0] } ?? speaker.label
+        speaker.embeddings = []
+        speaker.briefEmbeddings = nil
+    }
+
+    mutating func preserveLocalAudioAndVoiceprints(from local: Self) {
+        audio = local.audio
+        for index in speakers.indices {
+            if let prior = local.speaker(speakers[index].id) {
+                speakers[index].embeddings = prior.embeddings
+                speakers[index].briefEmbeddings = prior.briefEmbeddings
+            }
+        }
+        for index in backgroundSpeakers.indices {
+            if let prior = local.speaker(backgroundSpeakers[index].id) {
+                backgroundSpeakers[index].embeddings = prior.embeddings
+                backgroundSpeakers[index].briefEmbeddings = prior.briefEmbeddings
+            }
         }
     }
 

@@ -33,6 +33,7 @@ public final class TodoStatus {
     public var snapshot: TodoSnapshot {
         .init(done: done, anchors: anchors.mapValues(\.fingerprint), anchorMarks: anchors.mapValues(\.done), storageError: storageError, deleted: Set(marks.compactMap { $0.value.contains(.deleted) ? $0.key : nil }))
     }
+    @ObservationIgnored var onLocalChange: ((String) -> Void)?
     @ObservationIgnored public var onToggle: ((String, Bool) -> Void)?
     @ObservationIgnored private let file: URL
     @ObservationIgnored private var anchors: [String: Anchor] = [:]
@@ -53,19 +54,28 @@ public final class TodoStatus {
 
     public func toggle(_ id: String, anchor: String? = nil) {
         let value = !done.contains(id)
-        if write(id, done: value, anchor: anchor) { onToggle?(id, value) }
+        if write(id, done: value, anchor: anchor) {
+            onLocalChange?(id)
+            onToggle?(id, value)
+        }
     }
 
     public func set(_ id: String, done: Bool) {
         guard self.done.contains(id) != done else { return }
-        _ = write(id, done: done, anchor: nil)
+        if write(id, done: done, anchor: nil) { onLocalChange?(id) }
     }
 
-    private func write(_ id: String, done value: Bool, anchor: String?) -> Bool {
+    func set(_ id: String, done: Bool, cloudAnchor: String?) -> Bool {
+        if self.done.contains(id) == done, anchors[id]?.fingerprint == cloudAnchor { return true }
+        return write(id, done: done, anchor: cloudAnchor, clearAnchor: cloudAnchor == nil)
+    }
+
+    private func write(_ id: String, done value: Bool, anchor: String?, clearAnchor: Bool = false) -> Bool {
         guard !loadFailed else { return false }
         var next = done
         if value { next.insert(id) } else { next.remove(id) }
         var nextAnchors = anchors
+        if clearAnchor { nextAnchors[id] = nil }
         if let anchor { nextAnchors[id] = .init(fingerprint: anchor, done: value) }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
