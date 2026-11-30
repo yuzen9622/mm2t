@@ -109,7 +109,7 @@ https://github.com/user-attachments/assets/9b72ccfb-d3c0-4535-afa1-5475223d5fee
 
 ## 選擇模型與服務
 
-在 **設定 → 模型與服務** 分別指定即時字幕、會後逐字稿及「摘要與助理」的來源。
+在開發版中，前往 **設定 → 模型與服務** 即可選擇會後逐字稿及摘要使用的服務。「服務」區包含**我的方案**、**轉錄**、**摘要**、**OpenAI 的 LLM 伺服器**、**轉錄伺服器**。
 
 | mm2t 方案 | 可使用的功能 |
 | --- | --- |
@@ -118,7 +118,16 @@ https://github.com/user-attachments/assets/9b72ccfb-d3c0-4535-afa1-5475223d5fee
 
 在 App 內的帳號頁可查看本期用量、額度上限與重設日期。若要離線轉錄，可在 Apple Silicon 選用 Breeze MLX，在 Intel Mac 選用 Whisper（CPU）。
 
-若選擇自行提供 API 金鑰，服務商會向你的帳號計費。金鑰儲存在 macOS 鑰匙圈。
+使用自備金鑰時，點進 **轉錄** 或 **摘要**，從下拉選單選擇供應商，輸入 API 金鑰後按 **儲存**。金鑰儲存在 macOS 鑰匙圈，用量由所選供應商向你的帳戶計費。
+
+| 用途 | 可選的供應商 |
+| --- | --- |
+| 會後轉錄、即時字幕 | ElevenLabs、Grok、Soniox、Microsoft Azure Speech |
+| 摘要與助理 | Gemini、OpenAI、Claude、Grok、DeepSeek、Qwen |
+
+Azure Speech 另需填入資源名稱，Qwen 另需填入 Model Studio 工作空間主機名稱。Grok 的語音與文字功能共用同一把 xAI 金鑰。
+
+即時字幕可在 **設定 → 一般 → 即時字幕服務** 獨立設定。選擇 **自動** 可沿用既有的來源順序，選擇 **本機** 可指定 Mac 上的語音模型，選擇 **雲端服務** 後可從下拉選單指定字幕供應商。
 
 - **ElevenLabs**（語音轉文字）：到 [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) 建立 API 金鑰，需要有 Speech to Text 權限和足夠額度。驗證金鑰時會送出 0.5 秒的靜音，花費極少。
 - **Google Gemini**（名字推測、整理版逐字稿、依人彙整、摘要）：到 [Google AI Studio](https://aistudio.google.com/apikey) 建立 API 金鑰。**請使用已啟用付費方案的金鑰。** 依 [Gemini API 條款](https://ai.google.dev/gemini-api/terms)，免費方案送出的內容可能被 Google 用來改進產品，付費方案則不會。
@@ -129,7 +138,7 @@ https://github.com/user-attachments/assets/9b72ccfb-d3c0-4535-afa1-5475223d5fee
 
 如果你有 NVIDIA GPU 主機，可以自架轉錄伺服器，讓音訊只在你自己的機器之間傳輸，也不用付語音轉文字的 API 費用。伺服器用 faster-whisper 執行 Breeze-ASR-25（針對台灣華語與中英夾雜），提供 Docker image。
 
-部署方式見 [server/README.md](server/README.md)。部署好之後，在 mm2t 的設定裡填入伺服器網址（例如 Tailscale 網址 `http://gpu.tailnet:8000`），有設定 `MM2T_SERVER_TOKEN` 的話一併填入權杖。轉錄來源可以排順序：自架伺服器連不上時，mm2t 會改用下一個來源，並在結果中標示實際使用的來源。
+部署方式見 [server/README.md](server/README.md)。部署完成後，到 **設定 → 模型與服務 → 轉錄伺服器** 儲存伺服器網址（例如 `http://gpu.tailnet:8000`）。若有設定 `MM2T_SERVER_TOKEN`，一併填入權杖，再於 **會後逐字稿** 選擇該伺服器。
 
 ## 授權
 

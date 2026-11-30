@@ -112,7 +112,7 @@ For Google Meet, mm2t captures audio from the entire browser. Avoid playing othe
 
 ## Choose models and services
 
-Open **Settings → Models and services** to choose what powers live captions, post-meeting transcription, and summaries and assistant responses.
+In the development build, open **Settings → Models and services** to configure post-meeting transcription and summaries. Under **Services**, choose **My plan**, **Transcription**, **Summary**, **OpenAI LLM server**, or **Transcription server**.
 
 | mm2t plan | What you can use |
 | --- | --- |
@@ -121,7 +121,16 @@ Open **Settings → Models and services** to choose what powers live captions, p
 
 Open your account in the app to see usage, limits, and the reset date for the current period. For offline transcription, choose Breeze MLX on Apple Silicon or Whisper (CPU) on an Intel Mac.
 
-If you use your own API keys, the provider bills your account directly. mm2t stores your keys in macOS Keychain.
+To use your own key, open **Transcription** or **Summary**, choose a provider from the dropdown, enter your API key, and click **Save**. mm2t stores the key in macOS Keychain. The provider bills your account directly.
+
+| Task | Available providers |
+| --- | --- |
+| Post-meeting transcription and live captions | ElevenLabs, Grok, Soniox, Microsoft Azure Speech |
+| Summaries and assistant responses | Gemini, OpenAI, Claude, Grok, DeepSeek, Qwen |
+
+Azure Speech also requires your resource name. Qwen requires your Model Studio workspace hostname. Grok uses the same xAI key for speech and text.
+
+Set live captions independently under **Settings → General → Caption service**. Choose **Automatic** to follow the existing source order, **Local** to select a speech model on your Mac, or **Cloud services** to choose a caption provider from the dropdown.
 
 - **ElevenLabs** (speech to text): Create an API key at [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) with Speech to Text permission and sufficient credits. Key validation sends 0.5 seconds of silence at a minimal cost.
 - **Google Gemini** (name suggestions, cleaned transcripts, per-person notes, and summaries): Create an API key at [Google AI Studio](https://aistudio.google.com/apikey). **Use a key with paid billing enabled.** Under the [Gemini API Terms](https://ai.google.dev/gemini-api/terms), content sent through the free tier may be used by Google to improve its products; content sent through the paid tier is not.
@@ -132,7 +141,7 @@ For details on third-party processing when using your own keys, see the [Privacy
 
 If you have a machine with an NVIDIA GPU, you can host your own transcription server. Audio travels only between your own machines, and there are no speech-to-text API fees. The server runs Breeze-ASR-25 through faster-whisper, tuned for Taiwanese Mandarin and mixed Chinese-English speech, and is available as a Docker image.
 
-See [server/README.md](server/README.md) for deployment instructions. Once it is running, enter the server URL in mm2t's settings (for example, a Tailscale address such as `http://gpu.tailnet:8000`). If you configured `MM2T_SERVER_TOKEN`, enter that token as well. You can set the priority order of transcription sources: if your server is unreachable, mm2t tries the next source and shows which one was used in the results.
+See [server/README.md](server/README.md) for deployment instructions. Once the server is running, open **Settings → Models and services → Transcription server** and save its URL (for example, `http://gpu.tailnet:8000`). Enter the token if you configured `MM2T_SERVER_TOKEN`, then select the server under **Post-meeting transcription**.
 
 ## License
 
