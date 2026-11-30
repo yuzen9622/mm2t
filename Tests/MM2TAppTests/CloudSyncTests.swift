@@ -142,7 +142,7 @@ import zlib
         let doc: CloudSyncDocument
     }
 
-    @Test func legacyFoldersJSONAndQuotaWithoutUsedDecode() throws {
+    @Test func legacyFoldersJSONPreservesCloudFlag() throws {
         let root = try temporaryDirectory()
         let id = UUID(), file = root.appending(path: "folders.json")
         try Data(#"{"folders":[{"id":"\#(id)","name":"Old"}],"placements":[],"batches":[]}"#.utf8).write(to: file)
@@ -150,10 +150,18 @@ import zlib
         #expect(folders.folders == [.init(id: id, name: "Old", cloud: false)])
         #expect(folders.setCloud(true, for: id, owner: "test-owner"))
         #expect(try MeetingFolders(file: file).folders.first?.cloud == true)
-        let encoded = #"{"name":"standard","status":"active","period":{"end":"2026-12-31T00:00:00Z"},"minutes":{"limit":300,"usedSeconds":0},"ai":{"asksUsed":0},"storedMeetings":{"limit":200}}"#
+    }
+
+    @Test(arguments: ["free", "standard", "pro"])
+    func cloudFolderUsesProfileCapacityWithoutAStoredCount(tier: String) throws {
+        let limit = try #require(["free": 10, "standard": 200, "pro": 1000][tier])
+        let encoded = #"{"name":"\#(tier)","status":"active","period":{"end":"2026-12-31T00:00:00Z"},"minutes":{"limit":300,"usedSeconds":0},"ai":{"asksUsed":0},"storedMeetings":{"limit":\#(limit)}}"#
         let plan = try JSONDecoder().decode(CollabPlan.self, from: Data(encoded.utf8))
-        #expect(plan.storedMeetings?.limit == 200)
+        #expect(plan.storedMeetings?.limit == limit)
         #expect(plan.storedMeetings?.used == nil)
+        let world = try World(limit: plan.storedMeetings?.limit)
+        let folder = try #require(world.folders.create("Cloud"))
+        #expect(world.sync.canEnable && world.sync.enableFolder(folder))
     }
 
     @Test func viewUsesNamesDatesFlagsEditedMarkdownAndTranslationOrder() throws {

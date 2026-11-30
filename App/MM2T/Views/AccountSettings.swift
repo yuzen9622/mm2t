@@ -62,7 +62,7 @@ struct PlanUsage: View {
             }
             if let stored = plan.storedMeetings, let limit = stored.limit, limit > 0 {
                 HStack {
-                    Text("Cloud meetings")
+                    Text("Cloud storage holds \(limit) meetings")
                     Spacer(minLength: 8)
                     Text(verbatim: "\(stored.used?.formatted() ?? "—") / \(limit.formatted())")
                         .monospacedDigit().foregroundStyle(Palette.secondary).fixedSize()

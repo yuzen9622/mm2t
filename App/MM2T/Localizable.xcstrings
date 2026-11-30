@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Cloud storage holds %lld meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端可保留 %lld 場"
+          }
+        }
+      }
+    },
     "Make Cloud Folder" : {
       "localizations" : {
         "en" : {
@@ -145,22 +155,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法連線到雲端，稍後會再試"
-          }
-        }
-      }
-    },
-    "Cloud meetings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloud meetings"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "雲端會議"
           }
         }
       }
