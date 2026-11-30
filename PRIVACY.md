@@ -63,6 +63,14 @@ ElevenLabs 如何保存與使用這些資料，依 [ElevenLabs 隱私權政策](
 
 即時字幕只在錄音期間顯示，不寫入磁碟，停止錄音後即清除；會議紀錄仍由錄音檔在會後轉錄產生。ElevenLabs 依串流的音訊時間計費，與會後轉錄分開計算，因此開啟即時字幕會增加用量費用。
 
+### Grok、Soniox 與 Microsoft Azure Speech
+
+會後轉錄和即時字幕可分別選擇供應商。選用上述服務時，音訊、語言設定及詞彙提示會直接傳送到所選服務。Grok 與 Soniox 即時接收音訊串流。Azure Speech 在發話停頓或達到分段長度時接收音訊片段。使用 Soniox 會後轉錄時，App 會上傳音檔並建立轉錄工作，取得結果或遇到錯誤後會要求 Soniox 刪除該工作與音檔。各項用量由所選供應商計費。
+
+### OpenAI、Claude、Grok、DeepSeek 與 Qwen
+
+選為摘要與助理的供應商後，下節所列 LLM 任務需要的文字會直接傳送到所選服務。Claude 使用 Anthropic API，Qwen 使用你指定的 Alibaba Cloud Model Studio 工作空間。金鑰保存在 Mac 鑰匙圈，Grok 語音與文字服務共用同一把 xAI 金鑰。
+
 ### Google Gemini（雲端 LLM）
 
 LLM 位置設為雲端時使用。端點：`https://generativelanguage.googleapis.com/v1beta/models/`。
@@ -143,7 +151,7 @@ LLM 位置設為雲端時使用。端點：`https://generativelanguage.googleapi
 - 刪除或停用偏好後，後續請求不再注入該偏好，相關衍生對話上下文會失效。歷史畫面中的原始訊息仍可能保留偏好文字，可另外刪除對話。
 - 移除本 App 的所有資料：結束 mm2t，刪除 `~/Library/Application Support/mm2t`，並在「鑰匙圈存取」中刪除服務名稱為 `app.mm2t.credentials` 的項目。
 
-已經送到 ElevenLabs 或 Google 的資料，依各服務的政策處理，本 App 無法替你刪除。
+已經送到所選雲端服務的資料，依各服務的政策處理，本 App 無法替你刪除。
 
 ## 政策變更
 
