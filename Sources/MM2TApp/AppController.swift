@@ -217,7 +217,12 @@ public final class AppController {
                     guard let route = try? pipelineSetup.transcriptionRoute(current, accountURL: accountURL) else { return nil }
                     transcription = TranscriptionChain([route])
                 }
-                guard let chain = LiveTranscriber.recordingChain(transcription) else { return nil }
+                var recording = LiveTranscriber.recordingChain(transcription)
+                #if DEBUG
+                // Benchmark only: transcribe on-device Breeze pieces while recording.
+                if recording == nil, UserDefaults.standard.bool(forKey: "MM2TLocalLivePieces") { recording = transcription }
+                #endif
+                guard let chain = recording else { return nil }
                 let transcriptionCredential = current.transcriptionService.connection.credential
                 let summaryCredential = current.summaryService.connection.credential
                 let credentialKinds = [transcriptionCredential, pipeline == nil ? nil : summaryCredential].compactMap { $0 }

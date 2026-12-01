@@ -66,6 +66,7 @@ private actor ReplaySession: RecordingSession {
 
     private func play() async {
         var deadline = ContinuousClock.now
+        try? Data(String(Date().timeIntervalSince1970).utf8).write(to: root.appending(path: "replay-started"), options: .atomic)
         do {
             while !ended, frames < length {
                 let count = min(1600, length - frames)

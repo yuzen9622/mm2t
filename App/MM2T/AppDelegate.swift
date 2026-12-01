@@ -27,7 +27,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if fixture, let root = AssistantScenarioRunner.fixtureRoot, UserDefaults.standard.bool(forKey: "MM2TReplayAudio") {
                 recorder = MeetingAudioReplay(root: root)
                 var settings = SettingsStore(defaults: defaults).settings
-                settings.localCaptionModel = .nemotron
+                settings.localCaptionModel = UserDefaults.standard.string(forKey: "MM2TReplayCaptionModel")
+                    .flatMap(LocalSpeechModel.init(rawValue:)) ?? .nemotron
+                if let model = UserDefaults.standard.string(forKey: "MM2TReplayTranscriptionModel").flatMap(LocalSpeechModel.init(rawValue:)) {
+                    settings.transcriptionService = .local
+                    settings.localSpeechModel = model
+                    settings.captionService = .local
+                }
                 settings.liveCaptions = true
                 settings.captionTranslation = .off
                 settings.transcriptionLanguage = .auto
@@ -79,6 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !fixture { Updates.start() }
         app.meetings.meLabel = Copy.presentationLabels.me
         Task { await app.launch(watchMeetings: !fixture) }
+        #if DEBUG
+        if ReplayBenchmarkRunner.output != nil { Task { await ReplayBenchmarkRunner.run(app) } }
+        #endif
         // Opening the app shows its window; without this a launch leaves only the menu bar icon.
         // While setup is unfinished the window shows setup and nothing else.
         WindowOpener.open(WindowID.main)
