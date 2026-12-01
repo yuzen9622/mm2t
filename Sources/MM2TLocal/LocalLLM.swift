@@ -106,8 +106,9 @@ final class LlamaEngine: @unchecked Sendable {
         if let model { llama_model_free(model) }
     }
 
-    private static let backend: Void = {
+    static let backend: Void = {
         llama_log_set({ _, _, _ in }, nil)
+        mtmd_helper_log_set({ _, _, _ in }, nil)
         llama_backend_init()
     }()
 
@@ -232,12 +233,12 @@ final class LlamaEngine: @unchecked Sendable {
         return Array(tokens.prefix(Int(count)))
     }
 
-    private static func piece(_ token: llama_token, vocab: OpaquePointer?) -> [UInt8] {
+    static func piece(_ token: llama_token, vocab: OpaquePointer?, special: Bool = false) -> [UInt8] {
         var buffer = [CChar](repeating: 0, count: 64)
-        var count = llama_token_to_piece(vocab, token, &buffer, Int32(buffer.count), 0, false)
+        var count = llama_token_to_piece(vocab, token, &buffer, Int32(buffer.count), 0, special)
         if count < 0 {
             buffer = [CChar](repeating: 0, count: Int(-count))
-            count = llama_token_to_piece(vocab, token, &buffer, Int32(buffer.count), 0, false)
+            count = llama_token_to_piece(vocab, token, &buffer, Int32(buffer.count), 0, special)
         }
         return buffer.prefix(Int(max(count, 0))).map { UInt8(bitPattern: $0) }
     }
