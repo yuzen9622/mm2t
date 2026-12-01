@@ -1,3 +1,4 @@
+import MM2TLocal
 import MM2TApp
 import MM2TProviders
 import SwiftUI
@@ -25,6 +26,10 @@ struct ServiceEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             switch service {
+            case .claudeCLI, .codexCLI, .antigravityCLI:
+                if let cli = service.cli { CLILoginRow(cli: cli, setup: app.setup, onReady: onKeySaved) }
+            case .local, .qwenASR:
+                LocalTranscriptionPicker(app: app)
             case .mm2t:
                 if let account = app.collabAccount { CollabAccountSettings(account: account, showsPlan: true) }
                 else { Text("mm2t plan sign-in is unavailable.").foregroundStyle(Palette.danger) }
@@ -40,6 +45,66 @@ struct ServiceEditor: View {
             case .openAICompatible, .transcriptionServer:
                 ServiceServerEditor(app: app, service: service, onModelsChanged: onModelsChanged)
             }
+        }
+    }
+}
+
+enum LocalTranscriptChoice: Hashable {
+    case speech(LocalSpeechModel)
+    case qwen
+
+    static func current(_ settings: AppSettings) -> Self? {
+        settings.transcriptionService == .qwenASR ? .qwen : settings.localSpeechModel.map(Self.speech)
+    }
+
+    @MainActor static func choices(_ setup: SetupModel) -> [Self] {
+        setup.speechModelChoices.map(Self.speech) + [.qwen]
+    }
+
+    var title: String {
+        switch self {
+        case .speech(let model): model.name
+        case .qwen: ModelService.qwenASR.title
+        }
+    }
+
+    var offlineModel: OfflineModel {
+        switch self {
+        case .speech(let model): OfflineModel(model)
+        case .qwen: .qwenASR
+        }
+    }
+
+    @MainActor func availability(in app: AppController) -> String {
+        if app.setup.offlineModels[offlineModel] == .downloaded { return String(localized: "Downloaded") }
+        return ByteCountFormatter.string(fromByteCount: app.setup.offlineModelBytes(offlineModel), countStyle: .file)
+    }
+
+    @MainActor func select(in app: AppController) {
+        switch self {
+        case .speech(let model):
+            app.setup.selectSpeechModel(model, for: \.localSpeechModel)
+        case .qwen:
+            app.setup.selectQwenASR()
+        }
+    }
+}
+
+private struct LocalTranscriptionPicker: View {
+    let app: AppController
+
+    var body: some View {
+        let selected = LocalTranscriptChoice.current(app.settings.settings)
+        HStack {
+            Text("Transcription model")
+            Spacer()
+            Dropdown(label: "Transcription model", options: LocalTranscriptChoice.choices(app.setup).map {
+                DropdownOption(id: Optional($0), title: $0.title, trailing: $0.availability(in: app))
+            }, selection: Binding(get: { selected }, set: { $0?.select(in: app) }),
+            placeholder: String(localized: "Choose a model"))
+        }
+        if let selected {
+            OfflineModelView(model: selected.offlineModel, setup: app.setup)
         }
     }
 }
@@ -238,6 +303,39 @@ private struct ServiceServerEditor: View {
                     self.error = (error as? ProviderError)?.description ?? String(localized: "Couldn't reach the OpenAI-compatible server.")
                 }
             }
+        }
+    }
+}
+
+private struct CLILoginRow: View {
+    let cli: AssistantCLI
+    let setup: SetupModel
+    let onReady: () -> Void
+    @State private var status: AssistantCLI.Status?
+    @State private var revision = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Meeting text is sent through the selected CLI account.").font(Typo.caption)
+            HStack {
+                switch status {
+                case nil: ProgressView().controlSize(.small)
+                case .missing: Text("CLI not installed")
+                case .signedIn: Text("Signed in")
+                case .signedOut: Text("Sign in through the CLI, then check again.")
+                case .unavailable: Text("Could not verify CLI login.")
+                }
+                Spacer()
+                PillButton("Check login") { revision += 1 }
+            }
+        }
+        .task(id: revision) {
+            status = nil
+            let checked = await cli.status()
+            guard !Task.isCancelled else { return }
+            setup.updateLogin(cli, status: checked)
+            status = checked
+            if checked == .signedIn { onReady() }
         }
     }
 }

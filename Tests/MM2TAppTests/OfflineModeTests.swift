@@ -6,6 +6,33 @@ import Testing
 @testable import MM2TApp
 
 @MainActor @Suite struct OfflineModeTests {
+    @Test(arguments: [true, false])
+    func selectingQwenDownloadsOnceAndKeepsTheSelection(isAppleSilicon: Bool) async throws {
+        let world = try World(machine: MachineProfile(isAppleSilicon: isAppleSilicon, memoryBytes: 16 << 30))
+        let setup = world.app.setup
+        let installer = try #require(world.offlineInstallers[.qwenASR])
+        await setup.selectQwenASR().value
+        #expect(world.app.settings.settings.transcriptionService == .qwenASR)
+        #expect(setup.offlineModels[.qwenASR] == .downloaded)
+        await setup.selectQwenASR().value
+        #expect(installer.downloads.get == 1)
+    }
+
+    @Test func localSelectionPersistsAndRoutesLocallyWithAnActiveAccount() async throws {
+        let world = try World()
+        let api = URL(string: "https://collab.example")!
+        try world.credentials.save(Secret(#"{"apiURL":"https://collab.example","tokens":{"accessToken":"token","refreshToken":"refresh"}}"#), for: .collabAccount)
+        world.app.settings.settings.transcriptionService = .mm2t
+        await world.app.setup.selectSpeechModel(.parakeet, for: \.localSpeechModel).value
+        let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(world.app.settings.settings))
+        #expect(saved.transcriptionService == .local && saved.localSpeechModel == .parakeet)
+        let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
+                                  credentials: world.credentials, catalog: world.catalog)
+        #expect(try setup.transcriptionRoute(saved, accountURL: api)?.source == .local)
+        world.catalog.offlineDownloaded[.parakeet]?.set(false)
+        #expect(try setup.transcriptionRoute(saved, accountURL: api) == nil)
+    }
+
     @Test func downloadsAndPersistsCaptionModelsWithoutBlockingProcessing() async throws {
         let world = try World()
         for choice in [LocalSpeechModel.nemotron, .parakeet, .breeze, .breezeCoreML] {

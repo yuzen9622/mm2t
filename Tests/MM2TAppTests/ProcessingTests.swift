@@ -120,6 +120,7 @@ import Testing
         let api = URL(string: "https://collab.example")!
         let world = try World(keys: false, collabConfiguration: hasAccountURL ? .init(apiURL: api, webURL: api) : nil)
         world.app.settings.settings = AppSettings()
+        world.app.settings.settings.transcriptionService = .mm2t
         world.app.settings.settings.localSpeechModel = .breezeCoreML
         world.catalog.offlineDownloaded[.breezeCoreML]?.set(true)
         world.app.setup.recheck()
@@ -150,6 +151,7 @@ import Testing
         world.catalog.llm.calls.set([])
 
         world.app.settings.settings = AppSettings()
+        world.app.settings.settings.transcriptionService = .mm2t
         world.app.settings.settings.localSpeechModel = .breezeCoreML
         world.catalog.offlineDownloaded[.breezeCoreML]?.set(true)
         var older = try await world.recordedMeeting(title: "較早")
@@ -213,6 +215,7 @@ import Testing
         let api = URL(string: "https://deferred.example.test")!
         let world = try World(keys: false, collabConfiguration: .init(apiURL: api, webURL: api))
         world.app.settings.settings = AppSettings()
+        world.app.settings.settings.transcriptionService = .mm2t
         world.app.settings.settings.localSpeechModel = .breezeCoreML
         world.catalog.offlineDownloaded[.breezeCoreML]?.set(true)
         let meeting = try await world.recordedMeeting()
@@ -243,6 +246,7 @@ import Testing
     @Test func signedOutMM2TWithoutTheDownloadedModelReportsOnlyTheTranscriptionIssue() async throws {
         let world = try World(keys: false)
         world.app.settings.settings = AppSettings()
+        world.app.settings.settings.transcriptionService = .mm2t
         world.app.settings.settings.localSpeechModel = .breezeCoreML
         let meeting = try await world.recordedMeeting()
         #expect(world.queue.jobs[meeting.id] == .needsSetup([.transcriptionServiceNotConfigured(.mm2t)]))
@@ -300,7 +304,7 @@ import Testing
             speakerSnapshots = await diarizer.session.checkpoints
         } while (min(progress?.diarizedSeconds ?? 0, progress?.transcribedSeconds ?? 0) < 30 || speakerSnapshots == 0) && ContinuousClock.now < deadline
         switch source {
-        case .grok, .soniox, .microsoft: Issue.record("Unexpected test argument")
+        case .local, .grok, .soniox, .microsoft, .qwenASR: Issue.record("Unexpected test argument")
         case .elevenLabs:
             #expect(!world.catalog.cloud.calls.get.isEmpty)
             #expect(world.catalog.selfHosted.calls.get.isEmpty)

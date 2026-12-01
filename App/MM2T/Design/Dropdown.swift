@@ -11,6 +11,11 @@ struct DropdownOption<ID: Hashable>: Identifiable {
 
     var trailing: String?
     var enabled = true
+    var sectionHeading: String?
+
+    static func listHeight(_ options: [Self]) -> CGFloat {
+        CGFloat(options.count * 30 + options.filter { $0.sectionHeading != nil }.count * 24 + 12)
+    }
 
     var selectedTitle: String { [title, detail].compactMap { $0 }.joined(separator: ", ") }
     var accessibleTitle: String { [selectedTitle, trailing].compactMap { $0 }.joined(separator: ", ") }
@@ -47,7 +52,7 @@ struct Dropdown<ID: Hashable>: View {
             .accessibilityLabel(label)
             .accessibilityValue(Text(verbatim: selected?.selectedTitle ?? placeholder))
             .anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
-                isOpen ? DropdownRequest(id: id, anchor: anchor, idealHeight: CGFloat(options.count * 30 + 12),
+                isOpen ? DropdownRequest(id: id, anchor: anchor, idealHeight: DropdownOption.listHeight(options),
                                          dismissesOnScroll: trigger == .selection, list: { AnyView(list(maxHeight: $0)) }) : nil
             }
             .task(id: isOpen) { if isOpen { await onOpen?() } }
@@ -157,7 +162,7 @@ private struct DropdownList<ID: Hashable>: View {
                 rows
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(maxHeight, CGFloat(options.count * 30 + 12)))
+            .frame(height: min(maxHeight, DropdownOption.listHeight(options)))
             .onChange(of: highlight) { if let highlight { reader.scrollTo(highlight) } }
         }
         .frame(minWidth: 180)
@@ -185,6 +190,11 @@ private struct DropdownList<ID: Hashable>: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(options) { option in
+                if let heading = option.sectionHeading {
+                    Text(verbatim: heading).font(Typo.caption).foregroundStyle(Palette.secondary)
+                        .padding(.horizontal, 14).frame(height: 24)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Button { choose(option.id) } label: {
                     HStack(spacing: 0) {
                         Icon("check", size: 14)

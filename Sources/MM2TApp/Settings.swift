@@ -5,8 +5,8 @@ import MM2TLocal
 import Observation
 
 public enum TranscriptionService: String, Codable, Sendable, CaseIterable {
-    case mm2t, elevenLabs, grok, soniox, microsoft, server
-    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .server }
+    case mm2t, elevenLabs, grok, soniox, microsoft, server, local, qwenASR
+    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .server && $0 != .local && $0 != .qwenASR }
 }
 
 public enum CaptionService: String, Codable, Sendable, CaseIterable {
@@ -31,7 +31,7 @@ public enum CaptionService: String, Codable, Sendable, CaseIterable {
 }
 
 public enum SummaryService: String, Codable, Sendable, CaseIterable {
-    case mm2t, gemini, openAI, claude, grok, deepSeek, qwen, openAICompatible
+    case mm2t, gemini, openAI, claude, grok, deepSeek, qwen, openAICompatible, claudeCLI, codexCLI, antigravityCLI
     public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .openAICompatible }
 }
 
@@ -105,7 +105,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// `diarizationOrder` that preferred the transcription service's speaker labels; it is ignored.
     public static let diarizationOrder: [DiarizationSource] = [.local]
 
-    public var transcriptionService: TranscriptionService = .mm2t
+    public var transcriptionService: TranscriptionService = .local
     public var summaryService: SummaryService = .mm2t
     public var selfHostedURL: URL?
     /// Every term, in the order added. Sent to speech recognition as hints and to the cleanup as a glossary.
@@ -129,6 +129,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let remote: TranscriptionSource = switch transcriptionService {
         case .mm2t: .mm2t
         case .elevenLabs, .grok, .soniox, .microsoft: .cloud
+        case .local, .qwenASR: .local
         case .server: .selfHosted
         }
         return captionSourceOrder.reduce(into: []) { sources, stored in
@@ -141,6 +142,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     mutating func initializeCaptionSources(for service: TranscriptionService) {
         switch service {
         case .elevenLabs, .grok, .soniox, .microsoft: captionSourceOrder = [.local, .cloud]
+        case .local, .qwenASR: captionSourceOrder = [.local]
         case .server: captionSourceOrder = [.local, .selfHosted]
         case .mm2t: captionSourceOrder = [.mm2t, .local]
         }
@@ -208,7 +210,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         } else {
             switch oldOrder?.first {
             case .selfHosted: transcriptionService = .server
-            case .local: transcriptionService = selfHostedURL == nil ? .elevenLabs : .server
+            case .local: transcriptionService = .local
             case .mm2t: transcriptionService = .mm2t
             case .cloud, nil: transcriptionService = .elevenLabs
             }
@@ -281,7 +283,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if settings.summaryService != .qwen { settings.qwenWorkspaceHost = "" }
         settings.liveCaptions = false
         settings.recordingMode = .online
-        settings.speechModels = SpeechModels()
+        settings.speechModels = SpeechModels(transcript: transcriptionService == .local ? localSpeechModel : nil)
         settings.captionSourceOrder = []
         settings.translationEnabled = false
         settings.captionEngine = .initial
@@ -444,6 +446,7 @@ public final class SettingsStore {
         // Selecting the transcript model again restores the default link between the pickers.
         let transcript = nativeSelections[\.localSpeechModel] ?? settings.localSpeechModel
         var updated = settings
+        if field == \.localSpeechModel { updated.transcriptionService = .local }
         if field == \.localCaptionModel { updated.preferLocalCaptions() }
         updated[keyPath: field] = field == \.localCaptionModel && choice == transcript ? nil : choice
         settings = updated

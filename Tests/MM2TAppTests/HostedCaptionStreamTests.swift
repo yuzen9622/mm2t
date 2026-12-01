@@ -115,6 +115,7 @@ struct HostedCaptionStreamTests {
         let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
                                   credentials: world.credentials, catalog: world.catalog)
         var settings = AppSettings()
+        settings.transcriptionService = .mm2t
         func routes() -> [TranscriptionSource]? {
             setup.buildCaptions(settings, accountURL: api, hostedCaptionsAllowed: false,
                                 hostedMeeting: "meeting")?.routes.map(\.source)
@@ -176,12 +177,13 @@ struct HostedCaptionStreamTests {
                            leases: HostedLeases(), http: session, socket: socket)
         }
         var settings = initial
+        settings.transcriptionService = .mm2t
         settings.localCaptionModel = .breeze
         world.catalog.offlineDownloaded[.transcription]!.set(true)
         let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
                                   credentials: world.credentials, catalog: world.catalog)
         let provider = try #require(setup.buildCaptions(settings, accountURL: api, interfaceLanguage: "zh-TW"))
-        #expect(provider.routes.map(\.source) == initial.captionSources)
+        #expect(provider.routes.map(\.source) == settings.captionSources)
         return (provider, world.catalog.localStreaming)
     }
 }
