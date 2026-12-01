@@ -13,6 +13,9 @@
 - 自備 API 金鑰時，會後轉錄與即時字幕新增 Grok、Soniox 和 Microsoft Azure Speech。摘要與助理新增 OpenAI、Claude、Grok、DeepSeek 和 Qwen。三項功能可分別選擇供應商。
 - 登入後可將會議移入雲端資料夾，在同一帳號的 Mac 之間同步逐字稿、摘要與待辦，並在帳號設定查看雲端空間用量。錄音與聲紋保留在本機。
 - 各方案皆可在每月額度內主持協作房間。錄音時可從膠囊點選「開始共享」，並在共享前查看本月用量。
+- 會後轉錄新增本機 Qwen3-ASR 1.7B Q8，可在設定中下載模型並選用。
+- 摘要與助理可選用已在 Mac 登入的 Claude Code CLI、Codex CLI 或 Antigravity CLI。
+- 設定新增儲存空間用量，可查看錄音、模型及 App 資料的總用量，並在 Finder 開啟資料夾。
 
 ### Changed
 
