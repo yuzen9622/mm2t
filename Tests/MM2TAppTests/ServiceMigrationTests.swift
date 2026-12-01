@@ -16,8 +16,8 @@ import Testing
     @Test(arguments: [
         (#"{"transcriptionOrder":["cloud","selfHosted"]}"#, TranscriptionService.elevenLabs),
         (#"{"transcriptionOrder":["selfHosted","cloud"]}"#, .server),
-        (#"{"transcriptionOrder":["local"],"selfHostedURL":"https://speech.example"}"#, .server),
-        (#"{"transcriptionOrder":["local"]}"#, .elevenLabs),
+        (#"{"transcriptionOrder":["local"],"selfHostedURL":"https://speech.example"}"#, .local),
+        (#"{"transcriptionOrder":["local"]}"#, .local),
         (#"{"transcriptionOrder":[]}"#, .elevenLabs),
         (#"{}"#, .elevenLabs),
     ])
@@ -61,17 +61,17 @@ import Testing
         let decoder = JSONDecoder()
         let current = Data(#"{"transcriptionService":"mm2t"}"#.utf8)
         let saved = Data(#"{"transcriptionService":"mm2t","captionSourceOrder":["local"]}"#.utf8)
-        #expect(AppSettings().captionSources == [.mm2t, .local])
+        #expect(AppSettings().captionSources == [.local])
         #expect(try decoder.decode(AppSettings.self, from: current).captionSources == [.mm2t, .local])
         let settings = try decoder.decode(AppSettings.self, from: saved)
         #expect(settings.captionSources == [.local])
         #expect(try decoder.decode(AppSettings.self, from: JSONEncoder().encode(settings)).captionSources == [.local])
     }
 
-    @MainActor @Test func anEmptySettingsStoreUsesTheMM2TPlan() throws {
+    @MainActor @Test func anEmptySettingsStoreUsesLocalTranscriptionAndHostedSummaries() throws {
         let defaults = try #require(UserDefaults(suiteName: "mm2t-tests-\(UUID())"))
         let store = SettingsStore(defaults: defaults)
-        #expect(store.settings.transcriptionService == .mm2t)
+        #expect(store.settings.transcriptionService == .local)
         #expect(store.settings.summaryService == .mm2t)
         #expect(defaults.object(forKey: SettingsStore.key) == nil)
     }
@@ -90,7 +90,7 @@ import Testing
         let legacy = Data(#"{"transcriptionOrder":["local"],"llmLocation":"local"}"#.utf8)
         defaults.set(legacy, forKey: SettingsStore.key)
         let store = SettingsStore(defaults: defaults)
-        #expect(store.settings.transcriptionService == .elevenLabs)
+        #expect(store.settings.transcriptionService == .local)
         #expect(store.settings.summaryService == .gemini)
         #expect(defaults.data(forKey: SettingsStore.key) == legacy)
     }

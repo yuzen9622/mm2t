@@ -7,7 +7,9 @@ import MM2TSystem
 import Observation
 
 public enum ModelService: String, CaseIterable, Identifiable, Sendable {
-    case mm2t, elevenLabs, gemini, grok, soniox, microsoft, openAI, claude, deepSeek, qwen, openAICompatible, transcriptionServer
+    case mm2t, elevenLabs, gemini, grok, soniox, microsoft, openAI, claude, deepSeek, qwen, openAICompatible, transcriptionServer, local, qwenASR, claudeCLI, codexCLI, antigravityCLI
+
+    public var cli: AssistantCLI? { AssistantCLI(rawValue: rawValue) }
 
     public var credential: Credential? {
         switch self {
@@ -22,7 +24,7 @@ public enum ModelService: String, CaseIterable, Identifiable, Sendable {
         case .gemini: .geminiAPIKey
         case .openAICompatible: .openAICompatibleAPIKey
         case .transcriptionServer: .selfHostedToken
-        case .mm2t: nil
+        case .mm2t, .local, .qwenASR, .claudeCLI, .codexCLI, .antigravityCLI: nil
         }
     }
 
@@ -53,6 +55,8 @@ extension TranscriptionService {
         case .soniox: .soniox
         case .microsoft: .microsoft
         case .elevenLabs: .elevenLabs
+        case .local: .local
+        case .qwenASR: .qwenASR
         case .server: .transcriptionServer
         }
     }
@@ -67,6 +71,9 @@ extension SummaryService {
         case .grok: .grok
         case .deepSeek: .deepSeek
         case .qwen: .qwen
+        case .claudeCLI: .claudeCLI
+        case .codexCLI: .codexCLI
+        case .antigravityCLI: .antigravityCLI
         case .gemini: .gemini
         case .openAICompatible: .openAICompatible
         }
@@ -315,7 +322,7 @@ public final class SetupModel {
         self.permissions = permissions
         self.installer = installer
         let supportedSpeech = LocalSpeechModel.allCases.filter { $0.isSupported(on: settings.machine) }
-        let availableModels = Set(supportedSpeech.map(OfflineModel.init))
+        let availableModels = Set(supportedSpeech.map(OfflineModel.init)).union([.qwenASR])
         self.offlineInstallers = offlineInstallers.filter { availableModels.contains($0.key) }
         self.translationInstaller = translationInstaller
         self.suitability = suitability
@@ -407,7 +414,7 @@ public final class SetupModel {
 
     public func fit(for model: OfflineModel) -> OfflineFit {
         switch model {
-        case .whisperCPU: .suited
+        case .whisperCPU, .qwenASR: .suited
         default: suitability.transcription
         }
     }
@@ -428,6 +435,13 @@ public final class SetupModel {
         settings.chooseSpeechModel(choice, for: field)
         recheck()
         return Task { await downloadOfflineModel(OfflineModel(choice)) }
+    }
+
+    @discardableResult
+    public func selectQwenASR() -> Task<Void, Never> {
+        settings.settings.transcriptionService = .qwenASR
+        recheck()
+        return Task { await downloadOfflineModel(.qwenASR) }
     }
 
     /// Same as `downloadModels`, for one offline model; safe to call again after a failure, which resumes.
@@ -528,8 +542,17 @@ public final class SetupModel {
         await task.value
     }
 
+    private var cliStatus: [AssistantCLI: AssistantCLI.Status] = [:]
+
+    public func updateLogin(_ cli: AssistantCLI, status: AssistantCLI.Status) {
+        cliStatus[cli] = status
+    }
+
     public func isConfigured(_ service: ModelService, signedIn: Bool) -> Bool {
         switch service {
+        case .local: settings.settings.localSpeechModel.map { offlineModels[OfflineModel($0)] == .downloaded } == true
+        case .qwenASR: offlineModels[.qwenASR] == .downloaded
+        case .claudeCLI, .codexCLI, .antigravityCLI: service.cli.map { cliStatus[$0] == .signedIn } == true
         case .mm2t: signedIn
         case .elevenLabs: field(.elevenLabsAPIKey).isConfigured
         case .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen:

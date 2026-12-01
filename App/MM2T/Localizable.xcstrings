@@ -1,6 +1,86 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "The %@ account has reached its usage limit." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 帳號已達用量上限。"
+          }
+        }
+      }
+    },
+    "Check login" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查登入狀態"
+          }
+        }
+      }
+    },
+    "CLI not installed" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到已安裝的 CLI"
+          }
+        }
+      }
+    },
+    "Signed in" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已登入"
+          }
+        }
+      }
+    },
+    "Sign in through the CLI, then check again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在 CLI 登入，再重新檢查。"
+          }
+        }
+      }
+    },
+    "Could not verify CLI login." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法確認 CLI 登入狀態。"
+          }
+        }
+      }
+    },
+    "Meeting text is sent through the selected CLI account." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議文字會透過所選 CLI 的帳號傳送給供應商。"
+          }
+        }
+      }
+    },
+    "Check the login and availability of %@." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請確認 %@ 的登入狀態和服務可用性。"
+          }
+        }
+      }
+    },
     "This question reached an AI limit. Check your monthly question usage in Account settings." : {
       "localizations" : {
         "zh-Hant" : {
@@ -87,6 +167,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇供應商"
+          }
+        }
+      }
+    },
+    "Transcription model" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轉錄模型"
+          }
+        }
+      }
+    },
+    "Cloud" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端"
           }
         }
       }

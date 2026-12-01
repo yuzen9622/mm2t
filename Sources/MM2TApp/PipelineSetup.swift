@@ -28,7 +28,7 @@ public enum HostedPlanJob: String, CaseIterable, Sendable {
 }
 
 public enum OfflineModel: String, Hashable, Sendable, CaseIterable {
-    case transcription, parakeet, nemotron, breezeCoreML, whisperCPU
+    case transcription, parakeet, nemotron, breezeCoreML, whisperCPU, qwenASR
 
     public init(_ speech: LocalSpeechModel) {
         switch speech {
@@ -77,6 +77,7 @@ public protocol ProviderCatalog: Sendable {
     func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
                              pieceSeconds: Int) -> any TranscriptionProvider
     func hostedLLM(url: URL, authorization: HostedAuthorization) -> any LLMProvider
+    func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     func localTranscription(model: LocalSpeechModel, language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     /// Live caption translation into `target` on this Mac; nil until the models it needs are on disk.
     func captionTranslator(for target: CaptionTarget, engine: CaptionEngine, source: CaptionLanguage?) async -> (any CaptionTranslator)?
@@ -84,6 +85,8 @@ public protocol ProviderCatalog: Sendable {
 }
 
 public extension ProviderCatalog {
+    func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)? { nil }
+
     func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
                              pieceSeconds: Int) -> any TranscriptionProvider {
         hostedTranscription(url: url, authorization: authorization, language: language)
@@ -164,7 +167,14 @@ public struct PipelineSetup: Sendable {
     func transcriptionRoute(_ settings: AppSettings, accountURL: URL?,
                             hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> TranscriptionChain.Route? {
         let language = settings.transcriptionLanguage
+        func localRoute() -> TranscriptionChain.Route? {
+            guard let model = settings.localSpeechModel,
+                  let provider = catalog.localTranscription(model: model, language: language) else { return nil }
+            return .init(.local, provider)
+        }
         switch settings.transcriptionService {
+        case .local: return localRoute()
+        case .qwenASR: return catalog.qwenASR(language: language).map { .init(.local, $0) }
         case .grok, .soniox, .microsoft:
             let service = settings.transcriptionService.connection
             guard let endpoint = service.cloudEndpoint(settings), let credential = service.credential,
@@ -178,9 +188,7 @@ public struct PipelineSetup: Sendable {
             return .init(.selfHosted, catalog.selfHostedTranscription(url: url, token: try nonEmpty(.selfHostedToken), language: language))
         case .mm2t:
             guard let accountURL, let token = try accountToken(for: accountURL) else {
-                guard let model = settings.localSpeechModel,
-                      let local = catalog.localTranscription(model: model, language: language) else { return nil }
-                return .init(.local, local)
+                return localRoute()
             }
             return .init(.selfHosted, catalog.hostedTranscription(url: Self.hostedURL(accountURL, job: "stt"),
                                                                   authorization: authorization(token), language: language, pieceSeconds: hostedPieceSeconds))
@@ -238,6 +246,8 @@ public struct PipelineSetup: Sendable {
     public func buildLLM(_ settings: AppSettings, accountURL: URL? = nil) throws -> LLMBuild {
         let llm: (any LLMProvider)?
         switch settings.summaryService {
+        case .claudeCLI, .codexCLI, .antigravityCLI:
+            llm = settings.summaryService.connection.cli.flatMap { $0.executable == nil ? nil : CLILanguageModel($0) }
         case .openAI, .claude, .grok, .deepSeek, .qwen:
             let service = settings.summaryService.connection
             guard let endpoint = service.cloudEndpoint(settings), let credential = service.credential,

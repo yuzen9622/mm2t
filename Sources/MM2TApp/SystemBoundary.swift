@@ -86,6 +86,11 @@ extension TranslationModels: ModelInstalling {
     }
 }
 
+extension QwenASRFiles: ModelInstalling {
+    public var isDownloaded: Bool { installed }
+    public var downloadBytes: Int64 { snapshot.approximateBytes }
+}
+
 extension ModelSnapshot: ModelInstalling {
     public var downloadBytes: Int64 { approximateBytes }
 
@@ -176,6 +181,11 @@ public final class LiveProviderCatalog: ProviderCatalog {
         OpenAICompatibleLLM(baseURL: baseURL, apiKey: apiKey, model: model)
     }
     public func localSpeakerModels() -> LocalSpeakerModels? { models.isDownloaded ? speakerModels : nil }
+    public func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)? {
+        let files = QwenASRFiles(in: models.directory)
+        return files.installed ? QwenASR(files: files, language: language) : nil
+    }
+
     public func localTranscription(model: LocalSpeechModel, language: TranscriptionLanguage) -> (any TranscriptionProvider)? {
         guard model.isSupported(on: machine) else { return nil }
         switch model {

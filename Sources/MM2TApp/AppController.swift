@@ -381,7 +381,7 @@ public final class AppController {
             catalog: LiveProviderCatalog(models: models, transcriptionModel: transcription,
                                          translationModels: translation, machine: machine),
             recorder: recorder, permissions: permissions,
-            installer: models, offlineInstallers: [.whisperCPU: LocalSpeechModel.whisperCPU.snapshot(in: paths.models), .transcription: transcription.snapshot, .breezeCoreML: LocalSpeechModel.breezeCoreML.snapshot(in: paths.models),
+            installer: models, offlineInstallers: [.qwenASR: QwenASRFiles(in: paths.models), .whisperCPU: LocalSpeechModel.whisperCPU.snapshot(in: paths.models), .transcription: transcription.snapshot, .breezeCoreML: LocalSpeechModel.breezeCoreML.snapshot(in: paths.models),
                 .parakeet: LocalSpeechModel.parakeet.snapshot(in: paths.models), .nemotron: LocalSpeechModel.nemotron.snapshot(in: paths.models)],
             translationInstaller: { engine, target in
                 switch engine {

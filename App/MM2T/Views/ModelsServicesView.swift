@@ -1,3 +1,4 @@
+import MM2TLocal
 import MM2TApp
 import MM2TProviders
 import SwiftUI
@@ -5,6 +6,11 @@ import SwiftUI
 extension ModelService {
     var title: String {
         switch self {
+        case .claudeCLI: AssistantCLI.claudeCLI.title
+        case .codexCLI: AssistantCLI.codexCLI.title
+        case .antigravityCLI: AssistantCLI.antigravityCLI.title
+        case .local: String(localized: "Local")
+        case .qwenASR: "Qwen3-ASR 1.7B Q8"
         case .mm2t: String(localized: "mm2t plan")
         case .elevenLabs: "ElevenLabs"
         case .grok: "Grok"
@@ -22,6 +28,9 @@ extension ModelService {
 
     var setupAction: LocalizedStringKey {
         switch self {
+        case .claudeCLI, .codexCLI, .antigravityCLI: "Check login"
+        case .local: "Choose a model"
+        case .qwenASR: "Download"
         case .mm2t: "Sign in"
         case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen: "Add key"
         case .openAICompatible, .transcriptionServer: "Set up"
@@ -100,6 +109,7 @@ struct ModelsServicesPage: View {
                             Spacer(minLength: 4)
                             if let service = issue.service {
                                 PillButton(service.setupAction) {
+                                    if service == .qwenASR { app.setup.selectQwenASR(); return }
                                     let group: ServiceGroup = switch issue {
                                     case .summaryServiceNotConfigured: .summary
                                     default: .transcription
@@ -120,6 +130,7 @@ struct ModelsServicesPage: View {
             Panel(title: "Models") {
                 VStack(spacing: 0) {
                     jobRow(.transcription, title: "Post-meeting transcription", icon: "microphone", choice: transcriptionLabel)
+                    if settings.transcriptionService == .qwenASR { OfflineModelView(model: .qwenASR, setup: app.setup) }
                     jobRow(.summaries, title: "Summaries and assistant", icon: "sparkles", choice: summaryLabel)
                 }
             }
@@ -143,10 +154,14 @@ struct ModelsServicesPage: View {
                         modelCache = models.map { ModelList(endpoint: endpoint, models: $0) }
                     })
                 } else {
-                    let providers = service == .transcription ? TranscriptionService.cloudProviders.map(\.connection) : SummaryService.cloudProviders.map(\.connection)
+                    let providers = service == .transcription ? [.local] + TranscriptionService.cloudProviders.map(\.connection) : SummaryService.cloudProviders.map(\.connection)
                     ProviderPicker(providers: providers, selection: Binding(get: { selectedProvider }, set: { provider in
                         selectedProvider = provider
-                        if let provider, configured(provider) { useProvider(provider, group: service) }
+                        if provider == .local {
+                            if settings.transcriptionService != .qwenASR { app.settings.settings.transcriptionService = .local }
+                        } else if let provider, provider.cli == nil, configured(provider) {
+                            useProvider(provider, group: service)
+                        }
                     }))
                     if let selectedProvider {
                         ServiceEditor(app: app, service: selectedProvider, onKeySaved: {
@@ -162,13 +177,16 @@ struct ModelsServicesPage: View {
     private var transcriptionLabel: String {
         switch settings.transcriptionService {
         case .mm2t: "mm2t"
-        case .elevenLabs, .grok, .soniox, .microsoft: ServiceGroup.transcription.title
+        case .local: settings.localSpeechModel?.name ?? String(localized: "Choose a model")
+        case .elevenLabs, .grok, .soniox, .microsoft: settings.transcriptionService.connection.title
+        case .qwenASR: ModelService.qwenASR.title
         case .server: settings.selfHostedURL?.host() ?? ModelService.transcriptionServer.title
         }
     }
 
     private var summaryLabel: String {
         switch settings.summaryService {
+        case .claudeCLI, .codexCLI, .antigravityCLI: settings.summaryService.connection.title
         case .mm2t: "mm2t"
         case .gemini, .openAI, .claude, .grok, .deepSeek, .qwen: ServiceGroup.summary.title
         case .openAICompatible: settings.openAIModel.isEmpty ? ModelService.openAICompatible.title : settings.openAIModel
@@ -178,6 +196,9 @@ struct ModelsServicesPage: View {
     private enum ModelChoice: Hashable {
         case group(ServiceGroup)
         case model(String)
+        case local(LocalTranscriptChoice?)
+        case cloud(TranscriptionService)
+        case cli(ModelService)
     }
 
     private func jobRow(_ job: Job, title: LocalizedStringKey, icon: String, choice: String) -> some View {
@@ -195,17 +216,28 @@ struct ModelsServicesPage: View {
     }
 
     private func modelOptions(_ job: Job) -> [DropdownOption<ModelChoice>] {
-        let groups: [ServiceGroup] = job == .transcription ? [.plan, .transcription, .transcriptionServer] : [.plan, .summary]
-        var options = groups.map { DropdownOption(id: ModelChoice.group($0), title: $0.title) }
-        if job == .summaries {
-            let choices = openAIChoices
-            if let unavailable = choices.unavailable {
-                options.append(.init(id: .model(unavailable), title: String(localized: "\(unavailable) · Unavailable"), enabled: false))
+        if job == .transcription {
+            let local = LocalTranscriptChoice.choices(app.setup).enumerated().map { index, choice in
+                DropdownOption(id: ModelChoice.local(choice), title: choice.title, trailing: choice.availability(in: app),
+                               sectionHeading: index == 0 ? String(localized: "Local") : nil)
             }
-            options += choices.selectable.map { .init(id: .model($0), title: $0) }
-            if listingFailed || choices.selectable.isEmpty {
-                options.append(.init(id: .group(.llmServer), title: ServiceGroup.llmServer.title))
+            let plan = DropdownOption(id: ModelChoice.group(.plan), title: ServiceGroup.plan.title,
+                                      sectionHeading: String(localized: "Cloud"))
+            let cloud = TranscriptionService.cloudProviders.map {
+                DropdownOption(id: ModelChoice.cloud($0), title: $0.connection.title)
             }
+            return local + [plan] + cloud + [.init(id: .group(.transcriptionServer), title: ServiceGroup.transcriptionServer.title)]
+        }
+        var options = [ServiceGroup.plan, .summary].map { DropdownOption(id: ModelChoice.group($0), title: $0.title) }
+        options += SummaryService.cloudProviders.map(\.connection).filter { $0.cli != nil }
+            .map { .init(id: .cli($0), title: $0.title) }
+        let choices = openAIChoices
+        if let unavailable = choices.unavailable {
+            options.append(.init(id: .model(unavailable), title: String(localized: "\(unavailable) · Unavailable"), enabled: false))
+        }
+        options += choices.selectable.map { .init(id: .model($0), title: $0) }
+        if listingFailed || choices.selectable.isEmpty {
+            options.append(.init(id: .group(.llmServer), title: ServiceGroup.llmServer.title))
         }
         return options
     }
@@ -214,12 +246,14 @@ struct ModelsServicesPage: View {
         if job == .transcription {
             switch settings.transcriptionService {
             case .mm2t: return .group(.plan)
+            case .local, .qwenASR: return .local(LocalTranscriptChoice.current(settings))
             case .server: return .group(.transcriptionServer)
-            default: return .group(.transcription)
+            default: return .cloud(settings.transcriptionService)
             }
         }
         switch settings.summaryService {
         case .mm2t: return .group(.plan)
+        case .claudeCLI, .codexCLI, .antigravityCLI: return .cli(settings.summaryService.connection)
         case .openAICompatible: return settings.openAIModel.isEmpty ? .group(.llmServer) : .model(settings.openAIModel)
         default: return .group(.summary)
         }
@@ -227,6 +261,17 @@ struct ModelsServicesPage: View {
 
     private func select(_ choice: ModelChoice, for job: Job) {
         switch choice {
+        case .cli(let provider):
+            selectedProvider = provider
+            editor = .summary
+        case .local(let choice): choice?.select(in: app)
+        case .cloud(let source):
+            if configured(source.connection) {
+                app.settings.settings.transcriptionService = source
+            } else {
+                selectedProvider = source.connection
+                editor = .transcription
+            }
         case .model(let model):
             var updated = settings
             updated.openAIModel = model
@@ -267,7 +312,7 @@ struct ModelsServicesPage: View {
 
     private func activeProvider(_ group: ServiceGroup) -> ModelService? {
         switch group {
-        case .transcription: TranscriptionService.cloudProviders.contains(settings.transcriptionService) ? settings.transcriptionService.connection : nil
+        case .transcription: TranscriptionService.cloudProviders.contains(settings.transcriptionService) ? settings.transcriptionService.connection : .local
         case .summary: SummaryService.cloudProviders.contains(settings.summaryService) ? settings.summaryService.connection : nil
         default: group.fixedService
         }
