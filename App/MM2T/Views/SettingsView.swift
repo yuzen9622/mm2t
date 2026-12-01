@@ -57,7 +57,7 @@ enum SettingsRow: Hashable {
     case transcriptionLanguage, liveCaptions, modelsServices
     case diarizationModel, translationEnabled, translationModel
     case appLanguage, assistantMemory
-    case hideFromCapture
+    case dataStorage, hideFromCapture
     case recordShortcut, voiceCommandShortcut
     case promptApps, promptSites
     case systemPermissions, calendars, reminders, account
@@ -81,6 +81,7 @@ enum SettingsRow: Hashable {
         case .diarizationModel: [String(localized: "Speaker separation model (about 230 MB) runs on this Mac.")]
         case .assistantMemory: [String(localized: "Personalized memory"), String(localized: "Conversation history"), String(localized: "Preference")]
         case .appLanguage: [String(localized: "App language"), "English", "繁體中文"]
+        case .dataStorage: [String(localized: "Data location and storage"), String(localized: "Recordings"), String(localized: "Download"), "Qwen3-ASR", "千問"]
         case .hideFromCapture: [String(localized: "Hide mm2t from screen sharing and screenshots")]
         case .recordShortcut: [String(localized: "Start or stop recording")]
         case .voiceCommandShortcut: [String(localized: "Speak a command for the shared meeting")]
@@ -119,6 +120,7 @@ struct SettingsGroup: Identifiable {
                           rows: [.diarizationModel]),
             SettingsGroup(id: "shortcut", section: .general, title: String(localized: "Keyboard shortcut"), rows: [.recordShortcut, .voiceCommandShortcut]),
             SettingsGroup(id: "language", section: .general, title: String(localized: "Language"), rows: [.appLanguage]),
+            SettingsGroup(id: "storage", section: .privacy, title: String(localized: "Data location and storage"), rows: [.dataStorage]),
             SettingsGroup(id: "privacy", section: .privacy, title: String(localized: "Privacy"), rows: [.hideFromCapture]),
             SettingsGroup(id: "prompts", section: .general, title: String(localized: "Recording prompts"),
                           rows: [.promptApps, .promptSites]),
@@ -344,6 +346,9 @@ struct SettingsRowView: View {
                     }
                 }
             }
+            Text("Auto-detect uses the recording to identify the meeting language.")
+                .font(Typo.caption).foregroundStyle(Palette.secondary)
+        case .dataStorage: StorageSettings(app: app)
         case .modelsServices: EmptyView()
         case .translationEnabled: TranslationEnableRow(app: app)
         case .translationModel: CaptionTranslationRow(app: app)
