@@ -106,7 +106,7 @@ import Testing
         #expect(world.app.onboarding.canLeave(.models))
         #expect(setup.speechModelChoices.contains(.whisperCPU))
         #expect(store.settings.localSpeechModel == .whisperCPU)
-        #expect(!world.app.shouldPrepareBreeze)
+        #expect(world.app.captionModelToPrepare?.isBreeze != true)
         let rosetta = try World(machine: MachineProfile(isAppleSilicon: true, memoryBytes: 16 << 30, isTranslated: true))
         #expect(rosetta.app.setup.speechModelChoices == [.breeze, .whisperCPU])
         let silicon = try World()

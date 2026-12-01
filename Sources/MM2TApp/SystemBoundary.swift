@@ -104,6 +104,7 @@ public final class LiveProviderCatalog: ProviderCatalog {
     private let speakerModels: LocalSpeakerModels
     private let cpu: WhisperCPU
     private let coreML: LocalTranscription
+    private let nemotron: NemotronModels
     private let machine: MachineProfile
     private let transcription: BreezeMLX
     /// One for the app's lifetime, so a retried meeting reuses its lease and the pieces already sent.
@@ -120,6 +121,7 @@ public final class LiveProviderCatalog: ProviderCatalog {
         self.translationModels = translationModels
         cpu = WhisperCPU(folder: LocalSpeechModel.whisperCPU.snapshot(in: models.directory).directory)
         coreML = LocalTranscription(model: .breeze(in: models.directory))
+        nemotron = NemotronModels(directory: LocalSpeechModel.nemotron.snapshot(in: models.directory).directory)
         transcription = BreezeMLX(folder: transcriptionModel.snapshot.directory)
         let embedder = VoiceprintEmbedder(models: models)
         // One diarizer for the app's lifetime so the CoreML models load once, not per meeting.
@@ -165,7 +167,8 @@ public final class LiveProviderCatalog: ProviderCatalog {
             return WindowedStreamingTranscription(parakeet)
         case .nemotron:
             let snapshot = model.snapshot(in: models.directory)
-            return snapshot.isDownloaded ? NemotronTranscription(directory: snapshot.directory, cpuOnly: alongsideBreeze) : nil
+            guard snapshot.isDownloaded else { return nil }
+            return alongsideBreeze ? NemotronTranscription(directory: snapshot.directory, cpuOnly: true) : NemotronTranscription(models: nemotron)
         }
     }
     public func llm(apiKey: Secret) -> any LLMProvider { GeminiLLM(apiKey: apiKey) }
@@ -183,8 +186,7 @@ public final class LiveProviderCatalog: ProviderCatalog {
             guard model.snapshot(in: models.directory).isDownloaded else { return nil }
             return parakeet
         case .nemotron:
-            let snapshot = model.snapshot(in: models.directory)
-            return snapshot.isDownloaded ? NemotronTranscription(directory: snapshot.directory, language: language.code) : nil
+            return model.snapshot(in: models.directory).isDownloaded ? NemotronTranscription(models: nemotron, language: language.code) : nil
         }
     }
     /// A fresh translator per recording, so its model is freed when the recording's captions end.

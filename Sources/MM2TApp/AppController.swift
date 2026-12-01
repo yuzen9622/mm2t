@@ -405,16 +405,19 @@ public final class AppController {
             recordingTitle: recordingTitle, collabConfiguration: CollabConfiguration.live())
     }
 
-    public var shouldPrepareBreeze: Bool {
+    /// The on-device caption model to keep loaded, so captions start with the recording instead of after a model load.
+    public var captionModelToPrepare: LocalSpeechModel? {
         let selected = settings.settings
-        return selected.liveCaptions && selected.captionService.mode != .cloud && selected.effectiveCaptionModel == .breeze
-            && setup.offlineModels[.transcription] == .downloaded
+        guard selected.liveCaptions, selected.captionService.mode != .cloud, let model = selected.effectiveCaptionModel,
+              setup.offlineModels[OfflineModel(model)] == .downloaded else { return nil }
+        return model
     }
 
-    public func preparePreferredBreeze() async {
-        guard shouldPrepareBreeze, let breeze = pipelineSetup.catalog.localTranscription(model: .breeze,
-            language: settings.settings.transcriptionLanguage) as? any ClipTranscriber else { return }
-        try? await breeze.prepare()
+    public func prepareCaptionModel() async {
+        guard let model = captionModelToPrepare else { return }
+        // Core ML Breeze reports its first compile in Settings.
+        if model == .breezeCoreML { return await setup.prepareInstalledCoreML() }
+        try? await pipelineSetup.catalog.localStreamingTranscription(model: model, alongsideBreeze: false)?.prepare()
     }
 
     /// Imports recordings a crash left behind, then starts watching for meetings.
@@ -422,9 +425,7 @@ public final class AppController {
         await cloudSync?.start()
         collabAccount?.observeSignIn()
         Task(priority: .utility) {
-            if settings.settings.liveCaptions, settings.settings.captionService.mode != .cloud, settings.settings.effectiveCaptionModel == .breezeCoreML,
-               setup.offlineModels[.breezeCoreML] == .downloaded { await setup.prepareInstalledCoreML() }
-            await preparePreferredBreeze()
+            await prepareCaptionModel()
         }
         // Indexing reads every meeting; the rest of launch does not wait for it.
         Task { [searchSync] in await searchSync.start() }

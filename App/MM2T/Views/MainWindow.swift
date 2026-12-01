@@ -172,7 +172,7 @@ struct MainWindow: View {
                maxWidth: stage == .setup ? Self.setupSize.width : .infinity,
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
                maxHeight: stage == .setup ? Self.setupSize.height : .infinity)
-        .task(id: app.shouldPrepareBreeze, priority: .utility) { await app.preparePreferredBreeze() }
+        .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }
         .onChange(of: app.showsSetup) { _, setup in travel(toSetup: setup) }
         .onChange(of: navigation.setupRequested, initial: true) {
             guard navigation.setupRequested else { return }

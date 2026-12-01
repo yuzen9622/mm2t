@@ -87,28 +87,61 @@ public actor ParakeetTranscription: TranscriptionProvider, ClipTranscriber {
     }
 }
 
-public struct NemotronTranscription: TranscriptionProvider, StreamingTranscriptionProvider {
-    let directory: URL
-    let language: String?
-    let cpuOnly: Bool
-    public init(directory: URL, language: String? = nil, cpuOnly: Bool = false) {
-        self.cpuOnly = cpuOnly
+/// The Core ML graphs load once and stay resident; every session builds only its own decoder state
+/// from them, so a recording, a reconnect or a resume starts without reloading the model.
+public actor NemotronModels {
+    private let directory: URL
+    private let cpuOnly: Bool
+    private var loading: Task<SharedNemotronMultilingualModels, Error>?
+
+    public init(directory: URL, cpuOnly: Bool = false) {
         self.directory = directory
+        self.cpuOnly = cpuOnly
+    }
+
+    /// A load outlives the caller that started it, so a cancelled recording still leaves the model warm.
+    func shared() async throws -> SharedNemotronMultilingualModels {
+        let task = loading ?? Task { [directory, cpuOnly] in
+            let configuration: MLModelConfiguration?
+            if cpuOnly {
+                let cpu = MLModelConfiguration()
+                cpu.computeUnits = .cpuOnly
+                configuration = cpu
+            } else { configuration = nil }
+            return try await StreamingNemotronMultilingualAsrManager.preloadShared(
+                from: directory.appending(path: "multilingual/1120ms"), configuration: configuration)
+        }
+        loading = task
+        do {
+            return try await task.value
+        } catch {
+            if loading == task { loading = nil }
+            throw ProviderError(.localTranscription, .modelUnavailable).asTranscriptionError
+        }
+    }
+}
+
+public struct NemotronTranscription: TranscriptionProvider, StreamingTranscriptionProvider {
+    let models: NemotronModels
+    let language: String?
+
+    public init(models: NemotronModels, language: String? = nil) {
+        self.models = models
         self.language = language
     }
 
+    public init(directory: URL, language: String? = nil, cpuOnly: Bool = false) {
+        self.init(models: NemotronModels(directory: directory, cpuOnly: cpuOnly), language: language)
+    }
+
+    public func prepare() async throws { _ = try await models.shared() }
+
     private func manager(language: String?) async throws -> StreamingNemotronMultilingualAsrManager {
-        let configuration: MLModelConfiguration?
-        if cpuOnly {
-            let cpu = MLModelConfiguration()
-            cpu.computeUnits = .cpuOnly
-            configuration = cpu
-        } else { configuration = nil }
-        let manager = StreamingNemotronMultilingualAsrManager(configuration: configuration)
+        let shared = try await models.shared()
+        try Task.checkCancellation()
+        let manager = StreamingNemotronMultilingualAsrManager(configuration: shared.mlConfiguration)
         do {
-            try await manager.loadModels(from: directory.appending(path: "multilingual/1120ms"))
-        } catch is CancellationError {
-            throw CancellationError()
+            try await manager.loadFromShared(shared)
         } catch {
             throw ProviderError(.localTranscription, .modelUnavailable).asTranscriptionError
         }

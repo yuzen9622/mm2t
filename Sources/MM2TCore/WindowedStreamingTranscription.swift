@@ -80,6 +80,8 @@ public struct WindowedStreamingTranscription: StreamingTranscriptionProvider {
         self.transcriber = transcriber
     }
 
+    public func prepare() async throws { try await transcriber.prepare() }
+
     public func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
         try await transcriber.prepare()
         return WindowedSession(transcriber: transcriber, request: request, settledOnly: settledOnly)
