@@ -39,7 +39,8 @@ public struct BreezeMLX: TrackTranscriber, ClipTranscriber {
 
     public func transcribe(clip: [Float], request: StreamingTranscriptionRequest) async throws -> String {
         let samples = LocalTranscription.resampled(clip, from: request.sampleRate, to: 16_000)
-        return Alignment.joined(try await engine.words(samples, language: request.languageCode, hints: request.hints))
+        // Captions show text only; word timing doubles the decode time of every partial.
+        return Alignment.joined(try await engine.words(samples, language: request.languageCode, hints: request.hints, timed: false))
     }
 
     public func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
@@ -53,7 +54,7 @@ private actor BreezeWorker {
     private nonisolated let ioQueue = DispatchSerialQueue(label: "dev.mm2t.breeze.ipc")
     nonisolated var unownedExecutor: UnownedSerialExecutor { ioQueue.asUnownedSerialExecutor() }
 
-    struct Header: Encodable { let frames: Int; let language: String?; let prompt: String? }
+    struct Header: Encodable { let frames: Int; let language: String?; let prompt: String?; let words: Bool }
     struct Word: Decodable { let text: String; let start, end: Double }
     struct Response: Decodable { let ready: Bool?; let words: [Word]? }
     private let folder: URL
@@ -68,8 +69,8 @@ private actor BreezeWorker {
         try await cancellableInference { try await self.prepareProcess() }
     }
 
-    nonisolated func words(_ samples: [Float], language: String?, hints: [String]) async throws -> [TimedWord] {
-        try await cancellableInference { try await self.transcribe(samples, language: language, hints: hints) }
+    nonisolated func words(_ samples: [Float], language: String?, hints: [String], timed: Bool = true) async throws -> [TimedWord] {
+        try await cancellableInference { try await self.transcribe(samples, language: language, hints: hints, timed: timed) }
     }
 
     private func prepareProcess() throws {
@@ -96,11 +97,11 @@ private actor BreezeWorker {
         } catch { close(); throw error }
     }
 
-    private func transcribe(_ samples: [Float], language: String?, hints: [String]) throws -> [TimedWord] {
+    private func transcribe(_ samples: [Float], language: String?, hints: [String], timed: Bool) throws -> [TimedWord] {
         if samples.isEmpty { return [] }
         try prepareProcess()
         do {
-            var request = try JSONEncoder().encode(Header(frames: samples.count, language: language, prompt: hints.isEmpty ? nil : hints.joined(separator: "、")))
+            var request = try JSONEncoder().encode(Header(frames: samples.count, language: language, prompt: hints.isEmpty ? nil : hints.joined(separator: "、"), words: timed))
             request.append(10)
             guard let input else { throw POSIXError(.EPIPE) }
             // One deadline covers the header, PCM and answer, including a helper that stops reading.

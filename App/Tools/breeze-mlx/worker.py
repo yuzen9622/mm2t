@@ -38,7 +38,7 @@ def main():
         try:
             result = transcribe(np.frombuffer(data, dtype="<f4").copy(), path_or_hf_repo=model,
                                 language=request.get("language"), initial_prompt=request.get("prompt"),
-                                word_timestamps=True, verbose=None, temperature=(0.0, 0.2, 0.4, 0.6))
+                                word_timestamps=request.get("words", True), verbose=None, temperature=(0.0, 0.2, 0.4, 0.6))
             words = []
             for seg in result["segments"]:
                 units = seg.get("words") or [dict(word=seg["text"], start=seg["start"], end=seg["end"])]
