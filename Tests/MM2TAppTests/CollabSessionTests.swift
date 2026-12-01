@@ -143,16 +143,21 @@ import Testing
         #expect(try JSONDecoder().decode(Meeting.self, from: encoded).room == nil)
     }
 
-    @Test func freeAccountWithItsOwnGeminiKeyCannotHost() async throws {
-        let world = try await recordingWithCollaboration(summaryService: .gemini, plan: "free")
-        #expect(try world.credentials.read(.geminiAPIKey) != nil)
+    @Test(arguments: [SummaryService.gemini, .mm2t])
+    func freeHostsTenthRoomWithSelectedAI(service: SummaryService) async throws {
+        let world = try await recordingWithCollaboration(summaryService: service, plan: "free")
+        CollabBackend.quotaUsed.set(9)
+        let account = try #require(world.app.collabAccount)
+        await account.refreshProfile()
         let session = try #require(world.capture.collaboration)
-        #expect(!session.allowsRoomCommands)
-        #expect(!session.showsCommandButton)
-        session.run(command: "建立文件")
+        #expect(session.showsCommandButton)
+        session.confirmSharing()
+        #expect(session.state == .confirmingStart && session.wantsKeyboard)
+        #expect(session.hostingUsage == "Hosted 9/10 meetings this month.")
         session.startSharing()
-        #expect(session.state == .idle)
-        #expect(CollabBackend.roomAISources.get.isEmpty)
+        try #require(await eventually { session.room != nil && account.quota?.used == 10 })
+        #expect(session.commandStatus == .hidden)
+        #expect(CollabBackend.roomAISources.get == [service == .mm2t ? "hosted" : "own"])
         await world.capture.stop()
     }
 
@@ -175,41 +180,63 @@ import Testing
         return world
     }
 
-    @Test func onlyKnownFreeAccountsHideTheHostingEntry() async throws {
+    @Test(arguments: ["free", "standard", "pro"])
+    func accountReadsMonthlyAllowancesFromProfile(plan: String) async throws {
         let fixture = try await Fixture()
-        let session = fixture.session
-        #expect(session.showsCommandButton, "unknown plans keep the existing entry")
-        session.run(command: "建立文件")
-        #expect(session.state == .confirmingStart)
-
-        CollabBackend.planName.set("free")
+        CollabBackend.planName.set(plan)
         CollabBackend.planUsedSeconds.set(0)
+        CollabBackend.quotaUsed.set(3)
         await fixture.account.refreshProfile()
-        #expect(!session.allowsRoomCommands)
-        #expect(!session.showsCommandButton)
-        #expect(!session.wantsKeyboard)
-        session.startSharing()
-        #expect(!CollabBackend.requests.get.contains("/v1/rooms"))
-        session.dismissCommand()
-        session.run(command: "建立文件")
-        #expect(session.state == .idle)
-
-        for plan in ["standard", "pro"] {
-            CollabBackend.planName.set(plan)
-            await fixture.account.refreshProfile()
-            #expect(session.allowsRoomCommands)
-            #expect(session.showsCommandButton)
-        }
-        await fixture.account.signOut()
-        #expect(session.showsCommandButton)
+        let expected = try #require(["free": (10, 30), "standard": (30, 300), "pro": (100, 600)][plan])
+        #expect(fixture.session.showsCommandButton)
+        #expect(fixture.session.hostingUsage == "Hosted 3/\(expected.0) meetings this month.")
+        #expect(fixture.account.plan?.asksUsed == 4)
+        #expect(fixture.account.plan?.asksLimit == expected.1)
     }
 
-    @Test func roomCreationPlanRequiredShowsThePaidPlanMessage() async throws {
+    @Test(arguments: ["free", "standard", "pro"])
+    func exhaustedQuestionsStillAllowMeetingOutputs(plan: String) async throws {
+        let world = try await recordingWithCollaboration(summaryService: .mm2t, plan: plan)
+        let account = try #require(world.app.collabAccount)
+        let limit = try #require(account.plan?.asksLimit)
+        CollabBackend.asksUsed.set(limit)
+        await account.refreshProfile()
+        #expect(account.plan?.asksUsed == limit)
+        await world.capture.stop()
+        let id = try #require(world.capture.lastSavedMeeting)
+        let detail = world.detail(id)
+        await detail.load()
+        #expect(detail.canRegenerate)
+        world.catalog.llm.calls.set([])
+        await detail.regenerate()
+        #expect(world.queue.jobs[id] == .completed)
+        #expect(world.catalog.llm.calls.get.contains("summarize"))
+        #expect(world.catalog.llm.calls.get.contains("cleanTranscript"))
+        #expect(account.plan?.asksUsed == limit)
+    }
+
+    @Test func eleventhRoomReportsHostingLimitAndGuestAccess() async throws {
+        let fixture = try await Fixture()
+        CollabBackend.planName.set("free")
+        CollabBackend.planUsedSeconds.set(0)
+        CollabBackend.quotaUsed.set(10)
+        await fixture.account.refreshProfile()
+        let session = fixture.session
+        session.run(command: "建立文件")
+        let limit = CollabError.quotaExceeded(used: 10, limit: 10)
+        #expect(session.hostingUsage == limit.collabMessage)
+        session.startSharing()
+        #expect(await eventually { session.commandStatus == .failed(.service(limit)) })
+        #expect(limit.collabMessage == "Hosted 10/10 meetings this month. You can still join other meetings via a link.")
+        #expect(session.room == nil && session.showsCommandButton)
+    }
+
+    @Test func roomCreationPlanRequiredShowsAccountRestriction() async throws {
         let fixture = try await Fixture()
         CollabBackend.blockRoomCreation.set(true)
         fixture.begin()
         #expect(await eventually { fixture.session.commandStatus == .failed(.service(.planRequired)) })
-        #expect(CollabError.planRequired.collabMessage == "Hosting a room needs a Standard or Pro plan.")
+        #expect(CollabError.planRequired.collabMessage == "Your account cannot host this meeting.")
     }
 
     @Test func planLabelUsesWholeMinutesAndFallsBackToSharedMeetings() async throws {
@@ -1427,7 +1454,15 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
     }
 
     static let requests = Box<[String]>([])
+    static let asksUsed = Box(4)
     static let quotaUsed = Box(0)
+    private static var allowances: (rooms: Int, asks: Int) {
+        switch planUsedSeconds.get == nil ? "free" : planName.get {
+        case "standard": (30, 300)
+        case "pro": (100, 600)
+        default: (10, 30)
+        }
+    }
     static let planUsedSeconds = Box<Int?>(nil)
     static let planName = Box("pro")
     static let blockRoomCreation = Box(false)
@@ -1459,7 +1494,7 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
     static let deferredReply = Box<(@Sendable () -> Void)?>(nil)
 
     static func reset() {
-        quotaUsed.set(0); planUsedSeconds.set(nil); planName.set("pro"); handoffURL.set(nil)
+        asksUsed.set(4); quotaUsed.set(0); planUsedSeconds.set(nil); planName.set("pro"); handoffURL.set(nil)
         roomAISources.set([])
         hostCodeStatus.set(200)
         blockRoomCreation.set(false)
@@ -1519,10 +1554,10 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
             response = (200, Data("{\"accessToken\":\"\(id)-access\",\"refreshToken\":\"\(id)-refresh\",\"user\":\(identity(id))}".utf8))
         case "/v1/me":
             let plan = Self.planUsedSeconds.get.map {
-                #", "plan":{"name":"\#(Self.planName.get)","status":"active","period":{"start":"2026-11-01T00:00:00.000Z","end":"2026-12-01T00:00:00.000Z"},"minutes":{"limit":900,"usedSeconds":\#($0)},"ai":{"asksLimit":null,"asksUsed":4},"storedMeetings":{"limit":200}}"#
+                #", "plan":{"name":"\#(Self.planName.get)","status":"active","period":{"start":"2026-11-01T00:00:00.000Z","end":"2026-12-01T00:00:00.000Z"},"minutes":{"limit":900,"usedSeconds":\#($0)},"ai":{"asksLimit":\#(Self.allowances.asks),"asksUsed":\#(Self.asksUsed.get)},"storedMeetings":{"limit":200}}"#
             } ?? ""
             response = Self.profileUnavailable.get ? (503, Data()) : (200, Data(
-                "{\"user\":\(user),\"quota\":{\"used\":\(Self.quotaUsed.get),\"limit\":10,\"period\":\"2026-11\"}\(plan)}".utf8))
+                "{\"user\":\(user),\"quota\":{\"used\":\(Self.quotaUsed.get),\"limit\":\(Self.allowances.rooms),\"period\":\"2026-11\"}\(plan)}".utf8))
             var hold = false
             Self.holdNextProfile.update { hold = $0; $0 = false }
             if hold {
@@ -1543,6 +1578,11 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
                 reply(status: 403, body: Data(#"{"error":"plan_required"}"#.utf8))
                 return
             }
+            if Self.quotaUsed.get >= Self.allowances.rooms {
+                reply(status: 429, body: Data(#"{"error":"quota_exceeded","used":\#(Self.quotaUsed.get),"limit":\#(Self.allowances.rooms)}"#.utf8))
+                return
+            }
+            Self.quotaUsed.update { $0 += 1 }
             let body = Data(#"{"roomId":"room","shareUrl":"https://web.collab.invalid/r/share","hostUrl":"https://web.collab.invalid/r/share#host=code"}"#.utf8)
             if Self.holdCreation.get {
                 Self.deferredCreation.set { [self] in reply(status: 201, body: body) }

@@ -460,6 +460,23 @@ import Testing
         #expect(server.requests.last?.headers["X-MM2T-Request"] == nil)
     }
 
+    @Test func schemaFallbackKeepsQuestionGroupAndPurpose() async throws {
+        let server = StubServer { request in
+            if (request.json["response_format"] as? [String: Any])?["type"] as? String == "json_schema" {
+                return .status(400, #"{"error":"unsupported format"}"#)
+            }
+            return .status(200, Fixture.chatCompletion(#"{"text":"好"}"#))
+        }
+        let group = UUID()
+        _ = try await HostedRequestGroup.$current.withValue(group) {
+            try await llm(server).generateText(system: "s", input: "問")
+        }
+        #expect(server.requests.count == 2)
+        #expect(server.requests.allSatisfy {
+            $0.headers["X-MM2T-Request"] == group.uuidString && $0.headers["X-MM2T-Purpose"] == "ask"
+        })
+    }
+
     @Test func ownKeyNeverSendsHostedRequestGroup() async throws {
         let server = StubServer(status: 200, body: Fixture.chatCompletion(#"{"text":"好"}"#))
         let provider = OpenAICompatibleLLM(baseURL: URL(string: "https://llm.example.test/v1")!, apiKey: "own-key",
@@ -479,6 +496,7 @@ import Testing
             Issue.record("expected a failure")
         } catch let error as ProviderError {
             #expect(error.kind == .aiQuotaExceeded(.asks))
+            #expect(error.description == "This question reached an AI limit. Check your monthly question usage in Account settings.")
         }
     }
 }

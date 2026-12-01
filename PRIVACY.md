@@ -2,7 +2,7 @@
 
 生效日期：2026 年 11 月 16 日
 
-本政策說明 mm2t（以下稱「本 App」）會處理哪些資料、存放在哪裡、送到哪些服務。本 App 沒有自己的伺服器，也沒有帳號系統。本 App 的開發者收不到你的錄音、逐字稿、聲紋、API 金鑰或使用紀錄。
+本政策說明 mm2t（以下稱「本 App」）會處理哪些資料、存放在哪裡、送到哪些服務。本 App 預設把會議存在你的 Mac。登入 mm2t 帳號後，可使用即時協作和方案包含的雲端同步。
 
 本政策描述的是本 App 實際的程式行為。對應的原始碼在 `Sources/MM2TProviders`（所有對外連線的用戶端）與 `Sources/MM2TCore/MeetingProcessingPipeline.swift`（每一步送出什麼）。
 
@@ -63,6 +63,14 @@ ElevenLabs 如何保存與使用這些資料，依 [ElevenLabs 隱私權政策](
 
 即時字幕只在錄音期間顯示，不寫入磁碟，停止錄音後即清除；會議紀錄仍由錄音檔在會後轉錄產生。ElevenLabs 依串流的音訊時間計費，與會後轉錄分開計算，因此開啟即時字幕會增加用量費用。
 
+### Grok、Soniox 與 Microsoft Azure Speech
+
+會後轉錄和即時字幕可分別選擇供應商。選用上述服務時，音訊、語言設定及詞彙提示會直接傳送到所選服務。Grok 與 Soniox 即時接收音訊串流。Azure Speech 在發話停頓或達到分段長度時接收音訊片段。使用 Soniox 會後轉錄時，App 會上傳音檔並建立轉錄工作，取得結果或遇到錯誤後會要求 Soniox 刪除該工作與音檔。各項用量由所選供應商計費。
+
+### OpenAI、Claude、Grok、DeepSeek 與 Qwen
+
+選為摘要與助理的供應商後，下節所列 LLM 任務需要的文字會直接傳送到所選服務。Claude 使用 Anthropic API，Qwen 使用你指定的 Alibaba Cloud Model Studio 工作空間。金鑰保存在 Mac 鑰匙圈，Grok 語音與文字服務共用同一把 xAI 金鑰。
+
 ### Google Gemini（雲端 LLM）
 
 LLM 位置設為雲端時使用。端點：`https://generativelanguage.googleapis.com/v1beta/models/`。
@@ -116,6 +124,10 @@ LLM 位置設為雲端時使用。端點：`https://generativelanguage.googleapi
 
 按下「開始」共享後，本 App 會將會議標題與生成的元件內容送到協作服務。持有共享連結的與會者可以看到這些內容，包括會議期間的元件更新。如果協作指令中途因登入失效而留下未完成的變更，原帳號重新登入後，本 App 會向協作服務查詢原房間並補送尚未確認的清理操作。
 
+### 雲端會議同步
+
+放進雲端資料夾的會議會將文字內容同步到 mm2t 伺服器，內容在儲存時加密。同步不包含錄音或聲紋。只有會議擁有者可以登入 mm2t 網站查看這些會議。
+
 ### 軟體更新（Sparkle 與 GitHub）
 
 本 App 用 Sparkle 檢查更新。你同意自動檢查後，本 App 大約每天向 GitHub 下載一次更新清單（`appcast.xml`），有新版時再從 GitHub Releases 下載 DMG。這些請求會讓 GitHub 看到你的 IP 位址與本 App 的版本。本 App 沒有開啟 Sparkle 的系統資訊回報功能。
@@ -129,7 +141,7 @@ LLM 位置設為雲端時使用。端點：`https://generativelanguage.googleapi
 - 不收集使用統計、分析資料或當機報告。
 - 不錄製或分析螢幕畫面。
 - 不派 Bot 進入會議。
-- 不把聲紋向量、錄音檔或會議紀錄同步到任何雲端。
+- 不將聲紋向量或錄音檔納入雲端會議同步。
 
 ## 錄音與其他與會者
 
@@ -143,7 +155,7 @@ LLM 位置設為雲端時使用。端點：`https://generativelanguage.googleapi
 - 刪除或停用偏好後，後續請求不再注入該偏好，相關衍生對話上下文會失效。歷史畫面中的原始訊息仍可能保留偏好文字，可另外刪除對話。
 - 移除本 App 的所有資料：結束 mm2t，刪除 `~/Library/Application Support/mm2t`，並在「鑰匙圈存取」中刪除服務名稱為 `app.mm2t.credentials` 的項目。
 
-已經送到 ElevenLabs 或 Google 的資料，依各服務的政策處理，本 App 無法替你刪除。
+已經送到所選雲端服務的資料，依各服務的政策處理，本 App 無法替你刪除。
 
 ## 政策變更
 

@@ -1,6 +1,186 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "This question reached an AI limit. Check your monthly question usage in Account settings." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這題已達 AI 使用上限，可至帳號設定查看本月提問用量。"
+          }
+        }
+      }
+    },
+    "Your account cannot host this meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳號無法主持這場會議"
+          }
+        }
+      }
+    },
+    "Hosted %lld/%lld meetings this month. You can still join other meetings via a link." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月已主持 %lld／%lld 場，仍可透過連結加入其他人的會議"
+          }
+        }
+      }
+    },
+    "Hosted %lld/%lld meetings this month." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月已主持 %lld／%lld 場"
+          }
+        }
+      }
+    },
+    "Start Sharing" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始共享"
+          }
+        }
+      }
+    },
+    "My plan" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我的方案"
+          }
+        }
+      }
+    },
+    "OpenAI LLM server" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 的 LLM 伺服器"
+          }
+        }
+      }
+    },
+    "Provider" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "供應商"
+          }
+        }
+      }
+    },
+    "Choose a provider" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇供應商"
+          }
+        }
+      }
+    },
+    "Local" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機"
+          }
+        }
+      }
+    },
+    "Cloud services" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端服務"
+          }
+        }
+      }
+    },
+    "Set up your transcription provider." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請設定轉錄供應商。"
+          }
+        }
+      }
+    },
+    "Set up your summary provider." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請設定摘要供應商。"
+          }
+        }
+      }
+    },
+    "Caption service" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時字幕服務"
+          }
+        }
+      }
+    },
+    "Automatic" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
+    "Azure Speech resource name" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Speech 資源名稱"
+          }
+        }
+      }
+    },
+    "Model Studio workspace hostname" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model Studio 工作空間主機名稱"
+          }
+        }
+      }
+    },
+    "Choose your transcription and AI providers, billed to your accounts." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自行選擇轉錄與 AI 服務，由各供應商向你的帳戶計費。"
+          }
+        }
+      }
+    },
     "· Now" : {
       "localizations" : {
         "zh-Hant" : {
@@ -28,16 +208,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ · %2$lld / %3$lld 分鐘"
-          }
-        }
-      }
-    },
-    "%@ · %lld models" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · %lld 個模型"
           }
         }
       }
@@ -509,26 +679,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入「提醒事項」"
-          }
-        }
-      }
-    },
-    "Add your ElevenLabs API key." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請新增你的 ElevenLabs API 金鑰。"
-          }
-        }
-      }
-    },
-    "Add your Gemini API key." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請新增你的 Gemini API 金鑰。"
           }
         }
       }
@@ -1902,16 +2052,6 @@
         }
       }
     },
-    "ElevenLabs and Gemini, billed to your accounts." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ElevenLabs 與 Gemini，費用由你的帳戶支付。"
-          }
-        }
-      }
-    },
     "Enable translation" : {
       "localizations" : {
         "zh-Hant" : {
@@ -2158,17 +2298,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "首頁"
-          }
-        }
-      }
-    },
-    "Hosting a room needs a Standard or Pro plan." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主持協作會議室需要 Standard 或 Pro 方案。"
           }
         }
       }
@@ -2469,16 +2598,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "即時字幕"
-          }
-        }
-      }
-    },
-    "Live captions are off" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "即時字幕已關閉"
           }
         }
       }
@@ -4064,17 +4183,6 @@
         }
       }
     },
-    "Room limit reached (%lld/%lld)." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已達房間上限（%lld／%lld）。"
-          }
-        }
-      }
-    },
     "Said ^[%lld time](inflect: true)" : {
       "localizations" : {
         "zh-Hant" : {
@@ -4855,16 +4963,6 @@
         }
       }
     },
-    "Summaries" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "摘要"
-          }
-        }
-      }
-    },
     "Summaries and assistant" : {
       "localizations" : {
         "zh-Hant" : {
@@ -5303,17 +5401,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這場會議已達 mm2t 方案單場可轉錄的長度，錄音仍保留在本機。"
-          }
-        }
-      }
-    },
-    "This month's mm2t plan AI requests are used up." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本月 mm2t 方案的 AI 請求次數已用完。"
           }
         }
       }
@@ -5941,6 +6028,176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的常用詞"
+          }
+        }
+      }
+    },
+    "Cloud storage holds %lld meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端可保留 %lld 場"
+          }
+        }
+      }
+    },
+    "Make Cloud Folder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make Cloud Folder"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設為雲端資料夾"
+          }
+        }
+      }
+    },
+    "Stop Cloud Sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Cloud Sync"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止雲端同步"
+          }
+        }
+      }
+    },
+    "Stop cloud sync?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop cloud sync?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止雲端同步？"
+          }
+        }
+      }
+    },
+    "The cloud copies will be deleted. Meetings on this Mac and your other devices stay." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud copies will be deleted. Meetings on this Mac and your other devices stay."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端上的副本會刪除，這台 Mac 與其他裝置上的會議不受影響。"
+          }
+        }
+      }
+    },
+    "Stop Sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Sync"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止同步"
+          }
+        }
+      }
+    },
+    "Your plan doesn't include cloud sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your plan doesn't include cloud sync"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前方案不含雲端同步"
+          }
+        }
+      }
+    },
+    "This meeting will be deleted from all your devices and the cloud." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This meeting will be deleted from all your devices and the cloud."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議會從所有裝置與雲端刪除。"
+          }
+        }
+      }
+    },
+    "This meeting is too large to upload" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This meeting is too large to upload"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議太大，無法上傳"
+          }
+        }
+      }
+    },
+    "Cloud storage is full; this meeting wasn't uploaded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud storage is full; this meeting wasn't uploaded"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端空間已滿，這場會議沒有上傳"
+          }
+        }
+      }
+    },
+    "Can't reach the cloud; will try again later" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't reach the cloud; will try again later"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線到雲端，稍後會再試"
           }
         }
       }

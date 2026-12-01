@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-01
+
+### Added
+
+- 自備 API 金鑰時，會後轉錄與即時字幕新增 Grok、Soniox 和 Microsoft Azure Speech。摘要與助理新增 OpenAI、Claude、Grok、DeepSeek 和 Qwen。三項功能可分別選擇供應商。
+- 登入後可將會議移入雲端資料夾，在同一帳號的 Mac 之間同步逐字稿、摘要與待辦，並在帳號設定查看雲端空間用量。錄音與聲紋保留在本機。
+- 各方案皆可在每月額度內主持協作房間。錄音時可從膠囊點選「開始共享」，並在共享前查看本月用量。
+
+### Changed
+
+- 「模型與服務」將服務設定整理為「我的方案」、「轉錄」、「摘要」、「OpenAI 的 LLM 伺服器」與「轉錄伺服器」。點進「轉錄」或「摘要」後，使用 App 既有的下拉選單選擇供應商，再填入金鑰。
+- 「一般」裡的「即時字幕服務」提供「自動」、「本機」與「雲端服務」三種模式。選擇「雲端服務」後可指定字幕供應商。
+- 使用 mm2t 方案提問時，若觸及 AI 使用限制，提示會引導你到帳號設定查看本月提問用量。
+
 ## [1.0.1] - 2026-11-30
 
 ### Fixed
@@ -231,7 +245,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/yuzen9622/mm2t/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/yuzen9622/mm2t/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/yuzen9622/mm2t/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/yuzen9622/mm2t/compare/v0.4.0...v0.5.0

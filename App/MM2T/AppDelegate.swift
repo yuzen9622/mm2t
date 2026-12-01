@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fixture = AssistantScenarioRunner.fixtureRoot != nil
         #endif
         if !fixture { Updates.start() }
+        app.meetings.meLabel = Copy.presentationLabels.me
         Task { await app.launch(watchMeetings: !fixture) }
         // Opening the app shows its window; without this a launch leaves only the menu bar icon.
         // While setup is unfinished the window shows setup and nothing else.

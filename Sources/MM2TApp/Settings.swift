@@ -5,11 +5,34 @@ import MM2TLocal
 import Observation
 
 public enum TranscriptionService: String, Codable, Sendable, CaseIterable {
-    case mm2t, elevenLabs, server
+    case mm2t, elevenLabs, grok, soniox, microsoft, server
+    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .server }
+}
+
+public enum CaptionService: String, Codable, Sendable, CaseIterable {
+    case automatic, local, cloud, elevenLabs, grok, soniox, microsoft
+
+    public var mode: Self {
+        switch self {
+        case .automatic, .local: self
+        default: .cloud
+        }
+    }
+
+    public var connection: ModelService? {
+        switch self {
+        case .automatic, .local, .cloud: nil
+        case .elevenLabs: .elevenLabs
+        case .grok: .grok
+        case .soniox: .soniox
+        case .microsoft: .microsoft
+        }
+    }
 }
 
 public enum SummaryService: String, Codable, Sendable, CaseIterable {
-    case mm2t, gemini, openAICompatible
+    case mm2t, gemini, openAI, claude, grok, deepSeek, qwen, openAICompatible
+    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .openAICompatible }
 }
 
 /// Live captions translated on this Mac into one language, or not at all. Stored as the
@@ -93,6 +116,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public private(set) var dismissedVocabulary: [String] = []
     /// API root of the OpenAI-compatible server, e.g. `http://host:8000/v1`.
     public var openAIBaseURL: URL?
+    public var captionService: CaptionService = .automatic
+    public var azureSpeechResource = ""
+    public var qwenWorkspaceHost = ""
     public var openAIModel = ""
     private struct SpeechModels: Codable, Equatable, Sendable {
         var captions: LocalSpeechModel?
@@ -102,7 +128,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     var captionSources: [TranscriptionSource] {
         let remote: TranscriptionSource = switch transcriptionService {
         case .mm2t: .mm2t
-        case .elevenLabs: .cloud
+        case .elevenLabs, .grok, .soniox, .microsoft: .cloud
         case .server: .selfHosted
         }
         return captionSourceOrder.reduce(into: []) { sources, stored in
@@ -114,7 +140,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     mutating func initializeCaptionSources(for service: TranscriptionService) {
         switch service {
-        case .elevenLabs: captionSourceOrder = [.local, .cloud]
+        case .elevenLabs, .grok, .soniox, .microsoft: captionSourceOrder = [.local, .cloud]
         case .server: captionSourceOrder = [.local, .selfHosted]
         case .mm2t: captionSourceOrder = [.mm2t, .local]
         }
@@ -173,6 +199,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         learnedVocabulary = try c.decodeIfPresent([String].self, forKey: .learnedVocabulary) ?? []
         dismissedVocabulary = try c.decodeIfPresent([String].self, forKey: .dismissedVocabulary) ?? []
         openAIBaseURL = try c.decodeIfPresent(URL.self, forKey: .openAIBaseURL)
+        captionService = try c.decodeIfPresent(CaptionService.self, forKey: .captionService) ?? .automatic
+        azureSpeechResource = try c.decodeIfPresent(String.self, forKey: .azureSpeechResource) ?? ""
+        qwenWorkspaceHost = try c.decodeIfPresent(String.self, forKey: .qwenWorkspaceHost) ?? ""
         openAIModel = try c.decodeIfPresent(String.self, forKey: .openAIModel) ?? defaults.openAIModel
         if let service = try c.decodeIfPresent(TranscriptionService.self, forKey: .transcriptionService) {
             transcriptionService = service
@@ -236,6 +265,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case transcriptionService, selfHostedURL, vocabulary, learnedVocabulary, dismissedVocabulary
         case summaryService, hasCompletedOnboarding, hidesFromScreenCapture
+        case captionService, azureSpeechResource, qwenWorkspaceHost
         case openAIBaseURL, openAIModel, transcriptionLanguage, speechModels, recordShortcut, voiceCommandShortcut
         case detectionRules
         case recordingMode
@@ -246,6 +276,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// turning captions on mid-meeting does not count as a change to how the meeting is processed.
     public var forProcessing: AppSettings {
         var settings = self
+        settings.captionService = .automatic
+        if settings.transcriptionService != .microsoft { settings.azureSpeechResource = "" }
+        if settings.summaryService != .qwen { settings.qwenWorkspaceHost = "" }
         settings.liveCaptions = false
         settings.recordingMode = .online
         settings.speechModels = SpeechModels()

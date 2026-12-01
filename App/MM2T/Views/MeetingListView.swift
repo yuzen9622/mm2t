@@ -124,10 +124,18 @@ struct MeetingListView: View {
         .confirmationDialog("Delete this meeting?", isPresented: .init(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             presenting: pendingDelete) { row in
             Button("Delete Recording and Transcript", role: .destructive) {
-                Task { await model.delete(row.id) }
+                Task {
+                    guard app.canDeleteCloudContent(in: app.folders.folder(of: row.id)) else { return }
+                    await model.delete(row.id)
+                }
             }
-        } message: { _ in
-            Text("Both audio tracks and every generated view are removed from this Mac.")
+            .disabled(!app.canDeleteCloudContent(in: app.folders.folder(of: row.id)))
+        } message: { row in
+            if app.folders.folders.contains(where: { $0.id == app.folders.folder(of: row.id) && $0.cloud }) {
+                Text("This meeting will be deleted from all your devices and the cloud.")
+            } else {
+                Text("Both audio tracks and every generated view are removed from this Mac.")
+            }
         }
     }
 
@@ -152,7 +160,8 @@ struct MeetingListView: View {
                         .focusable().focusEffectDisabled()
                         .onKeyPress(.return) { open(row.id); return .handled }
                         .contextMenu {
-                            Button("Delete…", role: .destructive) { pendingDelete = row }.disabled(app.queue.isBusy(row.id))
+                            Button("Delete…", role: .destructive) { pendingDelete = row }
+                                .disabled(app.queue.isBusy(row.id) || !app.canDeleteCloudContent(in: app.folders.folder(of: row.id)))
                         }
                 }
             }
@@ -218,7 +227,7 @@ struct MeetingCard: View {
                 Icon("alert-triangle", size: 16).foregroundStyle(Palette.danger)
                 Text(reason).foregroundStyle(Palette.danger).lineLimit(2)
                 Spacer()
-                PillButton("Retry", icon: "refresh", action: process)
+                if row.canProcess { PillButton("Retry", icon: "refresh", action: process) }
             }
         case .needsSetup:
             HStack {
@@ -230,7 +239,7 @@ struct MeetingCard: View {
             HStack {
                 Text(isRecovered ? "Recovered recording" : "Not processed").foregroundStyle(Palette.secondary)
                 Spacer()
-                PillButton("Process", action: process)
+                if row.canProcess { PillButton("Process", action: process) }
             }
         }
     }

@@ -158,12 +158,22 @@ enum JSONFile {
         return try decoder.decode(type, from: Data(contentsOf: url))
     }
 
-    static func write<T: Encodable>(_ value: T, to url: URL) throws {
+    static func write<T: Encodable>(_ value: T, to url: URL, modified: Date? = nil) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try encoder.encode(value).write(to: url, options: .atomic)
+        let data = try encoder.encode(value)
+        guard let modified else { try data.write(to: url, options: .atomic); return }
+        let files = FileManager.default
+        let temporary = url.deletingLastPathComponent().appending(path: ".cloud-\(UUID())")
+        defer { try? files.removeItem(at: temporary) }
+        try data.write(to: temporary, options: .withoutOverwriting)
+        try files.setAttributes([.modificationDate: modified], ofItemAtPath: temporary.path)
+        try Task.checkCancellation()
+        if rename(temporary.path, url.path) != 0 {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 }

@@ -902,9 +902,9 @@ The bundled recognizer uses Apple MLX and mlx-whisper (MIT). See https://github.
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/ ("The model files are distributed under the MPL 2.0 license", https://github.com/mozilla/firefox-translations-models)
 - Trained by Mozilla with https://github.com/mozilla/translations. Not modified by mm2t.
 
-## Tabler Icons 3.51.0
+## Tabler Icons 3.51.0 and 3.52.0
 
-The interface icons in `App/MM2T/Icons/`. MIT License, Copyright (c) 2020-2026 Paweł Kuna.
+The interface icons in `App/MM2T/Icons/` (3.51.0, except `cloud.svg` from 3.52.0). MIT License, Copyright (c) 2020-2026 Paweł Kuna.
 Source: https://github.com/tabler/tabler-icons. The license text ships in the app as `TABLER-LICENSE.txt`.
 
 ## Whisper Base (CPU)

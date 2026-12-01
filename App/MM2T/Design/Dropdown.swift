@@ -10,6 +10,7 @@ struct DropdownOption<ID: Hashable>: Identifiable {
     var detail: String?
 
     var trailing: String?
+    var enabled = true
 
     var selectedTitle: String { [title, detail].compactMap { $0 }.joined(separator: ", ") }
     var accessibleTitle: String { [selectedTitle, trailing].compactMap { $0 }.joined(separator: ", ") }
@@ -30,6 +31,7 @@ struct Dropdown<ID: Hashable>: View {
     var placeholder = ""
     var showsSelectedLeading = true
     var trigger: Trigger = .selection
+    var onOpen: (() async -> Void)?
     @State private var id = UUID()
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
@@ -48,6 +50,7 @@ struct Dropdown<ID: Hashable>: View {
                 isOpen ? DropdownRequest(id: id, anchor: anchor, idealHeight: CGFloat(options.count * 30 + 12),
                                          dismissesOnScroll: trigger == .selection, list: { AnyView(list(maxHeight: $0)) }) : nil
             }
+            .task(id: isOpen) { if isOpen { await onOpen?() } }
             .onDisappear { if isOpen { DropdownState.shared.open = nil } }
             .onChange(of: enabled) { if !enabled, isOpen { DropdownState.shared.open = nil } }
     }
@@ -166,7 +169,7 @@ private struct DropdownList<ID: Hashable>: View {
         .focused($focused)
         .focusEffectDisabled()
         .onAppear {
-            highlight = options.first { $0.id == selection }?.id ?? options.first?.id
+            highlight = options.first { $0.enabled && $0.id == selection }?.id ?? options.first(where: \.enabled)?.id
             focused = true
         }
         .onKeyPress(.upArrow) { move(-1) }
@@ -210,10 +213,12 @@ private struct DropdownList<ID: Hashable>: View {
                     .padding(.horizontal, 4)
                     .contentShape(Rectangle())
                 }
+                .disabled(!option.enabled)
+                .opacity(option.enabled ? 1 : 0.5)
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .id(option.id)
-                .onHover { if $0 { highlight = option.id } }
+                .onHover { if $0 && option.enabled { highlight = option.id } }
                 .accessibilityLabel(Text(verbatim: option.accessibleTitle))
                 .accessibilityAddTraits(option.id == selection ? .isSelected : [])
             }
@@ -222,7 +227,7 @@ private struct DropdownList<ID: Hashable>: View {
     }
 
     private func move(_ step: Int) -> KeyPress.Result {
-        let ids = options.map(\.id)
+        let ids = options.filter(\.enabled).map(\.id)
         guard !ids.isEmpty else { return .ignored }
         let index = highlight.flatMap(ids.firstIndex) ?? 0
         highlight = ids[min(max(index + step, 0), ids.count - 1)]
@@ -230,7 +235,7 @@ private struct DropdownList<ID: Hashable>: View {
     }
 
     private func chooseHighlight() -> KeyPress.Result {
-        if let highlight { choose(highlight) }
+        if let highlight, options.contains(where: { $0.id == highlight && $0.enabled }) { choose(highlight) }
         return .handled
     }
 }

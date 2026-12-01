@@ -307,7 +307,7 @@ private struct StepPage: View {
             case .models:
                 if app.settings.settings.liveCaptions {
                     VStack(alignment: .leading, spacing: 10) {
-                        SpeechModelPicker(store: app.settings, setup: app.setup)
+                        SpeechModelPicker(app: app)
                     }
                     .setupRow()
                 }
@@ -336,7 +336,7 @@ private struct UsageRows: View {
         ChoiceRow(choice: .plan, icon: "sparkles", title: "Use an mm2t plan", detail: "Free, 250 minutes a month", flow: flow)
             .arrives(2)
         ChoiceRow(choice: .ownKeys, icon: "key", title: "Use your own API keys",
-                  detail: "ElevenLabs and Gemini, billed to your accounts.", flow: flow)
+                  detail: "Choose your transcription and AI providers, billed to your accounts.", flow: flow)
             .arrives(3)
         ChoiceRow(choice: .ownServer, icon: "server", title: "Use your own servers",
                   detail: "Your transcription server and an OpenAI-compatible model", flow: flow)
@@ -568,6 +568,23 @@ private struct ServiceRows: View {
     let app: AppController
 
     var body: some View {
+        @Bindable var flow = app.onboarding
+        if flow.choosingOwnKeys {
+            HStack {
+                Text("Post-meeting transcription")
+                Spacer()
+                Dropdown(label: "Post-meeting transcription", options: TranscriptionService.cloudProviders.map {
+                    DropdownOption(id: $0, title: $0.connection.title)
+                }, selection: $flow.ownTranscription)
+            }
+            HStack {
+                Text("Summaries and assistant")
+                Spacer()
+                Dropdown(label: "Summaries and assistant", options: SummaryService.cloudProviders.map {
+                    DropdownOption(id: $0, title: $0.connection.title)
+                }, selection: $flow.ownSummary)
+            }
+        }
         let services = app.onboarding.services
         ForEach(Array(services.enumerated()), id: \.element) { index, service in
             VStack(alignment: .leading, spacing: 10) {

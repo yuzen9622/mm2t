@@ -25,6 +25,11 @@ public actor MeetingLibrary {
     public let root: URL
     private let files = FileManager.default
     private var observer: (@Sendable (MeetingID) -> Void)?
+    private var syncObserver: (@Sendable (MeetingID, Bool) -> Void)?
+
+    package func observeLocalChanges(_ observer: @escaping @Sendable (MeetingID, Bool) -> Void) {
+        syncObserver = observer
+    }
 
     public struct IndexRecord: Sendable {
         public let meeting: Meeting
@@ -92,6 +97,7 @@ public actor MeetingLibrary {
     public func save(_ meeting: Meeting) throws {
         try JSONFile.write(meeting, to: documentURL(meeting.id))
         observer?(meeting.id)
+        syncObserver?(meeting.id, false)
     }
 
     public func saveMarkdown(_ text: String, kind: MeetingDocumentKind, editing original: Meeting) throws -> Meeting {
@@ -116,6 +122,26 @@ public actor MeetingLibrary {
         current.translation = translation
         try save(current)
         return current
+    }
+
+    package func restoreCloudDocument(_ document: Meeting, editedAt: Date, replacing expected: Date?) throws -> Bool {
+        let local = try indexRecord(document.id)
+        guard local?.modified == expected else { return false }
+        var meeting = document.cloudDocument(names: [:])
+        if let local { meeting.preserveLocalAudioAndVoiceprints(from: local.meeting) }
+        guard [meeting.audio.micFile, meeting.audio.remoteFile].allSatisfy({
+            !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") && $0 != "meeting.json"
+        }) else { throw CocoaError(.fileReadCorruptFile) }
+        let url = documentURL(meeting.id)
+        try JSONFile.write(meeting, to: url, modified: editedAt)
+        observer?(meeting.id)
+        return true
+    }
+
+    public func hasAudio(_ meeting: Meeting) -> Bool {
+        Track.allCases.allSatisfy { track in
+            (try? audioURL(meeting, track: track).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
     }
 
     public func audioURL(_ meeting: Meeting, track: Track) -> URL {
@@ -149,6 +175,15 @@ public actor MeetingLibrary {
         guard files.fileExists(atPath: documentURL(id).path) else { throw LibraryError.unknownMeeting(id) }
         try files.removeItem(at: directory(id))
         observer?(id)
+        syncObserver?(id, true)
+    }
+
+    package func deleteCloudDocument(_ id: MeetingID, replacing expected: Date) throws -> Bool {
+        guard try indexRecord(id)?.modified == expected else { return false }
+        try Task.checkCancellation()
+        try files.trashItem(at: directory(id), resultingItemURL: nil)
+        observer?(id)
+        return true
     }
 
     private func directory(_ id: MeetingID) -> URL { root.appending(path: id.description) }

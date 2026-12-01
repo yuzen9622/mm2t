@@ -106,14 +106,15 @@ import Testing
 
     @Test func oneQuestionSharesItsGroupAcrossRetrievalAndAnswer() async throws {
         let world = try World()
-        let meeting = try await world.recordedMeeting(title: "預算")
-        try await world.app.searchIndex.rebuild(from: [meeting])
+        for title in ["預算會議一", "預算會議二"] { _ = try await world.recordedMeeting(title: title) }
+        try await world.app.searchIndex.rebuild(from: world.library.list())
         let llm = FakeLLM()
         llm.decisions.set(plan(queries: ["大家好"]))
         let engine = AssistantEngine(library: world.library, index: world.app.searchIndex, voiceprints: world.app.voiceprints)
         let model = AssistantModel(engine: engine, build: { .ready(llm) })
         model.send("What happened?")
         #expect(await eventually { model.turns.last?.state == .finished })
+        #expect(model.turns.last?.steps.contains { $0.result?.coverage.hasPrefix("READ:") == true && $0.result?.meetings.count == 2 } == true)
         let requests = llm.requestGroups.get
         #expect(requests.count == 4)
         let group = try #require(requests.compactMap { $0 }.first)

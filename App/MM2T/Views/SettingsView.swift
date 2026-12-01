@@ -484,7 +484,7 @@ private struct LiveCaptionsRow: View {
     var body: some View {
         @Bindable var store = app.settings
         Toggle("Live captions", isOn: $store.settings.liveCaptions)
-        SpeechModelPicker(store: store, setup: app.setup)
+        SpeechModelPicker(app: app)
     }
 }
 
@@ -518,15 +518,38 @@ struct ModelDownloadView: View {
 
 /// One on-device model: whether this Mac suits it, and its download.
 struct SpeechModelPicker: View {
-    @Bindable var store: SettingsStore
-    let setup: SetupModel
+    let app: AppController
+    private var store: SettingsStore { app.settings }
+    private var setup: SetupModel { app.setup }
 
     private let label: LocalizedStringKey = "Live caption model"
 
     var body: some View {
-        picker
-        if let model = store.settings.effectiveCaptionModel {
-            OfflineModelView(model: OfflineModel(model), setup: setup)
+        let current = store.settings.captionService
+        HStack {
+            Text("Caption service")
+            Spacer()
+            Dropdown(label: "Caption service", options: [
+                DropdownOption(id: CaptionService.automatic, title: String(localized: "Automatic")),
+                DropdownOption(id: .local, title: String(localized: "Local")),
+                DropdownOption(id: .cloud, title: String(localized: "Cloud services"))
+            ], selection: Binding(get: { current.mode }, set: { mode in
+                if current.mode != mode { store.settings.captionService = mode }
+            }))
+        }
+        if current.mode == .cloud {
+            let choices = CaptionService.allCases.filter { $0.connection != nil }
+            ProviderPicker(providers: choices.compactMap(\.connection), selection: Binding(get: { current.connection }, set: { provider in
+                if let choice = choices.first(where: { $0.connection == provider }) { store.settings.captionService = choice }
+            }))
+            if let service = current.connection, !setup.isConfigured(service, signedIn: false) {
+                ServiceEditor(app: app, service: service).id(service)
+            }
+        } else {
+            picker
+            if let model = store.settings.effectiveCaptionModel {
+                OfflineModelView(model: OfflineModel(model), setup: setup)
+            }
         }
     }
 

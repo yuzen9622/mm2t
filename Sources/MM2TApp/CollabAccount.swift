@@ -63,7 +63,7 @@ public final class CollabAccount {
     public private(set) var user: CollabUser? {
         didSet {
             if user == nil { quota = nil; plan = nil }
-            if user != oldValue { onUserChanged?() }
+            if user != oldValue { onUserChanged?(); onSyncAccessChanged?() }
         }
     }
     public private(set) var quota: CollabProfile.Quota?
@@ -81,10 +81,11 @@ public final class CollabAccount {
     }
     public private(set) var busy = false
     public private(set) var error: CollabError?
-    private(set) var signingOut = false
+    private(set) var signingOut = false { didSet { onSyncAccessChanged?() } }
     let service: CollabService
     private let pendingEnds: CollabPendingEnds
     let configuration: CollabConfiguration
+    @ObservationIgnored var onSyncAccessChanged: (() -> Void)?
     @ObservationIgnored var onUserChanged: (() -> Void)?
     @ObservationIgnored var beforeSignOut: (() async -> Void)?
     @ObservationIgnored private var profileSession = UUID()
@@ -238,7 +239,9 @@ public final class CollabAccount {
 
     private func applyPlan(_ profile: CollabProfile) {
         quota = profile.quota
+        let previousLimit = plan?.storedMeetings?.limit
         plan = profile.plan
+        if plan?.storedMeetings?.limit != previousLimit { onSyncAccessChanged?() }
     }
 
     private func didSignIn(_ verified: CollabUser) {

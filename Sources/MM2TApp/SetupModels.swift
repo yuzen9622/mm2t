@@ -7,7 +7,24 @@ import MM2TSystem
 import Observation
 
 public enum ModelService: String, CaseIterable, Identifiable, Sendable {
-    case mm2t, elevenLabs, gemini, openAICompatible, transcriptionServer
+    case mm2t, elevenLabs, gemini, grok, soniox, microsoft, openAI, claude, deepSeek, qwen, openAICompatible, transcriptionServer
+
+    public var credential: Credential? {
+        switch self {
+        case .grok: .grokAPIKey
+        case .soniox: .sonioxAPIKey
+        case .microsoft: .microsoftAPIKey
+        case .openAI: .openAIAPIKey
+        case .claude: .claudeAPIKey
+        case .deepSeek: .deepSeekAPIKey
+        case .qwen: .qwenAPIKey
+        case .elevenLabs: .elevenLabsAPIKey
+        case .gemini: .geminiAPIKey
+        case .openAICompatible: .openAICompatibleAPIKey
+        case .transcriptionServer: .selfHostedToken
+        case .mm2t: nil
+        }
+    }
 
     public var id: Self { self }
 }
@@ -32,6 +49,9 @@ extension TranscriptionService {
     public var connection: ModelService {
         switch self {
         case .mm2t: .mm2t
+        case .grok: .grok
+        case .soniox: .soniox
+        case .microsoft: .microsoft
         case .elevenLabs: .elevenLabs
         case .server: .transcriptionServer
         }
@@ -42,6 +62,11 @@ extension SummaryService {
     public var connection: ModelService {
         switch self {
         case .mm2t: .mm2t
+        case .openAI: .openAI
+        case .claude: .claude
+        case .grok: .grok
+        case .deepSeek: .deepSeek
+        case .qwen: .qwen
         case .gemini: .gemini
         case .openAICompatible: .openAICompatible
         }
@@ -73,9 +98,13 @@ public final class CredentialField: Identifiable {
     @ObservationIgnored private let selfHostedURL: @MainActor () -> URL?
     @ObservationIgnored private let openAIEndpoint: @MainActor () -> (baseURL: URL, model: String)?
 
+    @ObservationIgnored private let cloudSettings: @MainActor () -> AppSettings
+
     public init(credential: Credential, store: any CredentialStoring, validator: any KeyValidating,
+                cloudSettings: @escaping @MainActor () -> AppSettings = { AppSettings() },
                 selfHostedURL: @escaping @MainActor () -> URL?,
                 openAIEndpoint: @escaping @MainActor () -> (baseURL: URL, model: String)? = { nil }) {
+        self.cloudSettings = cloudSettings
         self.credential = credential
         self.store = store
         self.validator = validator
@@ -125,6 +154,13 @@ public final class CredentialField: Identifiable {
         guard !secret.isEmpty else { save(); return }
         let request: KeyValidation
         switch credential {
+        case .grokAPIKey, .sonioxAPIKey, .microsoftAPIKey, .openAIAPIKey, .claudeAPIKey, .deepSeekAPIKey, .qwenAPIKey:
+            guard let service = ModelService.allCases.first(where: { $0.credential == credential }),
+                  let endpoint = service.cloudEndpoint(cloudSettings()) else {
+                state = .needsServerURL
+                return
+            }
+            request = .cloud(endpoint, secret)
         case .elevenLabsAPIKey: request = .elevenLabs(secret)
         case .geminiAPIKey: request = .gemini(secret)
         case .selfHostedToken:
@@ -288,9 +324,9 @@ public final class SetupModel {
         self.validator = validator
         self.hostedChecks = hostedChecks
         self.checkSetup = checkSetup
-        fields = [Credential.elevenLabsAPIKey, .geminiAPIKey, .selfHostedToken, .openAICompatibleAPIKey].map {
+        fields = ModelService.allCases.compactMap(\.credential).map {
             CredentialField(credential: $0, store: credentials, validator: validator,
-                            selfHostedURL: { settings.settings.selfHostedURL },
+                            cloudSettings: { settings.settings }, selfHostedURL: { settings.settings.selfHostedURL },
                             openAIEndpoint: {
                                 settings.settings.openAIBaseURL.map { ($0, settings.settings.openAIModel) }
                             })
@@ -496,6 +532,8 @@ public final class SetupModel {
         switch service {
         case .mm2t: signedIn
         case .elevenLabs: field(.elevenLabsAPIKey).isConfigured
+        case .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen:
+            service.cloudEndpoint(settings.settings) != nil && service.credential.map { field($0).isConfigured } == true
         case .gemini: field(.geminiAPIKey).isConfigured
         case .openAICompatible: settings.settings.openAIBaseURL != nil
         case .transcriptionServer: settings.settings.selfHostedURL != nil

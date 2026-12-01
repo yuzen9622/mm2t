@@ -165,6 +165,11 @@ public struct PipelineSetup: Sendable {
                             hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> TranscriptionChain.Route? {
         let language = settings.transcriptionLanguage
         switch settings.transcriptionService {
+        case .grok, .soniox, .microsoft:
+            let service = settings.transcriptionService.connection
+            guard let endpoint = service.cloudEndpoint(settings), let credential = service.credential,
+                  let key = try nonEmpty(credential) else { return nil }
+            return .init(.cloud, CloudTranscription(endpoint: endpoint, key: key, language: language))
         case .elevenLabs:
             guard let key = try nonEmpty(.elevenLabsAPIKey) else { return nil }
             return .init(.cloud, catalog.cloudTranscription(apiKey: key, language: language))
@@ -192,6 +197,22 @@ public struct PipelineSetup: Sendable {
             guard let model = settings.effectiveCaptionModel else { return nil }
             return catalog.localStreamingTranscription(model: model, alongsideBreeze: false)
         }
+        if settings.captionService == .local {
+            return localProvider().map { StreamingTranscriptionChain([.init(.local, $0)]) }
+        }
+        func cloudProvider(_ service: ModelService) -> (any StreamingTranscriptionProvider)? {
+            guard let credential = service.credential, let key = try? nonEmpty(credential) else { return nil }
+            if service == .elevenLabs { return catalog.streamingTranscription(apiKey: key) }
+            guard let endpoint = service.cloudEndpoint(settings) else { return nil }
+            if service == .microsoft {
+                return WindowedStreamingTranscription(AzureCaptionClips(endpoint: endpoint, key: key), settledOnly: true)
+            }
+            return CloudRealtime(endpoint: endpoint, key: key)
+        }
+        if settings.captionService.mode == .cloud {
+            guard let service = settings.captionService.connection else { return nil }
+            return cloudProvider(service).map { StreamingTranscriptionChain([.init(.cloud, $0)]) }
+        }
         let routes: [StreamingTranscriptionChain.Route] = sources.compactMap { source in
             switch source {
             case .mm2t:
@@ -199,8 +220,7 @@ public struct PipelineSetup: Sendable {
                 return .init(.mm2t, catalog.hostedCaptions(url: Self.hostedURL(accountURL, job: "sessions"),
                                                          authorization: authorization(token), traditionalChinese: traditionalChinese, meeting: hostedMeeting))
             case .cloud:
-                guard let key = try? nonEmpty(.elevenLabsAPIKey) else { return nil }
-                return .init(.cloud, catalog.streamingTranscription(apiKey: key))
+                return cloudProvider(settings.transcriptionService.connection).map { .init(.cloud, $0) }
             case .selfHosted:
                 guard let url = settings.selfHostedURL,
                       case .success(let token) = Result(catching: { try nonEmpty(.selfHostedToken) }) else { return nil }
@@ -218,6 +238,11 @@ public struct PipelineSetup: Sendable {
     public func buildLLM(_ settings: AppSettings, accountURL: URL? = nil) throws -> LLMBuild {
         let llm: (any LLMProvider)?
         switch settings.summaryService {
+        case .openAI, .claude, .grok, .deepSeek, .qwen:
+            let service = settings.summaryService.connection
+            guard let endpoint = service.cloudEndpoint(settings), let credential = service.credential,
+                  let key = try nonEmpty(credential) else { return .needsSetup([.summaryServiceNotConfigured(settings.summaryService)]) }
+            llm = endpoint.llm(key)
         case .gemini:
             llm = try nonEmpty(.geminiAPIKey).map(catalog.llm(apiKey:))
         case .openAICompatible:

@@ -67,9 +67,13 @@ public final class CollabSession {
     public private(set) var commandStatus: CommandStatus = .hidden
     public private(set) var suggestion: CollabSuggestion?
     public private(set) var card: SuggestionPolicy.Card?
-    public var allowsRoomCommands: Bool { room != nil || account.user == nil || account.plan?.name != "free" }
-    public var showsCommandButton: Bool { allowsRoomCommands && state != .ended && (pendingCleanup?.isBackground ?? true) }
-    public var wantsKeyboard: Bool { allowsRoomCommands && (commandStatus == .input || state == .confirmingStart) }
+    public var hostingUsage: String? {
+        guard let quota = account.quota else { return nil }
+        if quota.used >= quota.limit { return CollabError.quotaExceeded(used: quota.used, limit: quota.limit).collabMessage }
+        return String(localized: "Hosted \(quota.used)/\(quota.limit) meetings this month.")
+    }
+    public var showsCommandButton: Bool { state != .ended && (pendingCleanup?.isBackground ?? true) }
+    public var wantsKeyboard: Bool { (commandStatus == .input || state == .confirmingStart) }
     public var room: CollabRoom? { if case .live(let room) = state { room } else { nil } }
     var meetingRoom: MeetingRoom? {
         ownedRoom.map { MeetingRoom(roomId: $0.room.roomId, shareUrl: $0.room.shareUrl, owner: $0.owner) }
@@ -135,6 +139,11 @@ public final class CollabSession {
         self.policy = SuggestionPolicy(now: now())
     }
 
+    public func confirmSharing() {
+        guard state == .idle, commandStatus == .hidden else { return }
+        state = account.user == nil || account.signingOut ? .needsSignIn : .confirmingStart
+    }
+
     public func toggleCommand() {
         if commandStatus == .input { dismissCommand(); return }
         guard showsCommandButton, state != .starting, state != .confirmingStart, pendingCommand == nil else { return }
@@ -157,7 +166,7 @@ public final class CollabSession {
             if commandStatus != .input { toggleCommand() }
             return
         }
-        guard allowsRoomCommands, showsCommandButton, state != .starting, state != .confirmingStart, pendingCommand == nil else { return }
+        guard showsCommandButton, state != .starting, state != .confirmingStart, pendingCommand == nil else { return }
         if case .building = commandStatus { return }
         completion?.cancel()
         listeningSince = now()
@@ -207,7 +216,10 @@ public final class CollabSession {
             pump()
             return
         }
-        guard let retryCommand else { return }
+        guard let retryCommand else {
+            if state == .idle, case .failed = commandStatus { dismissCommand(); confirmSharing() }
+            return
+        }
         submit(retryCommand.text, source: retryCommand.source, retryTarget: retryCommand.retryTarget)
     }
 
@@ -235,7 +247,7 @@ public final class CollabSession {
             resetSharing()
             closeSharing()
         }
-        if state == .needsSignIn, pendingCommand != nil {
+        if state == .needsSignIn {
             if creation == nil { state = .confirmingStart }
             else { state = .starting; commandStatus = .building(nil) }
         }
@@ -299,7 +311,7 @@ public final class CollabSession {
     }
 
     public func startSharing() {
-        guard allowsRoomCommands, state == .confirmingStart, creation == nil, pendingCommand != nil else { return }
+        guard state == .confirmingStart, creation == nil else { return }
         guard let owner = account.user?.id, !account.signingOut else { state = .needsSignIn; return }
         state = .starting
         commandStatus = .building(nil)
@@ -327,8 +339,9 @@ public final class CollabSession {
                 guard account.user?.id == binding.owner, !account.signingOut else { return }
                 state = .live(room)
                 onRoomCreated?()
-                if pendingCommand != nil { commandStatus = .building(nil) }
+                commandStatus = pendingCommand == nil ? .hidden : .building(nil)
                 pump()
+                await account.refreshProfile(afterJob: true)
             case .failure(let error):
                 guard state == .starting else { return }
                 if error as? CollabError == .notSignedIn {
@@ -337,6 +350,7 @@ public final class CollabSession {
                 } else {
                     state = .idle
                     fail(error)
+                    if case .quotaExceeded = error as? CollabError { await account.refreshProfile(afterJob: true) }
                 }
             }
         }

@@ -2,9 +2,24 @@ import MM2TApp
 import MM2TProviders
 import SwiftUI
 
+struct ProviderPicker: View {
+    let providers: [ModelService]
+    @Binding var selection: ModelService?
+
+    var body: some View {
+        HStack {
+            Text("Provider")
+            Spacer()
+            Dropdown(label: "Provider", options: providers.map { DropdownOption(id: Optional($0), title: $0.title) },
+                     selection: $selection, placeholder: String(localized: "Choose a provider"))
+        }
+    }
+}
+
 struct ServiceEditor: View {
     let app: AppController
     let service: ModelService
+    var onKeySaved: () -> Void = {}
     var onModelsChanged: (URL, [String]?) -> Void = { _, _ in }
 
     var body: some View {
@@ -13,8 +28,15 @@ struct ServiceEditor: View {
             case .mm2t:
                 if let account = app.collabAccount { CollabAccountSettings(account: account, showsPlan: true) }
                 else { Text("mm2t plan sign-in is unavailable.").foregroundStyle(Palette.danger) }
-            case .elevenLabs, .gemini:
-                ServiceKeyEditor(field: app.setup.field(service == .elevenLabs ? .elevenLabsAPIKey : .geminiAPIKey), setup: app.setup)
+            case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen:
+                if service == .microsoft {
+                    FieldBox { TextField("Azure Speech resource name", text: Bindable(app.settings).settings.azureSpeechResource) }
+                } else if service == .qwen {
+                    FieldBox { TextField("Model Studio workspace hostname", text: Bindable(app.settings).settings.qwenWorkspaceHost) }
+                }
+                if let credential = service.credential {
+                    ServiceKeyEditor(field: app.setup.field(credential), setup: app.setup, onSaved: onKeySaved).id(credential)
+                }
             case .openAICompatible, .transcriptionServer:
                 ServiceServerEditor(app: app, service: service, onModelsChanged: onModelsChanged)
             }
@@ -25,6 +47,7 @@ struct ServiceEditor: View {
 private struct ServiceKeyEditor: View {
     let field: CredentialField
     let setup: SetupModel
+    let onSaved: () -> Void
     @State private var text = ""
     @State private var saving = false
 
@@ -58,6 +81,10 @@ private struct ServiceKeyEditor: View {
         Task {
             await field.validate()
             setup.recheck()
+            switch field.state {
+            case .checked(.valid), .checked(.inconclusive): onSaved()
+            default: break
+            }
             saving = false
         }
     }
@@ -91,9 +118,8 @@ private struct ServiceServerEditor: View {
                 HStack {
                     FieldBox { TextField("Model name", text: $model) }
                     if let listed, !listed.isEmpty {
-                        Menu("Available models") {
-                            ForEach(listed, id: \.self) { name in Button(name) { model = name } }
-                        }
+                        Dropdown(label: "Available models", options: listed.map { DropdownOption(id: $0, title: $0) },
+                                 selection: $model, placeholder: String(localized: "Available models"))
                         .fixedSize()
                     }
                 }

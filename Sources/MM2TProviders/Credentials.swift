@@ -2,6 +2,13 @@ import Foundation
 import Security
 
 public enum Credential: String, Sendable, CaseIterable {
+    case grokAPIKey = "grok-api-key"
+    case sonioxAPIKey = "soniox-api-key"
+    case microsoftAPIKey = "microsoft-api-key"
+    case openAIAPIKey = "openai-api-key"
+    case claudeAPIKey = "claude-api-key"
+    case deepSeekAPIKey = "deepseek-api-key"
+    case qwenAPIKey = "qwen-api-key"
     case elevenLabsAPIKey = "elevenlabs-api-key"
     case geminiAPIKey = "gemini-api-key"
     case selfHostedToken = "self-hosted-token"

@@ -59,8 +59,12 @@ public final class OnboardingFlow {
     }
 
     private var repairsExistingSetup: Bool { settings.settings.hasCompletedOnboarding }
-    private var transcription: TranscriptionService { repairsExistingSetup ? settings.settings.transcriptionService : choice.transcription }
-    private var summary: SummaryService { repairsExistingSetup ? settings.settings.summaryService : choice.summary }
+    private var transcription: TranscriptionService { repairsExistingSetup ? settings.settings.transcriptionService : (choosingOwnKeys ? ownTranscription : choice.transcription) }
+    private var summary: SummaryService { repairsExistingSetup ? settings.settings.summaryService : (choosingOwnKeys ? ownSummary : choice.summary) }
+
+    public var ownTranscription: TranscriptionService = .elevenLabs
+    public var ownSummary: SummaryService = .gemini
+    public var choosingOwnKeys: Bool { !repairsExistingSetup && choice == .ownKeys }
 
     public var services: [ModelService] {
         let speech = transcription.connection
@@ -88,19 +92,20 @@ public final class OnboardingFlow {
 
     public func isComplete(_ step: OnboardingStep) -> Bool {
         switch step {
-        case .models: modelsReady
+        case .models: modelsReady && captionServiceReady
         default: canLeave(step)
         }
     }
 
     public func canLeave(_ step: OnboardingStep) -> Bool {
         switch step {
-        case .usage, .models: true
+        case .usage: true
+        case .models: captionServiceReady
         case .services:
             services.allSatisfy { setup.isConfigured($0, signedIn: account?.user != nil) }
                 && (summary != .openAICompatible || !settings.settings.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         case .permissions: setup.microphone == .granted
-        case .voice: enrollment.hasVoice && modelsReady && canLeave(.services)
+        case .voice: enrollment.hasVoice && modelsReady && captionServiceReady && canLeave(.services)
         }
     }
 
@@ -127,9 +132,9 @@ public final class OnboardingFlow {
         guard canContinue, let next = OnboardingStep(rawValue: step.rawValue + 1) else { return false }
         if step == .services, !repairsExistingSetup {
             var updated = settings.settings
-            updated.transcriptionService = choice.transcription
-            updated.initializeCaptionSources(for: choice.transcription)
-            updated.summaryService = choice.summary
+            updated.transcriptionService = transcription
+            updated.initializeCaptionSources(for: transcription)
+            updated.summaryService = summary
             settings.settings = updated
             setup.recheck()
         }
@@ -145,6 +150,12 @@ public final class OnboardingFlow {
     }
 
     public func select(_ choice: OnboardingChoice) { self.choice = choice }
+
+    private var captionServiceReady: Bool {
+        guard settings.settings.liveCaptions, settings.settings.captionService.mode == .cloud else { return true }
+        guard let service = settings.settings.captionService.connection else { return false }
+        return setup.isConfigured(service, signedIn: account?.user != nil)
+    }
 
     public var modelsReady: Bool {
         setup.models == .downloaded && (!requiresTranslationDownload || setup.translationModels == .downloaded)

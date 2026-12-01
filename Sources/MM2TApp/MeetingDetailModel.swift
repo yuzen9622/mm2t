@@ -51,7 +51,9 @@ public final class MeetingDetailModel {
     @ObservationIgnored private let voiceprints: VoiceprintStore
     @ObservationIgnored private let queue: ProcessingQueue
     @ObservationIgnored private let labels: PresentationLabels
-    @ObservationIgnored public let playback: (any MeetingPlayback)?
+    @ObservationIgnored private let player: (any MeetingPlayback)?
+    public private(set) var hasAudio = false
+    public var playback: (any MeetingPlayback)? { hasAudio ? player : nil }
     @ObservationIgnored private var loadedAudio = false
     @ObservationIgnored private let learn: @MainActor (String) -> Void
     @ObservationIgnored private var correctionRevisions: [CorrectionTarget: UUID] = [:]
@@ -72,7 +74,7 @@ public final class MeetingDetailModel {
         self.voiceprints = voiceprints
         self.queue = queue
         self.labels = labels
-        self.playback = playback
+        self.player = playback
     }
 
     public var canOpenRoom: Bool {
@@ -97,6 +99,7 @@ public final class MeetingDetailModel {
                 trackPreview = meeting.rawTrackPreview
             }
             self.meeting = meeting
+            hasAudio = await library.hasAudio(meeting)
             names = await voiceprints.names()
             people = await voiceprints.allPersons().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             if !loadedAudio, let playback {
@@ -153,7 +156,7 @@ public final class MeetingDetailModel {
         }
     }
 
-    public var canReseparate: Bool { meeting?.transcription != nil && meeting?.status == .completed && canEditSpeakers }
+    public var canReseparate: Bool { hasAudio && meeting?.transcription != nil && meeting?.status == .completed && canEditSpeakers }
 
     /// Re-separation rebuilds speakers, dropping names the user assigned and merges they made.
     public var reseparationDiscardsEdits: Bool {
@@ -269,6 +272,7 @@ public final class MeetingDetailModel {
     }
 
     public func retry() async {
+        guard let stored = try? await library.meeting(id), await library.hasAudio(stored) else { return }
         await queue.run(.process, on: id)
         await load()
     }
