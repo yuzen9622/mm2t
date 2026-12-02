@@ -45,7 +45,10 @@ enum ReplayBenchmarkRunner {
         write("replay_started")
         let captions = app.capture.captions
         var partial = "", lastSegment = -1, status = ""
+        var interrupted = false
         while !FileManager.default.fileExists(atPath: ended.path) {
+            // Someone stopped the recording from the app: keep what it measured and process it.
+            if !app.capture.state.isCapturing { interrupted = true; break }
             if captions.partial != partial {
                 partial = captions.partial
                 write("partial", ["text": partial])
@@ -58,8 +61,8 @@ enum ReplayBenchmarkRunner {
             if current != status { status = current; write("caption_status", ["status": current]) }
             try? await Task.sleep(for: .milliseconds(20))
         }
-        write("replay_ended")
-        let stopping = Task { await app.capture.stop() }
+        write(interrupted ? "interrupted" : "replay_ended")
+        let stopping = Task { if !interrupted { await app.capture.stop() } }
         while app.capture.lastSavedMeeting == nil { try? await Task.sleep(for: .milliseconds(20)) }
         let id = app.capture.lastSavedMeeting!
         write("saved", ["meeting": id.description])
