@@ -1,5 +1,6 @@
 import Foundation
 import MM2TCore
+import MM2TLocal
 import MM2TSystem
 import Testing
 @testable import MM2TApp
@@ -90,6 +91,12 @@ private actor ConfigurationSpeakerSession: StreamingDiarizationSession {
             TranscriptionChain([.init(.selfHosted, hosted), .init(.local, local), .init(.cloud, cloud)])))
         #expect(prioritized.routes.map(\.source) == [.selfHosted], "do not skip a local preference to use a lower-priority cloud source")
         #expect(LiveTranscriber.recordingChain(TranscriptionChain([])) == nil)
+    }
+
+    @Test func localFirstRecognizerTranscribesPiecesAlone() throws {
+        let local = TrackSTT(), cloud = FakeSTT()
+        let live = try #require(LiveTranscriber.recordingChain(TranscriptionChain([.init(.local, local), .init(.cloud, cloud)])))
+        #expect(live.routes.map(\.source) == [.local])
     }
 
     /// `seconds` of a loud tone with a silent half-second ending at each of `quietEnds`.
@@ -498,4 +505,9 @@ struct LiveOutputRouteChangeTests {
         let expected = try WAVFormat.read(finished.audio)
         #expect(playback.samples == expected.samples)
     }
+}
+
+private struct TrackSTT: TrackTranscriber {
+    func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords { .unlabeled([]) }
+    func transcribeTracks(_ tracks: [[Float]], hints: [String]) async throws -> [[TimedWord]] { tracks.map { _ in [] } }
 }

@@ -26,8 +26,13 @@ public actor LiveTranscriber {
     /// How far back from a piece's end to look for a quiet place to cut.
     static let searchSeconds: TimeInterval = 10
 
-    /// Hosted recording stops at the first local preference. Local-first Breeze has its own recording path.
+    /// Hosted recording stops at the first local preference. A local-first recording transcribes
+    /// pieces with its on-device recognizer alone; a lower-priority service is left to the
+    /// whole-file fallback.
     static func recordingChain(_ chain: TranscriptionChain) -> TranscriptionChain? {
+        if let first = chain.routes.first, first.source == .local {
+            return first.provider is any TrackTranscriber ? TranscriptionChain([first]) : nil
+        }
         let hosted = Array(chain.routes.prefix { $0.source != .local })
         return hosted.isEmpty ? nil : TranscriptionChain(hosted)
     }
