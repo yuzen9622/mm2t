@@ -144,7 +144,7 @@ public final class AppController {
         assistantConversations = AssistantConversations(directory: paths.assistantConversations)
         assistantPreferences = AssistantPreferences(file: paths.assistantPreferences)
         self.recordingTitle = recordingTitle
-        let settings = SettingsStore(defaults: defaults, machine: machine, installedMLX: offlineInstallers[.transcription]?.isDownloaded)
+        let settings = SettingsStore(defaults: defaults, machine: machine, installedBreeze: offlineInstallers[.transcription]?.isDownloaded)
         let library = MeetingLibrary(root: paths.meetings)
         let voiceprints = try VoiceprintStore(fileURL: paths.voiceprints)
         let account = collabConfiguration.map {
@@ -379,7 +379,7 @@ public final class AppController {
         let openBrowser: @Sendable (URL) async -> Void = { url in await MainActor.run { _ = NSWorkspace.shared.open(url) } }
         let info = { (key: String) in OAuthClientID.resolve(Bundle.main.object(forInfoDictionaryKey: key)) }
         let models = DiarizationModels(directory: paths.models)
-        let transcription = LocalTranscriptionModel.breezeMLX(in: paths.models)
+        let transcription = LocalTranscriptionModel.breezeGGML(in: paths.models)
         let translation = TranslationModels.mozilla(in: paths.models)
         return try AppController(
             paths: paths, defaults: defaults, credentials: credentials,

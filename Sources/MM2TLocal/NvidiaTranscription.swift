@@ -22,7 +22,7 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
         switch self {
         case .whisperCPU: "Whisper Base (CPU)"
         case .breezeCoreML: "Breeze-ASR-25 Core ML"
-        case .breeze: "Breeze-ASR-25 MLX"
+        case .breeze: "Breeze-ASR-25"
         case .parakeet: "Parakeet TDT v3"
         case .nemotron: "Nemotron 3.5 Multilingual"
         }
@@ -33,9 +33,9 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
         case .whisperCPU:
             return ModelSnapshot(directory: models.appending(path: "transcription/whisper-base-cpu"),
                 sources: [HubFiles(repo: "ggerganov/whisper.cpp", revision: "5359861c739e955e79d9a303bcbc70fb988958b1",
-                                   paths: [WhisperCPU.modelFile])], approximateBytes: 147_951_465)
+                                   paths: [WhisperCpp.cpuModelFile])], approximateBytes: 147_951_465)
         case .breezeCoreML: return LocalTranscriptionModel.breeze(in: models).snapshot
-        case .breeze: return LocalTranscriptionModel.breezeMLX(in: models).snapshot
+        case .breeze: return LocalTranscriptionModel.breezeGGML(in: models).snapshot
         case .parakeet:
             return ModelSnapshot(directory: models.appending(path: "transcription/parakeet-v3"),
                 sources: [HubFiles(repo: "FluidInference/parakeet-tdt-0.6b-v3-coreml",

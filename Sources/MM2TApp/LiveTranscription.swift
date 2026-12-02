@@ -204,8 +204,9 @@ public actor LiveTranscriber {
                 let rate = try WAVFormat.read(mic, frames: 0..<1).sampleRate
                 guard rate == (try WAVFormat.read(remote, frames: 0..<1)).sampleRate else { failed = true; return }
                 let remaining = Double(available - cut) / Double(rate)
-                let mlx = chain.routes.first?.provider is BreezeMLX
-                let seconds = mlx ? 30 : chain.routes.first?.source == .local
+                // whisper.cpp decodes a full Whisper window about as fast as a short one.
+                let fullWindows = chain.routes.first?.provider is WhisperCpp
+                let seconds = fullWindows ? 30 : chain.routes.first?.source == .local
                     ? Self.breezeWindow(remaining: remaining, finishing: final) : pieceSeconds
                 let piece = max(1, Int(seconds * Double(rate)))
                 let search = min(piece / 2, Int(Self.searchSeconds * Double(rate)))
@@ -219,7 +220,7 @@ public actor LiveTranscriber {
                 } else if !final || available - cut > piece {
                     guard available - cut >= piece else { return }
                     // End the piece where both tracks are quietest, so no word is cut in half.
-                    if mlx || hostedMeeting != nil {
+                    if fullWindows || hostedMeeting != nil {
                         end = cut + piece
                     } else {
                         let from = cut + piece - search

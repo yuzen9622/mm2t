@@ -75,17 +75,17 @@ import Testing
         #expect(fresh.effectiveCaptionModel == nil)
     }
 
-    @Test func oldSharedFlagDoesNotSelectAnUninstalledMLXDefaultOnTheOtherPicker() throws {
+    @Test func oldSharedFlagDoesNotSelectAnUninstalledBreezeDefaultOnTheOtherPicker() throws {
         let defaults = UserDefaults(suiteName: "mm2t-tests-\(UUID())")!
         let data = Data(#"{"hasChosenSpeechModel":true,"localSpeechModel":"breezeCoreML","localCaptionModel":"breeze"}"#.utf8)
         defaults.set(data, forKey: SettingsStore.key)
         let machine = MachineProfile(isAppleSilicon: true, memoryBytes: 16 << 30)
-        let migrated = SettingsStore(defaults: defaults, machine: machine, installedMLX: false)
+        let migrated = SettingsStore(defaults: defaults, machine: machine, installedBreeze: false)
         #expect(migrated.settings.localSpeechModel == .breezeCoreML && migrated.settings.localCaptionModel == nil)
-        let reopened = SettingsStore(defaults: defaults, machine: machine, installedMLX: true)
+        let reopened = SettingsStore(defaults: defaults, machine: machine, installedBreeze: true)
         #expect(reopened.settings.localCaptionModel == .breeze)
         defaults.set(data, forKey: SettingsStore.key)
-        #expect(SettingsStore(defaults: defaults, machine: machine, installedMLX: true).settings.localCaptionModel == .breeze)
+        #expect(SettingsStore(defaults: defaults, machine: machine, installedBreeze: true).settings.localCaptionModel == .breeze)
     }
 
     @Test func intelUsesCompatibleModelsWithoutWritingAtLaunch() throws {
@@ -111,7 +111,7 @@ import Testing
         }
     }
 
-    @Test func intelOffersCompatibleChoicesForBothUsesAndCannotDownloadMLX() async throws {
+    @Test func intelOffersCompatibleChoicesForBothUsesAndCannotDownloadBreeze() async throws {
         let world = try World(machine: MachineProfile(isAppleSilicon: false, memoryBytes: 16 << 30))
         let setup = world.app.setup
         let store = world.app.settings

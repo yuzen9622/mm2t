@@ -873,17 +873,15 @@ It links these components:
 
 ### Breeze-ASR-25 (on-device transcription, optional download)
 
-- Source: https://huggingface.co/schsu/breeze-asr-25-mlx (revision `6e48985`), an FP16 MLX conversion of https://huggingface.co/MediaTek-Research/Breeze-ASR-25
+- Source: https://huggingface.co/shdennlin/breeze-asr-25-ggml (revision `36c7260`, `q8_0` quantization), a GGML conversion of https://huggingface.co/MediaTek-Research/Breeze-ASR-25
 - License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 - Original model by MediaTek Research, fine-tuned from OpenAI Whisper large-v2.
+- Runs on the bundled whisper.cpp engine listed below.
 
-The BreezeMLX helper embeds CPython. Its full license and copyright notices are included in the helper at Contents/Resources/licenses/CPython/LICENSE.txt.
+### Silero VAD (speech detection for on-device transcription, downloaded with Breeze-ASR-25)
 
-The BreezeMLX helper includes SciPy. Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers. SciPy is distributed under the BSD 3-Clause license. The helper includes the installed distribution’s full LICENSE.txt, including the notices for its bundled libraries, under Contents/Resources/scipy-*.dist-info/.
-
-The helper also includes regex and the certifi CA bundle. Their distribution notices are in the corresponding .dist-info/licenses directories under Contents/Resources/.
-
-The bundled recognizer uses Apple MLX and mlx-whisper (MIT). See https://github.com/ml-explore/mlx and https://github.com/ml-explore/mlx-examples/tree/main/whisper.
+- Source: https://huggingface.co/ggml-org/whisper-vad (revision `9ffd54a`, `ggml-silero-v6.2.0.bin`), a GGML conversion of https://github.com/snakers4/silero-vad
+- License: MIT License. Copyright (c) 2020-present Silero Team.
 
 ### Qwen3.5-9B (on-device summaries, optional download)
 

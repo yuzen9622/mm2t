@@ -232,8 +232,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 let oldLocal = transcript == nil && caption == nil && chose == nil && oldOrder?.contains(.local) == true
                 localSpeechModel = transcript ?? (oldLocal ? .breezeCoreML : nil)
                 localCaptionModel = caption
-                // With the shared flag, choosing one model also exposed the other field's MLX default.
-                if chose == true, effectiveCaptionModel != localSpeechModel, decoder.userInfo[Self.installedMLX] as? Bool == false {
+                // With the shared flag, choosing one model also exposed the other field's Breeze default.
+                if chose == true, effectiveCaptionModel != localSpeechModel, decoder.userInfo[Self.installedBreeze] as? Bool == false {
                     if localCaptionModel == .breeze { localCaptionModel = nil }
                     if localSpeechModel == .breeze { localSpeechModel = nil }
                 }
@@ -258,7 +258,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         detectionRules = try c.decodeIfPresent(DetectionRules.self, forKey: .detectionRules) ?? defaults.detectionRules
     }
 
-    fileprivate static let installedMLX = CodingUserInfoKey(rawValue: "mm2t.installedMLX")!
+    fileprivate static let installedBreeze = CodingUserInfoKey(rawValue: "mm2t.installedBreeze")!
     private enum LegacyKeys: CodingKey {
         case transcriptionOrder, llmLocation, cloudLLM
         case hasChosenSpeechModel, localSpeechModel, localCaptionModel
@@ -416,11 +416,11 @@ public final class SettingsStore {
     @ObservationIgnored private var nativeSelections: [WritableKeyPath<AppSettings, LocalSpeechModel?>: LocalSpeechModel] = [:]
     public let machine: MachineProfile
 
-    public init(defaults: UserDefaults = .standard, machine: MachineProfile = .current, installedMLX: Bool? = nil) {
+    public init(defaults: UserDefaults = .standard, machine: MachineProfile = .current, installedBreeze: Bool? = nil) {
         self.defaults = defaults
         self.machine = machine
         let decoder = JSONDecoder()
-        if machine.isAppleSilicon { decoder.userInfo[AppSettings.installedMLX] = installedMLX }
+        if machine.isAppleSilicon { decoder.userInfo[AppSettings.installedBreeze] = installedBreeze }
         let stored = defaults.data(forKey: Self.key).flatMap { try? decoder.decode(AppSettings.self, from: $0) }
         var compatible = stored ?? AppSettings()
         if stored == nil, defaults.object(forKey: Self.key) != nil {

@@ -119,7 +119,7 @@ In the development build, open **Settings → Models and services** to configure
 | Free | Sign in for free cloud minutes for post-meeting transcription. Summaries, questions, and rewrites use your AI request allowance. Live captions can use an installed local model. |
 | Standard and Pro | In addition to cloud transcription and AI features, these plans include mm2t cloud live captions and let you host collaboration rooms. |
 
-Open your account in the app to see usage, limits, and the reset date for the current period. For offline transcription, choose Breeze MLX on Apple Silicon or Whisper (CPU) on an Intel Mac.
+Open your account in the app to see usage, limits, and the reset date for the current period. For offline transcription, choose Breeze-ASR-25 on Apple Silicon or Whisper (CPU) on an Intel Mac.
 
 To use your own key, open **Transcription** or **Summary**, choose a provider from the dropdown, enter your API key, and click **Save**. mm2t stores the key in macOS Keychain. The provider bills your account directly.
 

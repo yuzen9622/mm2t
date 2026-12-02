@@ -107,11 +107,11 @@ public final class LiveProviderCatalog: ProviderCatalog {
     public let transcriptionModel: LocalTranscriptionModel
     public let translationModels: TranslationModels
     private let speakerModels: LocalSpeakerModels
-    private let cpu: WhisperCPU
+    private let cpu: WhisperCpp
     private let coreML: LocalTranscription
     private let nemotron: NemotronModels
     private let machine: MachineProfile
-    private let transcription: BreezeMLX
+    private let transcription: WhisperCpp
     /// One for the app's lifetime, so a retried meeting reuses its lease and the pieces already sent.
     private let hostedLeases = HostedLeases(
         recall: { UserDefaults.standard.stringArray(forKey: "hostedPlanLeases") ?? [] },
@@ -124,10 +124,10 @@ public final class LiveProviderCatalog: ProviderCatalog {
         self.models = models
         self.transcriptionModel = transcriptionModel
         self.translationModels = translationModels
-        cpu = WhisperCPU(folder: LocalSpeechModel.whisperCPU.snapshot(in: models.directory).directory)
+        cpu = .cpu(folder: LocalSpeechModel.whisperCPU.snapshot(in: models.directory).directory)
         coreML = LocalTranscription(model: .breeze(in: models.directory))
         nemotron = NemotronModels(directory: LocalSpeechModel.nemotron.snapshot(in: models.directory).directory)
-        transcription = BreezeMLX(folder: transcriptionModel.snapshot.directory)
+        transcription = .breeze(folder: transcriptionModel.snapshot.directory)
         let embedder = VoiceprintEmbedder(models: models)
         // One diarizer for the app's lifetime so the CoreML models load once, not per meeting.
         speakerModels = LocalSpeakerModels(diarizer: NemotronDiarizer(models: models, embedder: embedder), embedder: embedder)
