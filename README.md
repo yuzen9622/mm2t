@@ -128,7 +128,7 @@ To use your own key, open **Transcription** or **Summary**, choose a provider fr
 | Post-meeting transcription and live captions | ElevenLabs, Grok, Soniox, Microsoft Azure Speech |
 | Summaries and assistant responses | Gemini, OpenAI, Claude, Grok, DeepSeek, Qwen |
 
-Azure Speech also requires your resource name. Qwen requires your Model Studio workspace hostname. Grok uses the same xAI key for speech and text.
+Azure Speech also requires your resource name. For Qwen 3.7 Plus, enter a Singapore-region Model Studio API key. DeepSeek V4.1 Flash uses your DeepSeek API key. Grok uses the same xAI key for speech and text.
 
 Set live captions independently under **Settings → General → Caption service**. Choose **Automatic** to follow the existing source order, **Local** to select a speech model on your Mac, or **Cloud services** to choose a caption provider from the dropdown.
 
