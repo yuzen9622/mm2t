@@ -8,7 +8,7 @@ import MM2TCore
 ///
 /// It replaced WeSpeaker on 2026-11-17: on far-field AliMeeting pieces its equal error rate against
 /// others in the same meeting was 1.52% where WeSpeaker's was 4.95% (Evaluation/diarization/RESULTS.md).
-public actor VoiceprintEmbedder: SpeakerEmbedder {
+public actor VoiceprintEmbedder: RecordingVoiceprintFactory {
     /// Length of every vector it makes. Stored vectors of another length came from WeSpeaker and
     /// are what `VoiceprintMigration` replaces.
     public static let dimensions = CampPlusEmbedder.embeddingDim
@@ -25,6 +25,10 @@ public actor VoiceprintEmbedder: SpeakerEmbedder {
     public init(models: DiarizationModels, minimumSpeech: TimeInterval = VoiceprintEmbedder.defaultMinimumSpeech) {
         self.models = models
         self.minimumSpeech = minimumSpeech
+    }
+
+    public nonisolated func makeRecordingEmbedder() -> any SpeakerEmbedder {
+        RecordingMicEmbedder(model: self)
     }
 
     public func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
@@ -84,5 +88,28 @@ public actor VoiceprintEmbedder: SpeakerEmbedder {
         let model = CampPlusEmbedder(models: try models.loadCampPlus())
         loaded = model
         return model
+    }
+}
+
+/// Both URLs supplied over this instance's lifetime refer to the same append-only recorder
+/// track. Each snapshot re-plans its spans so a revised turn cannot use a stale centroid.
+private actor RecordingMicEmbedder: SpeakerEmbedder {
+    nonisolated var dimensions: Int { model.dimensions }
+    let model: VoiceprintEmbedder
+    private var cache = VoiceprintCache()
+
+    init(model: VoiceprintEmbedder) { self.model = model }
+
+    func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
+        try await voiceprints(track: track, segments: segments, includingBrief: false).kept
+    }
+
+    func voiceprints(track: URL, segments: [Diarization.Segment], includingBrief: Bool) async throws
+        -> (kept: [ClusterID: [Embedding]], brief: [ClusterID: [Embedding]]) {
+        let source = try SpanAudioSource(url: track)
+        let result = try await model.incrementalVoiceprints(audio: source, segments: segments,
+                                                           includingBrief: includingBrief, cache: cache)
+        cache = result.cache
+        return (result.kept, result.brief)
     }
 }

@@ -365,6 +365,11 @@ public protocol SpeakerEmbedder: Sendable {
         -> (kept: [ClusterID: [Embedding]], brief: [ClusterID: [Embedding]])
 }
 
+/// A recording owns this embedder for its original microphone track, including after the file moves.
+public protocol RecordingVoiceprintFactory: SpeakerEmbedder {
+    func makeRecordingEmbedder() -> any SpeakerEmbedder
+}
+
 extension SpeakerEmbedder {
     public func voiceprints(track: URL, segments: [Diarization.Segment], includingBrief: Bool) async throws
         -> (kept: [ClusterID: [Embedding]], brief: [ClusterID: [Embedding]]) {

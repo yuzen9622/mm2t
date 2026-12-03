@@ -233,7 +233,7 @@ public final class AppController {
                 if let factory = diarizer as? any StreamingDiarizerFactory,
                    let session = try? await factory.makeStreamingSession() {
                     processing = LiveRecordingProcessor(pipeline: pipeline, session: session,
-                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: current.summaryService != .mm2t,
+                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: current.summaryService != .mm2t, originalMic: mic,
                         configurationIsCurrent: configurationIsCurrent)
                 } else { processing = nil }
                 let names = await voiceprints.spokenNames()
@@ -272,6 +272,10 @@ public final class AppController {
                 guard let live else { return queue.enqueue(.process, on: id) }
                 let prepared = live.processing
                 return queue.enqueue(.process, on: id, using: prepared?.checkpointPipeline, finalize: {
+                    // Once capture releases its audio activity, finalizing the recording is still user-initiated work.
+                    let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                                        reason: "Finalize the recorded meeting")
+                    defer { ProcessInfo.processInfo.endActivity(activity) }
                     guard let meeting = try? await library.meeting(id),
                           let transcription = await live.finish(mic: library.audioURL(meeting, track: .me),
                                                                 remote: library.audioURL(meeting, track: .remote)),

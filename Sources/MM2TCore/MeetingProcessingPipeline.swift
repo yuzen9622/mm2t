@@ -110,16 +110,21 @@ public struct MeetingProcessingPipeline: Sendable {
     /// Installs only finalized audio-derived results; generated outputs still run through the
     /// normal completion/error path with the actual saved recording's metadata and highlights.
     public func attachRecording(_ transcription: Transcription, diarizations: [Track: Diarization],
-                                echo: EchoProfile?, to id: MeetingID, micEnergy: SpeechEnergy? = nil) async throws {
+                                echo: EchoProfile?, to id: MeetingID, micEnergy: SpeechEnergy? = nil, recordingMicEmbedder: (any SpeakerEmbedder)? = nil) async throws {
+        let start = ContinuousClock.now
         var meeting = try await library.meeting(id)
         guard meeting.status == .pending(next: .transcribe) else { return }
         meeting.transcription = Transcription(me: transcription.me.inTraditionalChinese, remote: transcription.remote.inTraditionalChinese)
-        await diarize(&meeting, recorded: diarizations, echo: echo, micEnergy: micEnergy)
+        let converted = ContinuousClock.now
+        await diarize(&meeting, recorded: diarizations, echo: echo, micEnergy: micEnergy, recordingMicEmbedder: recordingMicEmbedder)
+        let separated = ContinuousClock.now
         await matchVoiceprints(&meeting)
         Self.logger.info("event=live_speakers_matched")
         align(&meeting)
+        let aligned = ContinuousClock.now
         meeting.status = .pending(next: .inferNames)
         try await library.save(meeting)
+        Self.logger.info("event=recording_attached read_convert=\(String(describing: converted - start), privacy: .public) separation=\(String(describing: separated - converted), privacy: .public) match_align=\(String(describing: aligned - separated), privacy: .public) save=\(String(describing: ContinuousClock.now - aligned), privacy: .public)")
     }
 
     public func withLLM(_ provider: any LLMProvider) -> MeetingProcessingPipeline {
@@ -432,7 +437,7 @@ public struct MeetingProcessingPipeline: Sendable {
     /// Never fails: when every source is unavailable or throws, the meeting keeps its transcript
     /// under one unnamed speaker and records why, so the user can re-run separation later.
     private func diarize(_ meeting: inout Meeting, recorded: [Track: Diarization]? = nil, echo: EchoProfile? = nil,
-                         audioURLs: [Track: URL] = [:], micEnergy: SpeechEnergy? = nil, recheckingMicEcho: Bool = false) async {
+                         audioURLs: [Track: URL] = [:], micEnergy: SpeechEnergy? = nil, recheckingMicEcho: Bool = false, recordingMicEmbedder: (any SpeakerEmbedder)? = nil) async {
         guard let transcription = meeting.transcription else { preconditionFailure("diarize before transcribe") }
         let track: Track = transcription.remote.words.isEmpty && !transcription.me.words.isEmpty ? .me : .remote
         let transcript = track == .me ? transcription.me : transcription.remote
@@ -485,7 +490,7 @@ public struct MeetingProcessingPipeline: Sendable {
                 let micURL: URL
                 if let recordedURL = audioURLs[.me] { micURL = recordedURL }
                 else { micURL = await library.audioURL(meeting, track: .me) }
-                await applyMic(mic, audio: micURL, echo: echo, energy: micEnergy, to: &meeting)
+                await applyMic(mic, audio: micURL, echo: echo, energy: micEnergy, recordingEmbedder: recordingMicEmbedder, to: &meeting)
             } else {
                 await separateMic(&meeting, recordedEcho: echo, recheckingEcho: recheckingMicEcho)
             }
@@ -513,8 +518,39 @@ public struct MeetingProcessingPipeline: Sendable {
         try? SpeechEnergy(reading: url, through: heard.segments.map(\.range.end).max())
     }
 
+    private func micDestinations(for heard: Diarization, energy: SpeechEnergy?, enrollment: [Embedding]) -> [SpeakerGate.Destination] {
+        let gate = SpeakerGate()
+        let decisions: [SpeakerGate.Destination]
+        if enrollment.isEmpty {
+            decisions = gate.destinations(for: heard, mode: .callMic, energy: energy)
+        } else {
+            let evidence = SpeakerGate.Evidence(for: heard, energy: energy, measuringMicGroups: true)
+            decisions = gate.callMicDestinations(for: evidence, thresholds: SpeakerGate.enrolledCallMic,
+                                                userEmbeddings: enrollment, matchThresholds: thresholds)
+        }
+        return decisions
+    }
+
+    /// Warm the raw mic spans used to rebuild a cluster containing both foreground and background turns.
+    /// Finalization re-evaluates the gate, echo evidence and span plan using the complete recording.
+    public func warmMicVoiceprints(_ heard: Diarization, energy: SpeechEnergy?, audio: URL,
+                                   using recordingEmbedder: any SpeakerEmbedder) async throws {
+        let enrollment = await voiceprints.user()?.embeddings ?? []
+        let decisions = micDestinations(for: heard, energy: energy, enrollment: enrollment)
+        let background = Set(decisions.compactMap { decision -> ClusterID? in
+            if case .background(let id) = decision { return id }
+            return nil
+        })
+        let foreground = zip(heard.segments, decisions).compactMap { segment, decision -> Diarization.Segment? in
+            guard case .foreground(let id) = decision, background.contains(id) else { return nil }
+            return segment
+        }
+        guard !foreground.isEmpty else { return }
+        _ = try await recordingEmbedder.voiceprints(track: audio, segments: foreground, includingBrief: true)
+    }
+
     private func applyMic(_ diarization: Diarization?, audio: URL, echo: EchoProfile?, energy: SpeechEnergy? = nil,
-                          to meeting: inout Meeting) async {
+                          recordingEmbedder: (any SpeakerEmbedder)? = nil, to meeting: inout Meeting) async {
         guard let transcription = meeting.transcription else { return }
         if let echo {
             let repeats = PlaybackTranscript.echoes(mic: transcription.me.words, remote: transcription.remote.words, profile: echo)
@@ -539,15 +575,7 @@ public struct MeetingProcessingPipeline: Sendable {
         let heard = removingDeletedSpeech(from: diarization, on: .me, in: meeting)
         let enrollment = await voiceprints.user()?.embeddings ?? []
         let energy = energy ?? (try? SpeechEnergy(reading: audio, through: transcription.me.words.last?.range.end))
-        let gate = SpeakerGate()
-        let decisions: [SpeakerGate.Destination]
-        if enrollment.isEmpty {
-            decisions = gate.destinations(for: heard, mode: .callMic, energy: energy)
-        } else {
-            let evidence = SpeakerGate.Evidence(for: heard, energy: energy, measuringMicGroups: true)
-            decisions = gate.callMicDestinations(for: evidence, thresholds: SpeakerGate.enrolledCallMic,
-                                                userEmbeddings: enrollment, matchThresholds: thresholds)
-        }
+        let decisions = micDestinations(for: heard, energy: energy, enrollment: enrollment)
         let foreground = zip(heard.segments, decisions).compactMap { segment, decision in
             if case .foreground = decision { return segment }
             return nil
@@ -577,8 +605,10 @@ public struct MeetingProcessingPipeline: Sendable {
         var kept = heard.embeddings, brief = heard.briefEmbeddings
         if !mixed.isEmpty {
             // Do not use a voiceprint incorporating a turn that failed the loudness gate.
-            let cleanVectors = try? await embedder?.voiceprints(track: audio,
+            let started = ContinuousClock.now
+            let cleanVectors = try? await (recordingEmbedder ?? embedder)?.voiceprints(track: audio,
                 segments: foreground.filter { mixed.contains($0.cluster) }, includingBrief: true)
+            Self.logger.info("event=filtered_voiceprints elapsed=\(String(describing: ContinuousClock.now - started), privacy: .public) clusters=\(mixed.count, privacy: .public)")
             for cluster in mixed {
                 kept[cluster] = cleanVectors?.kept[cluster]
                 brief[cluster] = cleanVectors?.brief[cluster]
@@ -602,7 +632,7 @@ public struct MeetingProcessingPipeline: Sendable {
         let cleaned = Diarization(segments: retained.map(\.0), overlaps: heard.overlaps, embeddings: kept, briefEmbeddings: brief)
         var mic = apply(cleaned, decisions: retained.map(\.1), micUser: mine, mixed: mixed, channel: .room, to: &meeting)
         if let energy, let words = meeting.transcription?.me.words {
-            let gaps = gate.quietMicGaps(words: words, turns: heard.segments.map(\.range), energy: energy)
+            let gaps = SpeakerGate().quietMicGaps(words: words, turns: heard.segments.map(\.range), energy: energy)
             var next = (meeting.speakers.compactMap { Int($0.id.rawValue.dropFirst()) }.max() ?? 0) + 1
             for gap in gaps {
                 let id = SpeakerID.remote(next)
