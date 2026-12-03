@@ -243,6 +243,7 @@ public actor LiveTranscriber {
                 let range = cut..<end
                 let started = ContinuousClock.now
                 let pieceAudio = try preparePiece(range, rate: rate, remoteFrames: remoteFrames)
+                let prepareSeconds = Self.seconds(since: started)
                 let hasTail = final && end < available && available - end <= piece
                 if hasTail, let hostedMeeting, let hosted = chain.routes.first?.provider as? HostedTranscription,
                    await hosted.canParallelizeTail(of: hostedMeeting, through: Double(available) / Double(rate)) {
@@ -266,16 +267,18 @@ public actor LiveTranscriber {
                     await processing?.finish()
                 }
                 let result = try await recognition
+                let recognitionSeconds = Self.seconds(since: started) - prepareSeconds
                 guard await isConfigurationCurrent() else { failed = true; return }
                 guard !Task.isCancelled else { return }
                 if !finishingAudio {
                     // A stop may cancel this loop and move the source WAVs during the append.
                     await Task { await appendForSeparation(pieceAudio, rate: rate) }.value
                 }
+                let separationSeconds = Self.seconds(since: started) - prepareSeconds - recognitionSeconds
                 commit(pieceAudio, result: result, rate: rate)
                 consecutiveFailures = 0
                 retryAfter = nil
-                Self.logger.info("event=live_piece elapsed_seconds=\(Self.seconds(since: started), privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public)")
+                Self.logger.info("event=live_piece elapsed_seconds=\(Self.seconds(since: started), privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public) prepare_seconds=\(prepareSeconds, privacy: .public) recognition_seconds=\(recognitionSeconds, privacy: .public) separation_seconds=\(separationSeconds, privacy: .public) final=\(final, privacy: .public)")
                 if let processing, !final, await isConfigurationCurrent(), !isFinishing, let transcript = currentTranscription,
                    let manifest = try? RecordingManifest.read(from: mic.deletingLastPathComponent()) {
                     await processing.checkpoint(transcript, manifest: manifest)
