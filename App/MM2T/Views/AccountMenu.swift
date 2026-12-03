@@ -12,16 +12,28 @@ struct AccountMenuButton: View {
         let user = account?.user
         let settings = app.settings.settings
         let usesPlan = settings.transcriptionService == .mm2t || settings.summaryService == .mm2t
-        let subtitle = user.map { usesPlan ? (account?.planAndQuotaLabel ?? $0.email) : $0.email } ?? settings.transcriptionService.connection.title
-        Button { open.toggle() } label: {
+        Button {
+            if user == nil {
+                showSettings(.general)
+            } else {
+                open.toggle()
+            }
+        } label: {
             HStack(spacing: 8) {
-                AccountAvatar(name: user?.name, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: user?.name ?? "mm2t").font(Typo.bodyStrong).lineLimit(1)
-                    Text(verbatim: subtitle).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
+                if let user {
+                    AccountAvatar(name: user.name, avatarUrl: user.avatarUrl, size: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: user.name).font(Typo.bodyStrong).lineLimit(1)
+                        Text(verbatim: usesPlan ? (account?.planAndQuotaLabel ?? user.email) : user.email)
+                            .font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
+                    }
+                } else {
+                    Icon("settings", size: 18)
+                        .foregroundStyle(Palette.secondary).frame(width: 28)
+                    Text("Settings").font(Typo.bodyStrong)
                 }
                 Spacer(minLength: 0)
-                Icon("selector", size: 14).foregroundStyle(Palette.secondary)
+                if user != nil { Icon("selector", size: 14).foregroundStyle(Palette.secondary) }
             }
             .foregroundStyle(Palette.text)
             .padding(.horizontal, 8)
@@ -34,7 +46,7 @@ struct AccountMenuButton: View {
         .onHover { hovering = $0 }
         .motion(Motion.touch, value: hovering)
         .motion(Motion.select, value: open)
-        .accessibilityLabel("Account and settings")
+        .accessibilityLabel(user != nil ? Text("Account and settings") : Text("Settings"))
         .popover(isPresented: $open, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 if let user {
@@ -50,17 +62,10 @@ struct AccountMenuButton: View {
                 row("Settings", icon: "settings") { showSettings(.general) }
                 row("Models and services", icon: SettingsSection.models.icon) { showSettings(.models) }
                 row("Help", icon: "help-circle") { openURL(AppLinks.help) }
-                if let account {
+                if let account, user != nil {
                     Divider()
-                    Group {
-                        if user != nil {
-                            row("Sign Out", icon: "logout") { Task { await account.signOut() } }
-                        } else {
-                            row("Sign in with Google", icon: "brand-google") { Task { await account.signIn(.google) } }
-                            row("Sign in with Apple", icon: "brand-apple") { Task { await account.signIn(.apple) } }
-                        }
-                    }
-                    .disabled(account.busy)
+                    row("Sign Out", icon: "logout") { Task { await account.signOut() } }
+                        .disabled(account.busy)
                 }
             }
             .padding(8)

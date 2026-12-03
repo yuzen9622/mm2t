@@ -599,7 +599,7 @@ private struct ServiceRows: View {
                 Text("Sign in to share meetings").font(Typo.bodyStrong)
                 if let user = account.user {
                     HStack(spacing: 8) {
-                        AccountAvatar(name: user.name, size: 28)
+                        AccountAvatar(name: user.name, avatarUrl: user.avatarUrl, size: 28)
                         Text(verbatim: user.name).font(Typo.bodyStrong).lineLimit(1)
                         Icon("check", size: 16).foregroundStyle(Palette.orange)
                     }

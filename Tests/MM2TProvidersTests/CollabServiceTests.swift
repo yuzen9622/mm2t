@@ -11,10 +11,11 @@ struct CollabServiceTests {
     private static let profile = #"{"user":{"id":"u","email":"person@example.invalid","name":"Host"},"quota":{"used":3,"limit":10,"period":"2026-11"}}"#
 
     @Test func oauthRoomAndOperationWireShapes() async throws {
+        let profileWithPhoto = #"{"user":{"id":"u","email":"person@example.invalid","name":"Host","avatarUrl":"https://images.example.invalid/account.jpg"},"quota":{"used":3,"limit":10,"period":"2026-11"}}"#
         let server = StubServer { call in
             switch call.url.path {
             case "/v1/auth/exchange": .status(200, Self.login)
-            case "/v1/me": .status(200, Self.profile)
+            case "/v1/me": .status(200, profileWithPhoto)
             case "/v1/rooms": .status(201, #"{"roomId":"r","shareUrl":"https://web.invalid/r/share","hostUrl":"https://web.invalid/r/share#host=code"}"#)
             case "/v1/rooms/r/components": .status(200, #"{"status":"live","components":[{"id":"doc","kind":"document","title":"Meeting","source":"command","building":false,"createdAt":"2026-11-20T11:00:00.000Z","updatedAt":"2026-11-20T12:00:00.000Z","rev":1,"content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Text"}]}]}}]}"#)
             case "/v1/rooms/r/ops": .status(200, #"{"applied":1,"duplicate":false}"#)
@@ -36,6 +37,7 @@ struct CollabServiceTests {
         }
         #expect(try await service.exchange(code: "one-time", codeVerifier: Self.verifier).name == "Host")
         let profile = try await service.me()
+        #expect(profile.user.avatarUrl == "https://images.example.invalid/account.jpg")
         #expect(profile.plan == nil)
         let quota = profile.quota
         #expect(quota.used == 3 && quota.limit == 10 && quota.period == "2026-11")
