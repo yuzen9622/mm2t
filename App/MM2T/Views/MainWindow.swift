@@ -55,6 +55,10 @@ final class MainNavigation {
     var liveOpen = false
     /// The live page is showing in the key window, so the caption bar steps aside.
     var liveFrontmost = false
+    /// The sidebar is hidden and the content takes the whole window. Kept across launches.
+    var sidebarCollapsed = UserDefaults.standard.bool(forKey: "MainSidebarCollapsed") {
+        didSet { UserDefaults.standard.set(sidebarCollapsed, forKey: "MainSidebarCollapsed") }
+    }
 
     /// Opens the main window on `section`, or on one meeting. `.settings` opens the settings dialog.
     func open(_ section: SidebarItem, meeting: MeetingID? = nil, utterance: UtteranceID? = nil,
@@ -132,6 +136,13 @@ struct MainWindow: View {
     @State private var arriving = false
 
     static let sidebarWidth: CGFloat = 264
+    /// Where the traffic lights sit under the unified toolbar: their row's vertical center, and the
+    /// first x clear of the zoom button.
+    static let trafficLightsMidY: CGFloat = 26
+    static let trafficLightsEnd: CGFloat = 84
+    /// With the sidebar hidden, the expand and record buttons follow the traffic lights; page
+    /// headers start clear of them.
+    static let collapsedChromeEnd: CGFloat = trafficLightsEnd + 32 + 4 + 32 + 12
     static let setupSize = CGSize(width: 600, height: 580)
     static let appMinimum = CGSize(width: 820, height: 540)
 
@@ -257,18 +268,24 @@ struct MainWindow: View {
 
     @ViewBuilder private var appContent: some View {
         let navigation = MainNavigation.shared
+        let collapsed = navigation.sidebarCollapsed
         Group {
             HStack(spacing: 0) {
-                sidebar
+                if !collapsed {
+                    sidebar.transition(.move(edge: .leading))
+                }
                 GeometryReader { proxy in
                     // A meeting's transcript and its side panels use the whole width.
                     let column = meeting == nil
-                        ? ContentColumn.width(window: proxy.size.width + Self.sidebarWidth, available: proxy.size.width)
+                        ? ContentColumn.width(window: proxy.size.width + (collapsed ? 0 : Self.sidebarWidth), available: proxy.size.width)
                         : proxy.size.width
+                    let columnStart = (proxy.size.width - column) / 2
+                    let inset = collapsed ? max(0, Self.collapsedChromeEnd - columnStart - 24) : 0
                     content
                         .frame(width: column)
                         .frame(maxHeight: .infinity)
-                        .overlay(alignment: .topLeading) { title.opacity(showsLive ? 0 : 1) }
+                        .overlay(alignment: .topLeading) { title(inset: inset).opacity(showsLive ? 0 : 1) }
+                        .environment(\.headerLeadingInset, inset)
                         .overlay {
                             if showsLive {
                                 LivePage(app: app, collapse: { navigation.liveOpen = false })
@@ -280,6 +297,19 @@ struct MainWindow: View {
                 }
                 .background(Palette.window)
                 .clipped()
+            }
+            .motion(Motion.page, value: collapsed)
+            .overlay(alignment: .topLeading) {
+                if collapsed {
+                    HStack(spacing: 4) {
+                        IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { navigation.sidebarCollapsed = false }
+                        CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
+                                            openLive: { navigation.openLive() })
+                    }
+                    .padding(.leading, Self.trafficLightsEnd)
+                    .padding(.top, Self.trafficLightsMidY - 16)
+                    .transition(.opacity)
+                }
             }
             .coordinateSpace(name: "meeting-filing")
             .onPreferenceChange(FilingBounds.self) { filingDrag.bounds = $0 }
@@ -331,7 +361,7 @@ struct MainWindow: View {
 
     private var showsLive: Bool { MainNavigation.shared.liveOpen && app.capture.state.isCapturing }
 
-    /// A floating panel on the window's ground, set apart by tone and a soft shadow, never by a line.
+    /// A flat column at the window's edge, set apart from the content by tone alone.
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -358,7 +388,7 @@ struct MainWindow: View {
             // One highlight that travels to the selected row. Drawing it per row made the old one
             // fade out while the new one faded in, which read as a shadow passing rather than a move.
             .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                     .fill(section == .meetings ? .clear : Palette.selected)
                     .matchedGeometryEffect(id: section, in: sidebarSpace, isSource: false)
             }
@@ -374,14 +404,18 @@ struct MainWindow: View {
             }
             AccountMenuButton(app: app)
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 40)
-        .padding(.bottom, 12)
-        .frame(width: Self.sidebarWidth - 16)
+        .padding(.horizontal, 20)
+        .padding(.top, 48)
+        .padding(.bottom, 20)
+        .frame(width: Self.sidebarWidth)
         .frame(maxHeight: .infinity)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: Palette.shadow.opacity(0.6), radius: 10, y: 2)
-        .padding(8)
+        .background(Palette.sidebar)
+        // On the traffic lights' row, at the sidebar's far edge.
+        .overlay(alignment: .topTrailing) {
+            IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { MainNavigation.shared.sidebarCollapsed = true }
+                .padding(.top, Self.trafficLightsMidY - 16)
+                .padding(.trailing, 12)
+        }
     }
 
     /// Settings float over the window on a dimmed backdrop, inside the window rather than in a sheet
@@ -396,8 +430,8 @@ struct MainWindow: View {
                         .transition(.opacity)
                     SettingsDialog(app: app)
                         .frame(width: min(780, proxy.size.width - 48), height: min(580, proxy.size.height - 48))
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .shadow(color: .black.opacity(0.25), radius: 30, y: 12)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
+                        .shadow(color: Palette.shadow, radius: 24, y: 8)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
@@ -418,8 +452,8 @@ struct MainWindow: View {
                     .transition(.opacity)
                 VocabularyEditor(store: app.settings, term: editor.term) { vocabularyEditor = nil }
                     .background(Palette.window)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .shadow(color: .black.opacity(0.25), radius: 30, y: 12)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
+                    .shadow(color: Palette.shadow, radius: 24, y: 8)
                     .padding(24)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -538,14 +572,14 @@ struct MainWindow: View {
 
     /// The section's name stays in place and its characters roll to the next name, the way a
     /// changing number does; only the panel under it fades. A meeting's own header replaces it.
-    @ViewBuilder private var title: some View {
+    @ViewBuilder private func title(inset: CGFloat) -> some View {
         if section == .meetings && meeting == nil {
             Dropdown<UUID?>(label: "Folders", options: [DropdownOption(id: nil, title: String(localized: "Unfiled"))] + app.folders.folders.map { DropdownOption(id: $0.id, title: $0.name) }, selection: Binding(get: { app.folders.selected }, set: { selectFolder($0) }))
-                .padding(.leading, 24).frame(height: 60)
-        } else { sectionTitle }
+                .padding(.leading, 24 + inset).frame(height: 60)
+        } else { sectionTitle(inset: inset) }
     }
 
-    private var sectionTitle: some View {
+    private func sectionTitle(inset: CGFloat) -> some View {
         Text(section.title)
             .font(Typo.title)
             .lineLimit(1)
@@ -553,6 +587,7 @@ struct MainWindow: View {
             .motion(Motion.page, value: section)
             .opacity(meeting == nil ? 1 : 0)
             .motion(Motion.page, value: meeting)
+            .padding(.leading, inset)
             .padding(.horizontal, 24)
             .frame(height: 60)
             .allowsHitTesting(false)
@@ -843,6 +878,7 @@ struct ScreenHeader<Trailing: View>: View {
     var title: Text?
     var back: (() -> Void)?
     @ViewBuilder let trailing: Trailing
+    @Environment(\.headerLeadingInset) private var leadingInset
 
     var body: some View {
         HStack(spacing: 10) {
@@ -853,6 +889,7 @@ struct ScreenHeader<Trailing: View>: View {
             Spacer(minLength: 12)
             trailing
         }
+        .padding(.leading, leadingInset)
         .padding(.horizontal, 24)
         .frame(height: 60)
         // On macOS 26 a scroll view below stretches up under the header; drawn above it, the
@@ -921,8 +958,8 @@ private struct RecordButton: View {
             }
         }
         .frame(height: 38)
-        .background(Palette.orange, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(Palette.orange, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
     }
 }
 
@@ -943,5 +980,28 @@ private struct VoiceprintUpdateStatus: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension EnvironmentValues {
+    /// Extra room before a page header's first item, so it clears the window controls drawn over
+    /// the content while the sidebar is hidden.
+    @Entry var headerLeadingInset: CGFloat = 0
+}
+
+/// The record button reduced to an icon, for the window's top row while the sidebar is hidden.
+private struct CompactRecordButton: View {
+    let capture: CaptureController
+    let mode: RecordingMode
+    let openLive: () -> Void
+
+    var body: some View {
+        let recording = capture.state.isCapturing
+        IconButton(recording ? "Recording" : "Start Recording", icon: mode == .online ? "video" : "users",
+                   isOn: recording, tint: Palette.orange) {
+            if recording { openLive() }
+            else { Task { await capture.startNow(title: String(localized: "Recording")) } }
+        }
+        .disabled(capture.state != .idle && !recording)
     }
 }

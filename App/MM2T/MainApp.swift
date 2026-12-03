@@ -30,6 +30,13 @@ struct MainApp: App {
                 Button("Undo move") { delegate.app?.folders.undo() }
                     .disabled(delegate.app?.folders.canUndo != true)
             }
+            CommandGroup(replacing: .sidebar) {
+                Button("Toggle Sidebar") {
+                    MainNavigation.shared.sidebarCollapsed.toggle()
+                }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+                .disabled(delegate.app?.showsSetup ?? true)
+            }
             CommandGroup(after: .textEditing) {
                 Button("Search…") { MainNavigation.shared.searchOpen.toggle() }
                     .keyboardShortcut("k", modifiers: .command)

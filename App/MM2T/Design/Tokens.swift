@@ -48,9 +48,13 @@ extension Color {
     }
 }
 
+/// Five corner sizes. A shape inside another takes the outer radius minus the inset between them.
 enum Radius {
-    static let card: CGFloat = 14
+    static let tag: CGFloat = 4
+    static let row: CGFloat = 8
     static let control: CGFloat = 10
+    static let card: CGFloat = 14
+    static let dialog: CGFloat = 20
 }
 
 /// One type scale for the whole app, all in the rounded design.
@@ -82,7 +86,7 @@ extension MeetingMarkdown.Style {
 /// the same way.
 enum Motion {
     /// A control answering the pointer: hover tint, press.
-    static let touch = Animation.spring(response: 0.20, dampingFraction: 0.72)
+    static let touch = Animation.spring(response: 0.20, dampingFraction: 0.88)
     /// A selection moving between options: sidebar, segmented control, avatar stack.
     static let select = Animation.spring(response: 0.34, dampingFraction: 0.80)
     /// One screen replacing another: section change, list to detail.
