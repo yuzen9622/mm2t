@@ -54,7 +54,7 @@ private enum ServiceGroup: CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .plan: "sparkles"
+        case .plan: "cloud"
         case .transcription: "microphone"
         case .summary: "file-text"
         case .llmServer, .transcriptionServer: "server"
@@ -131,7 +131,7 @@ struct ModelsServicesPage: View {
                 VStack(spacing: 0) {
                     jobRow(.transcription, title: "Post-meeting transcription", icon: "microphone", choice: transcriptionLabel)
                     if settings.transcriptionService == .qwenASR { OfflineModelView(model: .qwenASR, setup: app.setup) }
-                    jobRow(.summaries, title: "Summaries and assistant", icon: "sparkles", choice: summaryLabel)
+                    jobRow(.summaries, title: "Summaries and assistant", icon: "file-text", choice: summaryLabel)
                 }
             }
             Panel(title: "Services") {
@@ -353,7 +353,7 @@ struct ModelsServicesPage: View {
         Icon(icon, size: 15)
             .foregroundStyle(highlighted ? Palette.orange : Palette.secondary)
             .frame(width: 26, height: 26)
-            .background(highlighted ? Palette.orangeSoft : Palette.tonal, in: RoundedRectangle(cornerRadius: 7))
+            .background(highlighted ? Palette.orangeSoft : Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
             .accessibilityHidden(true)
     }
 }

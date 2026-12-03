@@ -287,7 +287,7 @@ struct AssistantTextRenderer: TextRenderer {
                 if let citation = attribute?.citation {
                     let rect = run.typographicBounds.rect
                     let background = CGRect(x: rect.minX, y: rect.midY - 9, width: rect.width, height: 18)
-                    drawing.fill(Path(roundedRect: background, cornerRadius: 5), with: .color(Palette.tonal))
+                    drawing.fill(Path(roundedRect: background, cornerRadius: Radius.tag), with: .color(Palette.tonal))
                     found.append(.init(citation: citation, rect: background))
                 }
                 if let blur = attribute?.blur, blur > 0 { drawing.addFilter(.blur(radius: blur)) }

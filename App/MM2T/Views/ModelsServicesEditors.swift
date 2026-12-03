@@ -316,7 +316,6 @@ private struct CLILoginRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Meeting text is sent through the selected CLI account.").font(Typo.caption)
             HStack {
                 switch status {
                 case nil: ProgressView().controlSize(.small)

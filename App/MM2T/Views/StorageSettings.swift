@@ -23,18 +23,6 @@ struct StorageSettings: View {
             } else if scanFailed { Text("Could not read storage usage.") }
             else { ProgressView().controlSize(.small) }
             PillButton("Refresh") { revision += 1 }
-            Divider()
-            Text(verbatim: ModelService.qwenASR.title).font(Typo.bodyStrong)
-            switch app.setup.offlineModels[.qwenASR] ?? .notDownloaded {
-            case .downloaded:
-                if app.settings.settings.transcriptionService == .qwenASR { Text("Selected for transcription") }
-                else { PillButton("Use for transcription") { app.setup.selectQwenASR() } }
-            case .notDownloaded:
-                Text(verbatim: "Hugging Face · " + LocalTranscriptChoice.qwen.availability(in: app)).font(Typo.caption)
-                PillButton("Download") { app.setup.selectQwenASR() }
-            case .downloading, .failed:
-                OfflineModelView(model: .qwenASR, setup: app.setup)
-            }
         }
         .onChange(of: app.setup.offlineModels[.qwenASR]) { _, state in
             if state == .downloaded { revision += 1 }

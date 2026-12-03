@@ -85,7 +85,7 @@ struct MenuBarContent: View {
             Icon("microphone", size: 16)
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(Palette.orange, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Palette.orange, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: "mm2t").font(Typo.heading)
                 Text(status).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
@@ -279,8 +279,8 @@ private struct WideButton: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 36)
-            .background(Palette.orange.opacity(hovering ? 0.88 : 1), in: Capsule())
-            .contentShape(Capsule())
+            .background(Palette.orange.opacity(hovering ? 0.88 : 1), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(Pressable())
         .onHover { hovering = $0 }

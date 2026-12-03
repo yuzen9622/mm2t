@@ -64,7 +64,7 @@ struct CollabCapsuleRows: View {
             case .hidden: EmptyView()
             case .input:
                 HStack(spacing: 9) {
-                    Icon("sparkles", size: 15).foregroundStyle(.white.opacity(0.65))
+                    Icon("command", size: 15).foregroundStyle(.white.opacity(0.65))
                     TextField("Ask to build or change something…", text: $command)
                         .textFieldStyle(.plain)
                         .font(Typo.body)

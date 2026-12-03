@@ -92,7 +92,7 @@ struct Dropdown<ID: Hashable>: View {
                 // The hover tint reaches past the text without moving it.
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-                .background(hovering || isOpen ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(hovering || isOpen ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
                 .padding(.horizontal, -6)
                 .padding(.vertical, -3)
                 .contentShape(Rectangle())
@@ -167,9 +167,9 @@ private struct DropdownList<ID: Hashable>: View {
         }
         .frame(minWidth: 180)
         .fixedSize(horizontal: true, vertical: false)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: Palette.shadow, radius: 32, y: 14)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .shadow(color: Palette.shadow, radius: 16, y: 6)
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
@@ -219,8 +219,8 @@ private struct DropdownList<ID: Hashable>: View {
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .background(highlight == option.id ? Palette.selected : .clear,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(.horizontal, 4)
+                                in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+                    .padding(.horizontal, Radius.card - Radius.row)
                     .contentShape(Rectangle())
                 }
                 .disabled(!option.enabled)

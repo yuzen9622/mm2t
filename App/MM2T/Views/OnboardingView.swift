@@ -258,10 +258,10 @@ private struct StepPage: View {
             Group {
                 switch step {
                 case .usage: Text("How do you want to use mm2t?")
-                case .permissions: Text("Let mm2t hear your meetings.")
-                case .models: Text("Download the models this Mac needs.")
-                case .voice: Text("Teach mm2t your voice.")
-                case .services: Text("Connect your services.")
+                case .permissions: Text("Allow recording")
+                case .models: Text("Download the models this Mac needs")
+                case .voice: Text("Record your voice")
+                case .services: Text("Connect your services")
                 }
             }
             .font(Typo.title)
@@ -333,10 +333,10 @@ private struct UsageRows: View {
     let flow: OnboardingFlow
 
     var body: some View {
-        ChoiceRow(choice: .plan, icon: "sparkles", title: "Use an mm2t plan", detail: "Free, 250 minutes a month", flow: flow)
+        ChoiceRow(choice: .plan, icon: "cloud", title: "Use an mm2t plan", detail: "Free, 250 minutes a month", flow: flow)
             .arrives(2)
         ChoiceRow(choice: .ownKeys, icon: "key", title: "Use your own API keys",
-                  detail: "Choose your transcription and AI providers, billed to your accounts.", flow: flow)
+                  detail: "Billed by each provider", flow: flow)
             .arrives(3)
         ChoiceRow(choice: .ownServer, icon: "server", title: "Use your own servers",
                   detail: "Your transcription server and an OpenAI-compatible model", flow: flow)

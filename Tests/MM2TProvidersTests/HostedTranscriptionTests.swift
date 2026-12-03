@@ -496,7 +496,7 @@ import Testing
             Issue.record("expected a failure")
         } catch let error as ProviderError {
             #expect(error.kind == .aiQuotaExceeded(.asks))
-            #expect(error.description == "This question reached an AI limit. Check your monthly question usage in Account settings.")
+            #expect(error.description == "This question reached the assistant's usage limit. Check your monthly question usage in Account settings.")
         }
     }
 }

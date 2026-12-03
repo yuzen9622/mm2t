@@ -78,7 +78,7 @@ enum SettingsRow: Hashable {
         case .translationEnabled: [String(localized: "Enable translation")]
         case .translationModel: [String(localized: "Translate captions"), String(localized: "Translation model"),
                                  "Apple Translation", "Mozilla Firefox Translations", "Bergamot", "Tencent Hy-MT2"] + CaptionTarget.all.map(\.name)
-        case .diarizationModel: [String(localized: "Speaker separation model (about 230 MB) runs on this Mac.")]
+        case .diarizationModel: [String(localized: "Speaker separation model (about 230 MB)")]
         case .assistantMemory: [String(localized: "Personalized memory"), String(localized: "Conversation history"), String(localized: "Preference")]
         case .appLanguage: [String(localized: "App language"), "English", "繁體中文"]
         case .dataStorage: [String(localized: "Data location and storage"), String(localized: "Recordings"), String(localized: "Download"), "Qwen3-ASR", "千問"]
@@ -232,12 +232,10 @@ struct SettingsDialog: View {
             }
             Spacer()
         }
-        .padding(12)
-        .frame(width: 208)
+        .padding(22)
+        .frame(width: 228)
         .frame(maxHeight: .infinity)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Palette.shadow.opacity(0.5), radius: 8, y: 2)
-        .padding(10)
+        .background(Palette.sidebar)
     }
 }
 
@@ -346,8 +344,6 @@ struct SettingsRowView: View {
                     }
                 }
             }
-            Text("Auto-detect uses the recording to identify the meeting language.")
-                .font(Typo.caption).foregroundStyle(Palette.secondary)
         case .dataStorage: StorageSettings(app: app)
         case .modelsServices: EmptyView()
         case .translationEnabled: TranslationEnableRow(app: app)
@@ -510,7 +506,7 @@ struct ModelDownloadView: View {
             }
         case .notDownloaded, .failed:
             HStack {
-                Text("Speaker separation model (about 230 MB) runs on this Mac.")
+                Text("Speaker separation model (about 230 MB)")
                 Spacer()
                 PillButton("Download", icon: "download") { Task { await setup.downloadModels() } }
             }
@@ -717,8 +713,8 @@ private struct ShortcutField: View {
             .padding(.horizontal, 14)
             .frame(minWidth: 96)
             .frame(height: 30)
-            .background(listening ? Palette.orangeSoft : hovering ? Palette.selected : Palette.tonal, in: Capsule())
-            .contentShape(Capsule())
+            .background(listening ? Palette.orangeSoft : hovering ? Palette.selected : Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(Pressable())
         .onHover { hovering = $0 }

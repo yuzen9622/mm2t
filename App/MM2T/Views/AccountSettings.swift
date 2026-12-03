@@ -57,14 +57,14 @@ struct PlanUsage: View {
         VStack(alignment: .leading, spacing: 12) {
             UsageBar.transcription(plan: plan)
             if let limit = plan.asksLimit {
-                UsageBar(title: "AI questions this month", value: String(localized: "\(plan.asksUsed) / \(limit)"),
+                UsageBar(title: "Questions this month", value: String(localized: "\(plan.asksUsed) / \(limit)"),
                          fraction: UsageBar.fraction(used: plan.asksUsed, limit: limit))
             }
             if let stored = plan.storedMeetings, let limit = stored.limit, limit > 0 {
                 HStack {
-                    Text("Cloud storage holds \(limit) meetings")
+                    Text("Cloud storage")
                     Spacer(minLength: 8)
-                    Text(verbatim: "\(stored.used?.formatted() ?? "—") / \(limit.formatted())")
+                    Text("\(stored.used?.formatted() ?? "—") / \(limit.formatted()) meetings")
                         .monospacedDigit().foregroundStyle(Palette.secondary).fixedSize()
                 }
                 .accessibilityElement(children: .combine)

@@ -160,7 +160,7 @@ private struct AssistantTurnView: View {
                 Button { openSource(source) } label: {
                     HStack(alignment: .top, spacing: 10) {
                         Text(verbatim: "\(index + 1)").font(Typo.captionStrong).foregroundStyle(Palette.secondary)
-                            .padding(.horizontal, 4).frame(height: 18).background(Palette.tonal, in: RoundedRectangle(cornerRadius: 5))
+                            .padding(.horizontal, 4).frame(height: 18).background(Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
                         VStack(alignment: .leading, spacing: 6) {
                             Text(verbatim: source.title).font(Typo.bodyStrong).foregroundStyle(Palette.text).lineLimit(1)
                             Text(source.date, format: .dateTime.year().month().day()).font(Typo.caption).foregroundStyle(Palette.muted)
@@ -491,9 +491,7 @@ private struct AssistantMinimap: View {
         .multilineTextAlignment(.leading)
         .frame(width: 220, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hover))
-        .shadow(color: Palette.shadow, radius: 10, y: 4)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         .transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity).combined(with: .offset(x: 8)))
     }
 }

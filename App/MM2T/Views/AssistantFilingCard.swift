@@ -16,13 +16,13 @@ struct AssistantFilingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Image(systemName: "folder").foregroundStyle(Palette.orange)
+                Icon("folder", size: 18).foregroundStyle(Palette.secondary)
                 Text(creating ? LocalizedStringKey("Create folder and move meetings") : "Move meetings into folder")
                     .font(Typo.heading)
                 Text("Awaiting confirmation")
                     .font(Typo.captionStrong).foregroundStyle(Palette.text)
                     .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Palette.orangeSoft, in: RoundedRectangle(cornerRadius: 5))
+                    .background(Palette.orangeSoft, in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: proposal.name).font(Typo.title).textSelection(.enabled)
@@ -33,7 +33,7 @@ struct AssistantFilingCard: View {
                 expanded.toggle()
             } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right").frame(width: 12)
+                    Icon(expanded ? "chevron-down" : "chevron-right", size: 14).foregroundStyle(Palette.secondary).frame(width: 14)
                     Text("Meetings to move (\(proposal.meetings.count))").font(Typo.bodyStrong)
                 }.contentShape(Rectangle())
             }
@@ -44,7 +44,7 @@ struct AssistantFilingCard: View {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { row in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Image(systemName: "doc.text").foregroundStyle(Palette.secondary)
+                                Icon("file-text", size: 16).foregroundStyle(Palette.secondary)
                                 Text(verbatim: row.title).font(Typo.body).frame(maxWidth: .infinity, alignment: .leading)
                                 Text(row.date, format: .dateTime.year().month().day()).font(Typo.caption)
                                     .foregroundStyle(Palette.secondary)

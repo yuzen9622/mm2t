@@ -12,7 +12,7 @@ struct VoiceprintsView: View {
         VStack(spacing: 0) {
             ScreenHeader {}
             if model.rows.isEmpty {
-                EmptyState(icon: "users", title: "Naming a speaker in a meeting saves their voiceprint on this Mac.")
+                EmptyState(icon: "users", title: "Name the speakers in a meeting and mm2t starts recognizing their voices.")
             } else {
                 FadingScrollView {
                     LazyVStack(spacing: 10) {

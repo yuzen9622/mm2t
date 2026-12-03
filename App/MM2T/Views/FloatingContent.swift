@@ -603,7 +603,7 @@ struct CapsuleBar: View {
                         CapsulePill("Start Sharing", filled: true, action: collaboration.confirmSharing)
                     }
                     CircleButton("Voice Command", icon: "microphone", action: collaboration.toggleVoiceCommand)
-                    CircleButton("Command", icon: "sparkles", action: collaboration.toggleCommand)
+                    CircleButton("Command", icon: "command", action: collaboration.toggleCommand)
                 }
             }
             CircleButton("Finish", icon: "check", kind: .primary, action: finish)

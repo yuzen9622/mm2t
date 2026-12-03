@@ -11,7 +11,7 @@ struct SearchKeycap: View {
             .foregroundStyle(Palette.secondary)
             .padding(.horizontal, 5)
             .frame(height: 18)
-            .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 5))
+            .background(Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
     }
 }
 
@@ -28,8 +28,8 @@ struct SearchPaletteTrigger: View {
             .foregroundStyle(Palette.muted)
             .padding(.horizontal, 12)
             .frame(width: 220, height: 32)
-            .background(Palette.field, in: Capsule())
-            .contentShape(Capsule())
+            .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -105,9 +105,10 @@ private struct SearchPalette: View {
             footer
         }
         .frame(height: height)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: Palette.shadow, radius: 32, y: 14)
+        // Result rows sit 8 in from the edge, so the panel is the row radius plus 8.
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: Radius.row + 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.row + 8, style: .continuous))
+        .shadow(color: Palette.shadow, radius: 16, y: 6)
         .motion(Motion.reveal, value: height)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Search")
@@ -229,7 +230,7 @@ private struct SearchPalette: View {
                 }
                 .background {
                     if let selection = model.selection {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
                             .fill(Palette.selected)
                             .matchedGeometryEffect(id: selection, in: selectionSpace, isSource: false)
                             .transaction { if reduce || repeatingKey { $0.animation = nil } }
@@ -300,8 +301,8 @@ private struct SearchPalette: View {
         switch row.content {
         case .ask(let question):
             HStack(spacing: 8) {
-                Icon("sparkles", size: 15).foregroundStyle(Palette.orange)
-                Text("Ask AI: “\(question)”").font(Typo.body).foregroundStyle(Palette.text).lineLimit(1)
+                Icon("message-circle", size: 15).foregroundStyle(Palette.secondary)
+                Text("Ask: “\(question)”").font(Typo.body).foregroundStyle(Palette.text).lineLimit(1)
             }
         case .meeting(let meeting):
             HStack(spacing: 8) {

@@ -46,16 +46,13 @@ struct AssistantComposer: View {
             let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
             ZStack {
                 shape.fill(Palette.orange.opacity(0.07))
-                shape.strokeBorder(Palette.orange.opacity(0.55), lineWidth: 5)
-                    .blur(radius: 5).clipShape(shape)
-                shape.strokeBorder(Palette.orange.opacity(0.9), lineWidth: 1.5)
+                shape.strokeBorder(Palette.orange, lineWidth: 1.5)
             }
             .opacity(filingDrag.hovered == .composer ? 1 : 0)
             .motion(Motion.touch, value: filingDrag.hovered == .composer)
             .allowsHitTesting(false).accessibilityHidden(true)
         }
-        .shadow(color: Palette.shadow, radius: focused ? 26 : 18, y: focused ? 10 : 6)
-        .motion(Motion.touch, value: focused)
+        .shadow(color: Palette.shadow, radius: 18, y: 6)
     }
     private var canSend: Bool { model.isRunning || !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
