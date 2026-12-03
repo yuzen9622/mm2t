@@ -45,24 +45,33 @@ public struct WhisperCpp: TrackTranscriber, ClipTranscriber {
         self.language = language
     }
 
+    public var usesSpeechBoundaries: Bool { decoder.hasVAD }
+
+    public func pause(mic: [Int16], remote: [Int16], earliest: Int) async throws -> Int? {
+        try await decoder.pause(mic: mic, remote: remote, earliest: earliest)
+    }
+
     public func speaking(_ language: TranscriptionLanguage) -> Self { Self(decoder: decoder, gpu: gpu, language: language) }
     public func prepare() async throws { try await cancellableInference { try await decoder.prepare() } }
 
     public func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
         try await transcribeAudioWindows(audio) { samples in
             try await gpu.run(urgent: false) {
-                try await decoder.decode(samples, language: language.code, hints: hints, skipSilence: true)
+                try await decoder.decode(samples, language: language.code, hints: hints, skipSilence: true).words
             }
+        }
+    }
+
+    package func recordingTrack(_ samples: [Float], hints: [String]) async throws -> (words: [TimedWord], context: String) {
+        try await gpu.run(urgent: false) {
+            try await decoder.decode(samples, language: language.code, hints: hints, skipSilence: true, recording: true)
         }
     }
 
     public func transcribeTracks(_ tracks: [[Float]], hints: [String]) async throws -> [[TimedWord]] {
         var result: [[TimedWord]] = []
         for track in tracks {
-            try Task.checkCancellation()
-            result.append(try await gpu.run(urgent: false) {
-                try await decoder.decode(track, language: language.code, hints: hints, skipSilence: true)
-            })
+            result.append(try await recordingTrack(track, hints: hints).words)
         }
         return result
     }
@@ -71,7 +80,7 @@ public struct WhisperCpp: TrackTranscriber, ClipTranscriber {
     public func transcribe(clip: [Float], request: StreamingTranscriptionRequest) async throws -> String {
         let pcm = LocalTranscription.resampled(clip, from: request.sampleRate, to: 16_000)
         return Alignment.joined(try await gpu.run(urgent: true) {
-            try await decoder.decode(pcm, language: request.languageCode, hints: request.hints, skipSilence: false)
+            try await decoder.decode(pcm, language: request.languageCode, hints: request.hints, skipSilence: false).words
         })
     }
 }
@@ -211,39 +220,51 @@ private actor Decoder {
         self.vad = vad
     }
 
+    nonisolated var hasVAD: Bool { vad != nil }
+
+    func pause(mic: [Int16], remote: [Int16], earliest: Int) throws -> Int? {
+        try prepare()
+        guard let model, mic.count == remote.count else { return nil }
+        let cut = mm2t_whisper_pause(model.context, mic.map { Float($0) / 32768 },
+                                     remote.map { Float($0) / 32768 }, Int32(mic.count), Int32(earliest))
+        return cut >= 0 ? Int(cut) : nil
+    }
+
     func prepare() throws {
         try Task.checkCancellation()
         if model == nil { model = try Model(weights: weights, vad: vad) }
     }
 
-    nonisolated func decode(_ samples: [Float], language: String?, hints: [String], skipSilence: Bool) async throws -> [TimedWord] {
+    nonisolated func decode(_ samples: [Float], language: String?, hints: [String], skipSilence: Bool, recording: Bool = false) async throws -> (words: [TimedWord], context: String) {
         let cancelled = Flag()
         return try await withTaskCancellationHandler {
             try await cancellableInference {
-                try await self.words(samples, language: language, hints: hints, skipSilence: skipSilence, cancelled: cancelled)
+                try await self.words(samples, language: language, hints: hints, skipSilence: skipSilence, recording: recording, cancelled: cancelled)
             }
         } onCancel: { cancelled.set(true) }
     }
 
-    private func words(_ samples: [Float], language: String?, hints: [String], skipSilence: Bool, cancelled: Flag) throws -> [TimedWord] {
+    private func words(_ samples: [Float], language: String?, hints: [String], skipSilence: Bool, recording: Bool, cancelled: Flag) throws -> (words: [TimedWord], context: String) {
         // A muted PCM16 track may contain only zeros or one rounding bit after conversion.
         // Sending that window to Whisper can invent a speaker on a silent microphone.
         try Task.checkCancellation()
-        guard samples.contains(where: { abs($0) > 1.0 / 32_768 }) else { return [] }
+        guard samples.contains(where: { abs($0) > 1.0 / 32_768 }) else { return ([], "") }
         try prepare()
         guard let context = model?.context else { throw ProviderError(.localTranscription, .modelUnavailable).asTranscriptionError }
         try Task.checkCancellation()
         let count = mm2t_whisper_decode(context, samples, Int32(samples.count), language ?? "auto",
-                                        hints.joined(separator: "、"), skipSilence, { state in
+                                        hints.joined(separator: "、"), skipSilence, recording, { state in
             Unmanaged<Flag>.fromOpaque(state!).takeUnretainedValue().get
         }, Unmanaged.passUnretained(cancelled).toOpaque())
         try Task.checkCancellation()
         guard count >= 0 else { throw TranscriptionError.failed("Whisper transcription failed.") }
         var result: [TimedWord] = []
+        var original = ""
         let duration = Double(samples.count) / 16_000
         for index in 0..<count {
             var start: Int64 = 0, end: Int64 = 0
             guard let segment = mm2t_whisper_segment(context, index, &start, &end) else { continue }
+            if recording { original += String(cString: segment) }
             let from = min(duration, max(0, Double(start) / 100))
             let until = min(duration, max(from, Double(end) / 100))
             var tokens = WhisperWords()
@@ -262,7 +283,7 @@ private actor Decoder {
                 result += words
             }
         }
-        return result
+        return (result, String(original.suffix(80)))
     }
 }
 

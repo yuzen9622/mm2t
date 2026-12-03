@@ -15,9 +15,11 @@ void mm2t_whisper_model_free(MM2TWhisperModel *model);
 // `vad_path` may be NULL. Times below are in centiseconds of the PCM passed to decode.
 MM2TWhisperContext *mm2t_whisper_load(MM2TWhisperModel *model, const char *vad_path);
 void mm2t_whisper_free(MM2TWhisperContext *context);
-// With `vad`, only the speech the VAD model finds is decoded; 0 segments means no speech.
+// Finds a joint pause in two 16 kHz tracks. Returns its center in frames, or -1.
+int mm2t_whisper_pause(MM2TWhisperContext *context, const float *mic, const float *remote, int count, int earliest);
+// With VAD, silence-only inputs are skipped. Recording uses speech padding for brief interjections.
 int mm2t_whisper_decode(MM2TWhisperContext *context, const float *pcm, int count, const char *language,
-                        const char *prompt, bool vad, MM2TWhisperAbort abort, void *state);
+                        const char *prompt, bool vad, bool recording, MM2TWhisperAbort abort, void *state);
 const char *mm2t_whisper_segment(MM2TWhisperContext *context, int index, int64_t *start, int64_t *end);
 int mm2t_whisper_token_count(MM2TWhisperContext *context, int segment);
 const char *mm2t_whisper_token(MM2TWhisperContext *context, int segment, int index, int64_t *start, int64_t *end);

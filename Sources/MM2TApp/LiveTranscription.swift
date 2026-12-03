@@ -52,6 +52,8 @@ public actor LiveTranscriber {
     private let configurationIsCurrent: @MainActor @Sendable () -> Bool
     private var invalidated = false
 
+    private var nextBoundaryCheck = 0
+    private var trackContext: [Track: String] = [:]
     private var cut = 0
     private var words: [Track: [TimedWord]] = [.me: [], .remote: []]
     private var sources: [Track: TranscriptionSource] = [:]
@@ -222,6 +224,10 @@ public actor LiveTranscriber {
                         return
                     }
                     end = prepared.range.upperBound
+                } else if rate == 16_000, let whisper = chain.routes.first?.provider as? WhisperCpp, whisper.usesSpeechBoundaries {
+                    guard let boundary = try await speechBoundary(whisper, available: available, remoteFrames: remoteFrames,
+                                                                  rate: rate, final: final) else { return }
+                    end = boundary
                 } else if !final || available - cut > piece {
                     guard available - cut >= piece else { return }
                     // End the piece where both tracks are quietest, so no word is cut in half.
@@ -301,6 +307,7 @@ public actor LiveTranscriber {
 
     private func commit(_ piece: PreparedPiece, result: (Piece, Piece), rate: Int) {
         for (track, heard) in [(Track.me, result.0), (.remote, result.1)] {
+            trackContext[track] = heard.context
             words[track]! += heard.words
             if let source = heard.source { sources[track] = source }
         }
@@ -334,7 +341,43 @@ public actor LiveTranscriber {
         return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
     }
 
-    private typealias Piece = (words: [TimedWord], source: TranscriptionSource?, echo: EchoProfile?)
+    private struct Piece {
+        var words: [TimedWord] = []
+        var source: TranscriptionSource?
+        var echo: EchoProfile?
+        var context: String?
+    }
+
+    /// Give Breeze a complete phrase when possible. A pause must be shared by both tracks.
+    /// In a noisy room use Silero to distinguish background noise from continuing speech.
+    private func speechBoundary(_ whisper: WhisperCpp, available: Int, remoteFrames: Int, rate: Int, final: Bool) async throws -> Int? {
+        let start = cut + 30 * rate
+        let limit = cut + 40 * rate
+        let stop = min(available, limit)
+        guard stop >= start + rate / 2 else { return final ? available : nil }
+        guard final || stop >= nextBoundaryCheck else { return nil }
+        let grid = max(1, rate / 20)
+        let range = start..<stop
+        let mine = try WAVFormat.read(mic, frames: range).samples
+        var theirs = try Self.render(remote, range: range, available: remoteFrames)
+        theirs += repeatElement(0, count: mine.count - theirs.count)
+        if let pause = QuietCut.firstPause(mic: mine, remote: theirs, rate: rate) { return start + pause }
+        if stop < limit {
+            nextBoundaryCheck = min(limit, stop + rate / 2)
+            return final ? available : nil
+        }
+        // Include a second of preceding speech to initialize the VAD at the search boundary.
+        let lead = start - rate
+        let micLead = try WAVFormat.read(mic, frames: lead..<start).samples
+        var remoteLead = try Self.render(remote, range: lead..<start, available: remoteFrames)
+        remoteLead += repeatElement(0, count: micLead.count - remoteLead.count)
+        if let pause = try await whisper.pause(mic: micLead + mine, remote: remoteLead + theirs, earliest: rate) {
+            return min(limit, lead + (pause + grid / 2) / grid * grid)
+        }
+        // Continuous speech: prefer the lowest-energy 300 ms in the last second.
+        let quiet = QuietCut.index(mic: Array(mine.suffix(rate)), remote: Array(theirs.suffix(rate)), window: rate * 3 / 10)
+        return limit - rate + (quiet + grid / 2) / grid * grid
+    }
 
     private static func render(_ url: URL, range: Range<Int>, available: Int) throws -> [Int16] {
         guard range.lowerBound < available else { return [] }
@@ -347,17 +390,35 @@ public actor LiveTranscriber {
         guard rate == 16_000, chain.routes.count == 1, chain.routes[0].source == .local,
               let breeze = chain.routes[0].provider as? any TrackTranscriber else {
             async let micWords = piece.rawMicIsSilent
-                ? ([], nil, profile) : transcribe(.me, samples: cleaned.samples, range, rate, echo: profile)
+                ? Piece(echo: profile) : transcribe(.me, samples: cleaned.samples, range, rate, echo: profile)
             async let remoteWords = QuietCut.isSilent(theirs)
-                ? ([], nil, nil) : transcribe(.remote, samples: theirs, range, rate)
+                ? Piece() : transcribe(.remote, samples: theirs, range, rate)
             return try await (micWords, remoteWords)
         }
         let channels = [cleaned.samples, theirs]
         let active = channels.indices.filter { !QuietCut.isSilent(channels[$0]) }
         let pcm = active.map { channels[$0].map { Float($0) / 32768 } }
-        let results = try await breeze.transcribeTracks(pcm, hints: hints)
-        var pieces: [Piece] = [([], nil, profile), ([], nil, nil)]
         let offset = Double(range.lowerBound) / Double(rate)
+        var pieces = [Piece(echo: profile), Piece()]
+        let results: [[TimedWord]]
+        if let whisper = breeze as? WhisperCpp, whisper.usesSpeechBoundaries {
+            var heard: [[TimedWord]] = []
+            for (channel, samples) in zip(active, pcm) {
+                let track: Track = channel == 0 ? .me : .remote
+                var prompt = hints
+                if let previous = trackContext[track], !previous.isEmpty,
+                   let last = words[track]?.last, offset - last.range.end <= 5 {
+                    prompt.append(previous)
+                }
+                // Feed the decoder its own text, including original spaces at segment boundaries.
+                let result = try await whisper.recordingTrack(samples, hints: prompt)
+                heard.append(result.words)
+                pieces[channel].context = result.context
+            }
+            results = heard
+        } else {
+            results = try await breeze.transcribeTracks(pcm, hints: hints)
+        }
         for (channel, words) in zip(active, results) {
             pieces[channel].words = words.map {
                 TimedWord(text: $0.text, range: TimeRange(start: $0.range.start + offset, end: $0.range.end + offset))
@@ -398,6 +459,6 @@ public actor LiveTranscriber {
             TimedWord(text: $0.text, range: TimeRange(start: $0.range.start + offset, end: $0.range.end + offset))
         }
         Self.logger.info("event=live_track track=\(track.rawValue, privacy: .public) source=\(transcript.source.rawValue, privacy: .public) start_seconds=\(offset, privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public) words=\(words.count, privacy: .public)")
-        return (words, transcript.source, echo)
+        return Piece(words: words, source: transcript.source, echo: echo)
     }
 }

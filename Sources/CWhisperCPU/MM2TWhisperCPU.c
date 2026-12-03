@@ -113,12 +113,53 @@ void mm2t_whisper_free(MM2TWhisperContext *context) {
 // Silence between two stretches keeps Whisper from running their words together.
 static const int gap = 1600;
 
+// Use each channel independently so one voice cannot mask the other at a cut.
+int mm2t_whisper_pause(MM2TWhisperContext *context, const float *mic, const float *remote, int count, int earliest) {
+    if (!context->vad || earliest < 0 || count <= earliest) return -1;
+    const int frame = 160;  // 10 ms, matching whisper.cpp's VAD timestamps.
+    int frames = count / frame;
+    unsigned char *speech = calloc(frames, 1);
+    if (!speech) return -1;
+    const float *tracks[] = {mic, remote};
+    struct whisper_vad_params params = whisper_vad_default_params();
+    params.min_speech_duration_ms = 100;
+    params.min_silence_duration_ms = 200;
+    params.speech_pad_ms = 80;
+    for (int track = 0; track < 2; track++) {
+        struct whisper_vad_segments *spans = whisper_vad_segments_from_samples(context->vad, params, tracks[track], count);
+        if (!spans) { free(speech); return -1; }
+        for (int i = 0; i < whisper_vad_segments_n_segments(spans); i++) {
+            int start = (int)whisper_vad_segments_get_segment_t0(spans, i);
+            int end = (int)whisper_vad_segments_get_segment_t1(spans, i) + 1;
+            if (start < 0) start = 0;
+            if (end > frames) end = frames;
+            if (end > start) memset(speech + start, 1, end - start);
+        }
+        whisper_vad_free_segments(spans);
+    }
+    int quiet = 0, cut = -1;
+    for (int i = earliest / frame; i < frames; i++) {
+        quiet = speech[i] ? 0 : quiet + 1;
+        if (quiet == 30) { cut = (i + 1 - quiet / 2) * frame; break; }
+    }
+    free(speech);
+    return cut;
+}
+
 // Copies only the speech into a new buffer and records where each stretch came from.
 // Returns NULL when there is no speech.
-static float *pack_speech(MM2TWhisperContext *context, const float *pcm, int count, int *packed_count) {
+static float *pack_speech(MM2TWhisperContext *context, const float *pcm, int count, int *packed_count, bool recording) {
     struct whisper_vad_params options = whisper_vad_default_params();
-    options.min_silence_duration_ms = 300;
-    options.speech_pad_ms = 200;
+    // Preserve brief interjections and more of their consonants in a meeting turn.
+    if (recording) {
+        options.threshold = 0.35f;
+        options.min_speech_duration_ms = 100;
+        options.min_silence_duration_ms = 400;
+        options.speech_pad_ms = 300;
+    } else {
+        options.min_silence_duration_ms = 300;
+        options.speech_pad_ms = 200;
+    }
     struct whisper_vad_segments *segments = whisper_vad_segments_from_samples(context->vad, options, pcm, count);
     if (!segments) return NULL;
     int n = whisper_vad_segments_n_segments(segments);
@@ -160,17 +201,34 @@ static int64_t original_time(MM2TWhisperContext *context, int64_t centiseconds) 
 }
 
 int mm2t_whisper_decode(MM2TWhisperContext *context, const float *pcm, int count, const char *language,
-                        const char *prompt, bool vad, MM2TWhisperAbort abort, void *state) {
+                        const char *prompt, bool vad, bool recording, MM2TWhisperAbort abort, void *state) {
     if (!context->state) return -1;
     context->span_count = 0;
     const float *input = pcm;
     float *packed = NULL;
     if (vad && context->vad) {
-        packed = pack_speech(context, pcm, count, &count);
+        int start = 0, end = count;
+        if (recording) {
+            // Do not let leading digital silence absorb the first word's timestamp.
+            // Leave 300 ms on each side and retain offsets on the recording timeline.
+            int first = 0, last = count;
+            while (first < last && pcm[first] >= -0.001f && pcm[first] <= 0.001f) first++;
+            while (last > first && pcm[last - 1] >= -0.001f && pcm[last - 1] <= 0.001f) last--;
+            if (first == last) return 0;
+            if (first >= 32000) start = (first / 800) * 800 - 4800;
+            if (count - last >= 32000) end = ((last + 799) / 800) * 800 + 4800;
+        }
+        packed = pack_speech(context, pcm + start, end - start, &count, recording);
         if (!packed) return 0;
+        for (int i = 0; i < context->span_count; i++) context->spans[i].original += start;
         input = packed;
     }
-    struct whisper_full_params options = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    // Consider alternate word sequences for meeting transcripts; keep the caption
+    // decoder on its low-latency path.
+    bool beam_search = recording && context->vad;
+    struct whisper_full_params options = whisper_full_default_params(
+        beam_search ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    if (beam_search) options.beam_search.beam_size = 5;
     options.language = language;
     options.initial_prompt = prompt;
     options.no_context = true;
