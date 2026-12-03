@@ -138,6 +138,33 @@ import Testing
     }
 }
 
+extension WindowedStreamingTranscriptionTests {
+    @Test(arguments: [nil, "en"] as [String?])
+    func everyWindowUsesTheRequestedLanguage(_ language: String?) async throws {
+        let clips = LanguageClips()
+        let session = try await WindowedStreamingTranscription(clips)
+            .open(StreamingTranscriptionRequest(languageCode: language, hints: [], sampleRate: Self.rate))
+        var events = session.events.makeAsyncIterator()
+        try await session.send(speech(1))
+        _ = try await events.next()
+        try await session.send(silence(1))
+        _ = try await events.next()
+        try await session.send(speech(1))
+        _ = try await events.next()
+        #expect(clips.languages.get == [language, language, language])
+        await session.close()
+    }
+}
+
+private final class LanguageClips: ClipTranscriber, @unchecked Sendable {
+    let languages = Box<[String?]>([])
+    func prepare() async throws {}
+    func transcribe(clip samples: [Float], request: StreamingTranscriptionRequest) async throws -> String {
+        languages.update { $0.append(request.languageCode) }
+        return "我們下禮拜再約時間討論"
+    }
+}
+
 private extension StreamingTranscriptEvent {
     var isFinal: Bool { if case .final = self { true } else { false } }
 }
