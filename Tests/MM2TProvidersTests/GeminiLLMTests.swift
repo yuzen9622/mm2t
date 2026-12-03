@@ -43,7 +43,7 @@ extension StubServer.Request {
 
         let request = try #require(server.requests.first)
         #expect(request.method == "POST")
-        #expect(request.url.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
+        #expect(request.url.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent")
         #expect(request.headers["x-goog-api-key"] == "AIza-secret")
         #expect(!request.url.absoluteString.contains("AIza-secret"))
         let config = try #require(request.json["generationConfig"] as? [String: Any])
@@ -595,11 +595,11 @@ extension StubServer.Request {
     }
 
     @Test func validateKey() async throws {
-        let ok = StubServer(status: 200, body: #"{"name":"models/gemini-3.8-flash","inputTokenLimit":1048576,"outputTokenLimit":65536}"#)
+        let ok = StubServer(status: 200, body: #"{"name":"models/gemini-4-hydrogen","inputTokenLimit":1048576,"outputTokenLimit":65536}"#)
         #expect(await gemini(ok).validateKey() == .valid)
         let request = try #require(ok.requests.first)
         #expect(request.method == "GET")
-        #expect(request.url.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash")
+        #expect(request.url.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen")
         #expect(request.headers["x-goog-api-key"] == "AIza-secret")
 
         let bad = StubServer(status: 400, body: Fixture.googleError(400, status: "INVALID_ARGUMENT", message: "API key not valid.", reason: "API_KEY_INVALID"))

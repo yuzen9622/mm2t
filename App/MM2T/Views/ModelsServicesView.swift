@@ -16,11 +16,11 @@ extension ModelService {
         case .grok: "Grok"
         case .soniox: "Soniox"
         case .microsoft: "Microsoft Azure Speech"
-        case .openAI: "OpenAI"
-        case .claude: "Claude"
-        case .deepSeek: "DeepSeek"
-        case .qwen: "Qwen"
-        case .gemini: "Gemini"
+        case .openAI: "GPT-6 Luna"
+        case .claude: "Claude Haiku 5.5"
+        case .deepSeek: "DeepSeek V4.1 Flash"
+        case .qwen: "Qwen 3.7 Plus"
+        case .gemini: "Gemini 4 Hydrogen"
         case .openAICompatible: String(localized: "OpenAI-compatible server")
         case .transcriptionServer: String(localized: "Transcription server")
         }

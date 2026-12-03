@@ -4,7 +4,7 @@ import MM2TCore
 /// The four LLM tasks on Gemini `generateContent` with JSON-schema structured output.
 /// Docs: https://aistudio.google.com/docs/structured-output?generate-content=true
 public struct GeminiLLM: LLMProvider, StructuredGenerator {
-    public static let defaultModel = "gemini-3.8-flash"
+    public static let defaultModel = "gemini-4-hydrogen"
     static let base = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/")!
 
     public struct Limits: Sendable {
