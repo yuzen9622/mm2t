@@ -163,10 +163,7 @@ public final class LiveProviderCatalog: ProviderCatalog {
         guard model.isSupported(on: machine) else { return nil }
         switch model {
         case .whisperCPU: return model.snapshot(in: models.directory).isDownloaded ? WindowedStreamingTranscription(cpu) : nil
-        case .breezeCoreML:
-            return model.snapshot(in: models.directory).isDownloaded ? WindowedStreamingTranscription(coreML) : nil
-        case .breeze:
-            return transcriptionModel.snapshot.isDownloaded ? WindowedStreamingTranscription(transcription) : nil
+        case .breeze, .breezeCoreML: return nil
         case .parakeet:
             guard model.snapshot(in: models.directory).isDownloaded else { return nil }
             return WindowedStreamingTranscription(parakeet)

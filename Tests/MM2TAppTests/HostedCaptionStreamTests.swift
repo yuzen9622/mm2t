@@ -121,9 +121,9 @@ struct HostedCaptionStreamTests {
                                 hostedMeeting: "meeting")?.routes.map(\.source)
         }
         #expect(routes() == nil)
-        settings.localCaptionModel = .breeze
+        settings.localCaptionModel = .nemotron
         #expect(routes() == nil)
-        world.catalog.offlineDownloaded[.transcription]!.set(true)
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
         #expect(routes() == [.local])
     }
 
@@ -178,8 +178,8 @@ struct HostedCaptionStreamTests {
         }
         var settings = initial
         settings.transcriptionService = .mm2t
-        settings.localCaptionModel = .breeze
-        world.catalog.offlineDownloaded[.transcription]!.set(true)
+        settings.localCaptionModel = .nemotron
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
         let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
                                   credentials: world.credentials, catalog: world.catalog)
         let provider = try #require(setup.buildCaptions(settings, accountURL: api, interfaceLanguage: "zh-TW"))

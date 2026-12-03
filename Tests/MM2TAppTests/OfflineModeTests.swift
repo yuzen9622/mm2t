@@ -35,12 +35,24 @@ import Testing
 
     @Test func downloadsAndPersistsCaptionModelsWithoutBlockingProcessing() async throws {
         let world = try World()
-        for choice in [LocalSpeechModel.nemotron, .parakeet, .breeze, .breezeCoreML] {
+        for choice in [LocalSpeechModel.nemotron, .parakeet] {
             await world.app.setup.selectSpeechModel(choice, for: \.localCaptionModel).value
             #expect(world.app.setup.offlineModels[OfflineModel(choice)] == .downloaded)
             #expect(world.app.setup.issues.isEmpty)
             let settings = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(world.app.settings.settings))
             #expect(settings.effectiveCaptionModel == choice)
+        }
+    }
+
+    @Test func neitherBreezeVariantCanBeSelectedOrDownloadedForCaptions() async throws {
+        let world = try World()
+        let setup = world.app.setup
+        #expect(setup.captionModelChoices == [.parakeet, .nemotron])
+        for choice in [LocalSpeechModel.breeze, .breezeCoreML] {
+            #expect(setup.speechModelChoices.contains(choice))
+            await setup.selectSpeechModel(choice, for: \.localCaptionModel).value
+            #expect(world.app.settings.settings.effectiveCaptionModel == nil)
+            #expect(world.offlineInstallers[OfflineModel(choice)]?.downloads.get == 0)
         }
     }
 
@@ -66,10 +78,10 @@ import Testing
         #expect(setup.speechModelChoices.contains(.breezeCoreML))
     }
 
-    @Test func olderLocalConfigurationKeepsTheCoreMLCaptionModelOnRestart() throws {
+    @Test func olderLocalConfigurationKeepsCoreMLForTranscriptsAndUsesNemotronCaptions() throws {
         let before = Data(#"{"transcriptionOrder":["local"],"hasCompletedOnboarding":true}"#.utf8)
         let migrated = try JSONDecoder().decode(AppSettings.self, from: before)
-        #expect(migrated.localSpeechModel == .breezeCoreML && migrated.effectiveCaptionModel == .breezeCoreML)
+        #expect(migrated.localSpeechModel == .breezeCoreML && migrated.effectiveCaptionModel == .nemotron)
         #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(migrated)) == migrated)
         let fresh = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
         #expect(fresh.effectiveCaptionModel == nil)
@@ -83,9 +95,9 @@ import Testing
         let migrated = SettingsStore(defaults: defaults, machine: machine, installedBreeze: false)
         #expect(migrated.settings.localSpeechModel == .breezeCoreML && migrated.settings.localCaptionModel == nil)
         let reopened = SettingsStore(defaults: defaults, machine: machine, installedBreeze: true)
-        #expect(reopened.settings.localCaptionModel == .breeze)
+        #expect(reopened.settings.localCaptionModel == .nemotron)
         defaults.set(data, forKey: SettingsStore.key)
-        #expect(SettingsStore(defaults: defaults, machine: machine, installedBreeze: true).settings.localCaptionModel == .breeze)
+        #expect(SettingsStore(defaults: defaults, machine: machine, installedBreeze: true).settings.localCaptionModel == .nemotron)
     }
 
     @Test func intelUsesCompatibleModelsWithoutWritingAtLaunch() throws {
@@ -106,7 +118,7 @@ import Testing
                 if caption != .whisperCPU { stored.localCaptionModel = .whisperCPU }
                 if transcript != .whisperCPU { stored.localSpeechModel = .whisperCPU }
                 #expect(migrated == stored)
-                #expect(SettingsStore(defaults: defaults, machine: silicon).settings.localCaptionModel == caption)
+                #expect(SettingsStore(defaults: defaults, machine: silicon).settings.localCaptionModel == (caption.isBreeze ? .nemotron : caption))
             }
         }
     }
@@ -163,7 +175,7 @@ import Testing
         var settings = try JSONDecoder().decode(AppSettings.self, from: old)
         #expect(settings.effectiveCaptionModel == .parakeet)
         settings.localSpeechModel = .breeze
-        #expect(settings.effectiveCaptionModel == .breeze)
+        #expect(settings.effectiveCaptionModel == .nemotron)
         let fingerprint = settings.forProcessing
         settings.localCaptionModel = .nemotron
         #expect(settings.forProcessing == fingerprint)
@@ -172,7 +184,7 @@ import Testing
         settings = saved
         settings.localCaptionModel = nil
         let inherited = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
-        #expect(inherited.effectiveCaptionModel == .breeze && inherited.localCaptionModel == nil)
+        #expect(inherited.effectiveCaptionModel == .nemotron && inherited.localCaptionModel == nil)
     }
 
     @Test func theSuggestionFollowsThisMacsChipAndMemory() throws {

@@ -150,7 +150,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var localCaptionModel: LocalSpeechModel? {
         get { speechModels.captions }
-        set { speechModels.captions = newValue }
+        set { speechModels.captions = newValue?.isBreeze == true ? .nemotron : newValue }
     }
     public var localSpeechModel: LocalSpeechModel? {
         get { speechModels.transcript }
@@ -161,7 +161,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         captionSourceOrder.insert(.local, at: 0)
     }
 
-    public var effectiveCaptionModel: LocalSpeechModel? { localCaptionModel ?? localSpeechModel }
+    public var effectiveCaptionModel: LocalSpeechModel? {
+        if let localCaptionModel { return localCaptionModel }
+        guard localSpeechModel?.isBreeze == true else { return localSpeechModel }
+        return LocalSpeechModel.nemotron.isSupported(on: .current) ? .nemotron : .whisperCPU
+    }
     public var transcriptionLanguage: TranscriptionLanguage = .auto
     public var hasCompletedOnboarding = false
     /// Story 21: mm2t's windows stay out of screen shares, recordings and screenshots unless the
@@ -224,6 +228,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         }
         if let choices = try c.decodeIfPresent(SpeechModels.self, forKey: .speechModels) {
             speechModels = choices
+            localCaptionModel = choices.captions
         } else {
             let chose = try legacy.decodeIfPresent(Bool.self, forKey: .hasChosenSpeechModel)
             if chose != false {
@@ -231,12 +236,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 let caption = try legacy.decodeIfPresent(LocalSpeechModel.self, forKey: .localCaptionModel)
                 let oldLocal = transcript == nil && caption == nil && chose == nil && oldOrder?.contains(.local) == true
                 localSpeechModel = transcript ?? (oldLocal ? .breezeCoreML : nil)
-                localCaptionModel = caption
+                speechModels.captions = caption
                 // With the shared flag, choosing one model also exposed the other field's Breeze default.
-                if chose == true, effectiveCaptionModel != localSpeechModel, decoder.userInfo[Self.installedBreeze] as? Bool == false {
+                if chose == true, (caption ?? transcript) != localSpeechModel, decoder.userInfo[Self.installedBreeze] as? Bool == false {
                     if localCaptionModel == .breeze { localCaptionModel = nil }
                     if localSpeechModel == .breeze { localSpeechModel = nil }
                 }
+                localCaptionModel = speechModels.captions
             }
         }
         transcriptionLanguage = try c.decodeIfPresent(TranscriptionLanguage.self, forKey: .transcriptionLanguage) ?? defaults.transcriptionLanguage

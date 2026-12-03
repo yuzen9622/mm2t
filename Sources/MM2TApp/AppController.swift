@@ -419,8 +419,6 @@ public final class AppController {
 
     public func prepareCaptionModel() async {
         guard let model = captionModelToPrepare else { return }
-        // Core ML Breeze reports its first compile in Settings.
-        if model == .breezeCoreML { return await setup.prepareInstalledCoreML() }
         try? await pipelineSetup.catalog.localStreamingTranscription(model: model, alongsideBreeze: false)?.prepare()
     }
 

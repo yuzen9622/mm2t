@@ -428,10 +428,12 @@ public final class SetupModel {
         }
     }
 
+    public var captionModelChoices: [LocalSpeechModel] { speechModelChoices.filter { !$0.isBreeze } }
+
     /// Each use keeps its selection; both selectors share the same installer.
     @discardableResult
     public func selectSpeechModel(_ choice: LocalSpeechModel, for field: WritableKeyPath<AppSettings, LocalSpeechModel?>) -> Task<Void, Never> {
-        guard choice.isSupported(on: settings.machine) else { return Task {} }
+        guard choice.isSupported(on: settings.machine), field != \.localCaptionModel || !choice.isBreeze else { return Task {} }
         settings.chooseSpeechModel(choice, for: field)
         recheck()
         return Task { await downloadOfflineModel(OfflineModel(choice)) }

@@ -565,7 +565,7 @@ struct SpeechModelPicker: View {
                 if let choice { setup.selectSpeechModel(choice, for: \.localCaptionModel) }
             }
         )
-        let options = setup.speechModelChoices.map { choice in
+        let options = setup.captionModelChoices.map { choice in
             let model = OfflineModel(choice)
             let mb = Int((Double(setup.offlineModelBytes(model)) / 1_000_000).rounded())
             return DropdownOption(id: Optional(choice), title: choice.name, detail: setup.offlineModels[model] == .downloaded ? nil : "\(mb) MB")
