@@ -29,6 +29,9 @@ public struct MeetingProcessingPipeline: Sendable {
     /// and separated. nil leaves the mic as recorded.
     public let micCleaner: (any MicCleaner)?
     var outputLanguage: @Sendable () -> MeetingOutputLanguage = { .current }
+    /// Recognize a saved pair with the same phrase boundaries and context as a live recording.
+    public typealias RecordingRecognition = @Sendable (MeetingID, URL, URL, [String]) async throws -> Transcription?
+    private let recordingRecognition: RecordingRecognition?
     private let isSilentTrack: @Sendable (URL) -> Bool
 
     public init(
@@ -44,11 +47,13 @@ public struct MeetingProcessingPipeline: Sendable {
         runsConcurrently: Bool = false,
         transcribesConcurrently: Bool? = nil,
         micCleaner: (any MicCleaner)? = nil,
+        recordingRecognition: RecordingRecognition? = nil,
         isSilentTrack: @escaping @Sendable (URL) -> Bool = { _ in false }
     ) {
         self.runsConcurrently = runsConcurrently
         self.transcribesConcurrently = transcribesConcurrently ?? runsConcurrently
         self.micCleaner = micCleaner
+        self.recordingRecognition = recordingRecognition
         self.isSilentTrack = isSilentTrack
         self.library = library
         self.voiceprints = voiceprints
@@ -131,7 +136,7 @@ public struct MeetingProcessingPipeline: Sendable {
         MeetingProcessingPipeline(library: library, voiceprints: voiceprints, diarizer: diarizer, embedder: embedder,
             diarizationOrder: diarizationOrder, transcription: transcription, llm: provider, thresholds: thresholds,
             vocabulary: vocabulary, runsConcurrently: runsConcurrently, transcribesConcurrently: transcribesConcurrently,
-            micCleaner: micCleaner, isSilentTrack: isSilentTrack)
+            micCleaner: micCleaner, recordingRecognition: recordingRecognition, isSilentTrack: isSilentTrack)
     }
 
     /// Runs from the meeting's resume step to the end. A step failure is recorded in
@@ -294,6 +299,10 @@ public struct MeetingProcessingPipeline: Sendable {
             let names = await voiceprints.spokenNames()
             let hints = names + vocabulary.filter { !names.contains($0) }
             let micURL = await library.audioURL(meeting, track: .me), remoteURL = await library.audioURL(meeting, track: .remote)
+            if let result = try await recordingRecognition?(meeting.id, micURL, remoteURL, hints) {
+                meeting.transcription = Transcription(me: result.me.inTraditionalChinese, remote: result.remote.inTraditionalChinese)
+                return
+            }
             let remoteIsSilent = isSilentTrack(remoteURL)
             let cleaned = remoteIsSilent ? nil : try? micCleaner?.clean(mic: micURL, remote: remoteURL)
             // Playback wants the same track, and cleaning it again there is slow for a long meeting.

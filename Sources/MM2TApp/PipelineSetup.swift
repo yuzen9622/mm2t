@@ -162,6 +162,22 @@ public struct PipelineSetup: Sendable {
             runsConcurrently: true, transcribesConcurrently: true, micCleaner: EchoRemover(),
             isSilentTrack: WAVFormat.isDigitalSilence))
     }
+            recordingRecognition: { id, mic, remote, hints in
+                guard let chain = LiveTranscriber.recordingChain(TranscriptionChain(routes)),
+                      let rate = try? WAVFormat.read(mic, frames: 0..<1).sampleRate,
+                      rate == (try? WAVFormat.read(remote, frames: 0..<1).sampleRate) else { return nil }
+                let frames = try max(WAVFormat.frameCount(mic), WAVFormat.frameCount(remote))
+                if frames <= Int(LiveTranscriber.pieceSeconds) * rate {
+                    guard frames > 0, let provider = chain.routes.first?.provider as? HostedTranscription,
+                          !WAVFormat.isDigitalSilence(mic), !WAVFormat.isDigitalSilence(remote),
+                          try await provider.suppressesTrackBleed(for: id.description) else { return nil }
+                }
+                let scratch = mic.deletingLastPathComponent().appending(path: "asr-\(UUID().uuidString)")
+                let hosted = chain.routes.first?.provider is HostedTranscription
+                let reader = LiveTranscriber(mic: mic, remote: remote, chain: chain, hints: hints, scratch: scratch,
+                                             hostedMeeting: hosted ? id.description : nil, keepsPlayback: true)
+                return try await reader.recognizeSavedRecording()
+            },
 
     func transcriptionRoute(_ settings: AppSettings, accountURL: URL?,
                             hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> TranscriptionChain.Route? {

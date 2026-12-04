@@ -473,7 +473,9 @@ public struct TranscriptionContext: Sendable, Hashable {
     public let meeting: String
     public let track: Track
     public let recordingOffset: Int?
-    public init(meeting: String, track: Track, recordingOffset: Int? = nil) {
+    public let previousText: String?
+    public init(meeting: String, track: Track, recordingOffset: Int? = nil, previousText: String? = nil) {
+        self.previousText = previousText
         self.recordingOffset = recordingOffset
         self.meeting = meeting
         self.track = track

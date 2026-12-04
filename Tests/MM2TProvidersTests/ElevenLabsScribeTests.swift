@@ -90,8 +90,11 @@ import Testing
 
     @Test func keytermsAreRepeatedFormFields() async throws {
         let server = StubServer(status: 200, body: Fixture.scribe(diarized: false))
-        _ = try await provider(server).transcribe(audio: try audioFile(), hints: ["王小明", "Kubernetes"], labelSpeakers: false)
-        #expect(server.requests.first?.field("keyterms") == ["王小明", "Kubernetes"])
+        let previous = String(repeating: "甲", count: 50) + "乙"
+        _ = try await TranscriptionContext.$current.withValue(.init(meeting: "meeting", track: .remote, previousText: previous)) {
+            try await provider(server).transcribe(audio: try audioFile(), hints: ["王小明", "Kubernetes"], labelSpeakers: false)
+        }
+        #expect(server.requests.first?.field("keyterms") == [String(repeating: "甲", count: 50), "乙", "王小明", "Kubernetes"])
     }
 
     static let failures: [(status: Int, body: String, unreachable: Bool, says: String)] = [

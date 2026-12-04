@@ -33,7 +33,7 @@ public struct ElevenLabsScribe: TranscriptionProvider {
             form.add("tag_audio_events", "false")
             form.add("timestamps_granularity", "word")
             if let languageCode { form.add("language_code", languageCode) }
-            for term in Self.keyterms(from: hints) { form.add("keyterms", term) }
+            for term in Self.recordingKeyterms(hints) { form.add("keyterms", term) }
             form.addFile("file", filename: upload.filename, mimeType: upload.mimeType, data: upload.data)
 
             let response = try await session.send(request(form, timeout: timeout), for: .elevenLabs)
@@ -68,6 +68,23 @@ public struct ElevenLabsScribe: TranscriptionProvider {
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = form.finished()
         return request
+    }
+
+    /// Batch endpoints with phrase biasing accept at most five words and 50 characters per entry.
+    /// Keep the preceding text in order, including spaceless Mandarin.
+    static func recordingKeyterms(_ hints: [String]) -> [String] {
+        guard let previous = TranscriptionContext.current?.previousText else { return keyterms(from: hints) }
+        var phrases: [String] = []
+        var phrase = ""
+        for character in previous {
+            if phrase.count == 50 || (character.isWhitespace && phrase.split(whereSeparator: \.isWhitespace).count == 5) {
+                phrases.append(phrase)
+                phrase = ""
+            }
+            phrase.append(character)
+        }
+        if !phrase.isEmpty { phrases.append(phrase) }
+        return keyterms(from: phrases + hints)
     }
 
     /// Scribe rejects terms over 50 characters, over 5 words, or containing `<>{}[]\`.

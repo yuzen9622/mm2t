@@ -283,7 +283,7 @@ private actor Decoder {
                 result += words
             }
         }
-        return (result, String(original.suffix(80)))
+        return (result, original)
     }
 }
 

@@ -33,7 +33,7 @@ public struct QwenASRFiles: Sendable {
     }
 }
 
-public struct QwenASR: TranscriptionProvider {
+public struct QwenASR: TrackTranscriber {
     private let engine: QwenDecoder
     private let language: TranscriptionLanguage
     public init(files: QwenASRFiles, language: TranscriptionLanguage) {
@@ -47,6 +47,17 @@ public struct QwenASR: TranscriptionProvider {
     init(files: QwenASRFiles, language: TranscriptionLanguage, useGPU: Bool) {
         engine = QwenDecoder(folder: files.folder, useGPU: useGPU)
         self.language = language
+    }
+
+    package func recordingTrack(_ samples: [Float], hints: [String]) async throws -> [TimedWord] {
+        let text = try await engine.decode(samples, language: language, hints: hints)
+        return text.isEmpty ? [] : [TimedWord(text, 0, Double(samples.count) / 16_000)]
+    }
+
+    public func transcribeTracks(_ tracks: [[Float]], hints: [String]) async throws -> [[TimedWord]] {
+        var words: [[TimedWord]] = []
+        for track in tracks { words.append(try await recordingTrack(track, hints: hints)) }
+        return words
     }
 
     public func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
@@ -110,7 +121,7 @@ private actor QwenDecoder {
         let context = loaded.context
         llama_memory_clear(llama_get_memory(context), true)
         let marker = String(cString: mtmd_default_marker())
-        let hint = hints.joined(separator: "、").prefix(1500)
+        let hint = hints.joined(separator: "、").replacingOccurrences(of: "<", with: "＜").prefix(1500)
         let prefix = "<|im_start|>system\n\(hint)<|im_end|>\n<|im_start|>user\n\(marker)<|im_end|>\n<|im_start|>assistant\n"
         let prompt = prefix + (language == .auto ? "" : "language " + (language == .chinese ? "Chinese" : "English") + "<asr_text>")
         let chunks = mtmd_input_chunks_init()

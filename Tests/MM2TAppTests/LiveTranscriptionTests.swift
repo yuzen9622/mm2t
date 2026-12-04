@@ -69,11 +69,38 @@ private actor ConfigurationSpeakerSession: StreamingDiarizationSession {
 @Suite struct LiveTranscriptionTests {
     static let rate = 1000
 
-    @Test func breezeKeepsTheTailShortAndUsesAFullWindowForCatchUpOrStop() {
-        #expect(LiveTranscriber.breezeWindow(remaining: 10, finishing: false) == 4)
-        #expect(LiveTranscriber.breezeWindow(remaining: 12, finishing: false) == 10)
-        #expect(LiveTranscriber.breezeWindow(remaining: 31, finishing: false) == 30)
-        #expect(LiveTranscriber.breezeWindow(remaining: 13, finishing: true) == 30)
+    @Test func recordingWaitsForBothTracksAndPassesTheSameTrackText() async throws {
+        let files = try recording(mic: Self.tone(70, quietEnds: [31, 35]), remote: Self.tone(70, quietEnds: [32, 35]))
+        let stt = ContextSTT()
+        let live = LiveTranscriber(mic: files.mic, remote: files.remote, chain: TranscriptionChain([.init(.cloud, stt)]),
+                                   hints: [], scratch: files.directory.appending(path: "phrases"))
+        let result = try #require(await live.finish(mic: files.mic, remote: files.remote))
+        for track in [Track.me, .remote] {
+            let offsets = await stt.requests[track] ?? []
+            #expect(offsets.count == 2)
+            #expect(offsets.first?.previousText == nil)
+            #expect(offsets.last?.previousText == track.rawValue)
+            #expect(offsets.last?.recordingOffset == 34)
+        }
+        #expect(result.remote.words.map(\.range.start) == [0, 34.65])
+    }
+
+    @Test func movingTheWAVDoesNotRestartAnInMemoryLocalDecode() async throws {
+        let files = try recording(mic: Self.tone(42), remote: Array(repeating: 0, count: 42 * Self.rate))
+        let stt = HeldTrackSTT()
+        let live = LiveTranscriber(mic: files.mic, remote: files.remote, chain: TranscriptionChain([.init(.local, stt)]),
+                                   hints: [], scratch: files.directory.appending(path: "pieces"))
+        let advancing = Task { await live.advance() }
+        _ = await stt.started.wait()
+        await live.prepareForMove()
+        let moved = files.directory.appending(path: "saved.wav")
+        try FileManager.default.moveItem(at: files.mic, to: moved)
+        let finish = Task { await live.finish(mic: moved, remote: files.remote) }
+        await stt.release.open(true)
+        await advancing.value
+        let result = try #require(await finish.value)
+        #expect(result.me.words.count == 2)
+        #expect(await stt.calls == 2)
     }
 
     @Test func recordingUsesHostedRoutesWithoutSkippingOverALocalPreference() async throws {
@@ -510,4 +537,30 @@ struct LiveOutputRouteChangeTests {
 private struct TrackSTT: TrackTranscriber {
     func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords { .unlabeled([]) }
     func transcribeTracks(_ tracks: [[Float]], hints: [String]) async throws -> [[TimedWord]] { tracks.map { _ in [] } }
+}
+
+
+private actor ContextSTT: TranscriptionProvider {
+    var requests: [Track: [TranscriptionContext]] = [:]
+    func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
+        let context = try #require(TranscriptionContext.current)
+        requests[context.track, default: []].append(context)
+        return .unlabeled([TimedWord(context.track.rawValue, 0, 1)])
+    }
+}
+
+
+private actor HeldTrackSTT: TrackTranscriber {
+    let started = Gate<Bool>(), release = Gate<Bool>()
+    var calls = 0
+    func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords { .unlabeled([]) }
+    func transcribeTracks(_ tracks: [[Float]], hints: [String]) async throws -> [[TimedWord]] {
+        calls += 1
+        if calls == 1 {
+            await started.open(true)
+            _ = await release.wait()
+            try Task.checkCancellation()
+        }
+        return tracks.map { _ in [TimedWord("同一片", 0, 1)] }
+    }
 }

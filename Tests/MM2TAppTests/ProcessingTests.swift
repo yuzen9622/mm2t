@@ -345,7 +345,11 @@ import Testing
         let directory = recording.configuration.directory
 
         func writeTracks(seconds: Int) throws {
-            let samples = (0..<(16_000 * seconds)).map { Int16($0 % 32 < 16 ? 2200 : -2200) }
+            let samples = (0..<(16_000 * seconds)).map { frame -> Int16 in
+                // Both growing prefixes include a phrase ending every 32 seconds.
+                if frame % (32 * 16_000) >= 31 * 16_000 { return 0 }
+                return frame % 32 < 16 ? 2200 : -2200
+            }
             try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: samples), to: directory.appending(path: RecordingManifest.micFile))
             try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: Array(repeating: 0, count: samples.count)),
                                 to: directory.appending(path: RecordingManifest.remoteFile))

@@ -110,7 +110,7 @@ extension LocalTranscription: ProgressiveClipTranscriber {
     }
 
     /// Linear interpolation; recordings are already at Whisper's 16 kHz, so this is normally a pass-through.
-    static func resampled(_ samples: [Float], from rate: Int, to target: Int) -> [Float] {
+    package static func resampled(_ samples: [Float], from rate: Int, to target: Int) -> [Float] {
         guard rate != target, rate > 0, samples.count > 1 else { return samples }
         let step = Double(rate) / Double(target)
         let count = Int(Double(samples.count) / step)
