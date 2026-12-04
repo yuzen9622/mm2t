@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var defaults = UserDefaults.standard
             var recorder: any Recorder = LiveRecorder()
             var machine = MachineProfile.current
+            var credentials: any CredentialStoring = Self.credentials
+            var includesSummaries = true
             var fixture = false
             #if DEBUG
             if let isolated = try AssistantScenarioRunner.fixtureDefaults() { defaults = isolated; fixture = true }
@@ -26,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if fixture, let root = AssistantScenarioRunner.fixtureRoot, UserDefaults.standard.bool(forKey: "MM2TReplayAudio") {
                 recorder = MeetingAudioReplay(root: root)
+                includesSummaries = !UserDefaults.standard.bool(forKey: "MM2TReplayStopAfterDiarize")
+                let login = root.appending(path: "replay-login.json")
+                if let data = try? String(contentsOf: login, encoding: .utf8) {
+                    credentials = ReplayCredentials(login: Secret(data))
+                }
                 var settings = SettingsStore(defaults: defaults).settings
                 settings.localCaptionModel = UserDefaults.standard.string(forKey: "MM2TReplayCaptionModel")
                     .flatMap(LocalSpeechModel.init(rawValue:)) ?? .nemotron
@@ -34,15 +41,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     settings.localSpeechModel = model
                     settings.captionService = .local
                 }
+                if let service = UserDefaults.standard.string(forKey: "MM2TReplayTranscriptionModel").flatMap(TranscriptionService.init(rawValue:)),
+                   service == .qwenASR || service == .mm2t {
+                    settings.transcriptionService = service
+                    settings.captionService = .local
+                }
                 settings.liveCaptions = true
                 settings.captionTranslation = .off
                 settings.transcriptionLanguage = .auto
                 SettingsStore(defaults: defaults).settings = settings
             }
             #endif
-            app = try AppController.live(defaults: defaults, credentials: Self.credentials, signedInPage: signedIn,
+            app = try AppController.live(defaults: defaults, credentials: credentials, signedInPage: signedIn,
                                          calendars: fixture ? [] : nil, recordingTitle: String(localized: "Recording"),
-                                         recorder: recorder, permissions: LivePermissions(), shareWidget: !fixture, machine: machine)
+                                         recorder: recorder, permissions: LivePermissions(), shareWidget: !fixture, machine: machine, includesSummaries: includesSummaries)
             startupError = nil
         } catch {
             app = nil
@@ -128,3 +140,15 @@ func observeChanges(_ apply: @escaping @MainActor () -> Void) {
         Task { @MainActor in observeChanges(apply) }
     }
 }
+
+
+#if DEBUG
+/// An isolated replay can exercise account refresh without touching the user's Keychain.
+private final class ReplayCredentials: CredentialStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Credential: Secret]
+    init(login: Secret) { values = [.collabAccount: login] }
+    func read(_ credential: Credential) throws -> Secret? { lock.withLock { values[credential] } }
+    func save(_ secret: Secret, for credential: Credential) throws { lock.withLock { values[credential] = secret } }
+}
+#endif

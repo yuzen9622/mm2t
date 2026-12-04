@@ -29,7 +29,8 @@ enum ReplayBenchmarkRunner {
                 handle.write(data + Data("\n".utf8))
             }
         }
-        write("launched")
+        write("launched", ["service": app.settings.settings.transcriptionService.rawValue,
+                           "localModel": app.settings.settings.localSpeechModel?.rawValue ?? ""])
         let delay = UserDefaults.standard.object(forKey: "MM2TReplayStartDelay") as? Double ?? 30
         try? await Task.sleep(for: .seconds(delay))
         let started = root.appending(path: "replay-started"), ended = root.appending(path: "replay-ended")

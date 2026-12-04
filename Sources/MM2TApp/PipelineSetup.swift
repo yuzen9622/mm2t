@@ -110,14 +110,16 @@ public struct PipelineSetup: Sendable {
     public let catalog: any ProviderCatalog
     /// Renews the hosted token before it expires and after a 401; without it the stored token is used as is.
     public let account: CollabService?
+    private let includesSummaries: Bool
 
     public init(library: MeetingLibrary, voiceprints: VoiceprintStore, credentials: any CredentialStoring,
-                catalog: any ProviderCatalog, account: CollabService? = nil) {
+                catalog: any ProviderCatalog, account: CollabService? = nil, includesSummaries: Bool = true) {
         self.library = library
         self.voiceprints = voiceprints
         self.credentials = credentials
         self.catalog = catalog
         self.account = account
+        self.includesSummaries = includesSummaries
     }
 
     public static func hostedURL(_ apiURL: URL, job: String) -> URL {
@@ -136,7 +138,7 @@ public struct PipelineSetup: Sendable {
         case .ready(let provider): llm = provider
         case .needsSetup(let missing):
             llm = nil
-            if settings.summaryService != .mm2t { issues += missing }
+            if includesSummaries, settings.summaryService != .mm2t { issues += missing }
         }
 
         let models = catalog.localSpeakerModels()
@@ -160,8 +162,6 @@ public struct PipelineSetup: Sendable {
             transcription: TranscriptionChain(routes), llm: llm,
             thresholds: catalog.thresholds, vocabulary: vocabulary,
             runsConcurrently: true, transcribesConcurrently: true, micCleaner: EchoRemover(),
-            isSilentTrack: WAVFormat.isDigitalSilence))
-    }
             recordingRecognition: { id, mic, remote, hints in
                 guard let chain = LiveTranscriber.recordingChain(TranscriptionChain(routes)),
                       let rate = try? WAVFormat.read(mic, frames: 0..<1).sampleRate,
@@ -178,6 +178,8 @@ public struct PipelineSetup: Sendable {
                                              hostedMeeting: hosted ? id.description : nil, keepsPlayback: true)
                 return try await reader.recognizeSavedRecording()
             },
+            isSilentTrack: WAVFormat.isDigitalSilence))
+    }
 
     func transcriptionRoute(_ settings: AppSettings, accountURL: URL?,
                             hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> TranscriptionChain.Route? {
@@ -259,6 +261,7 @@ public struct PipelineSetup: Sendable {
 
     /// Text-only tasks need the selected LLM, independently of recording and speaker setup.
     public func buildLLM(_ settings: AppSettings, accountURL: URL? = nil) throws -> LLMBuild {
+        guard includesSummaries else { return .needsSetup([]) }
         let llm: (any LLMProvider)?
         switch settings.summaryService {
         case .claudeCLI, .codexCLI, .antigravityCLI:

@@ -136,7 +136,7 @@ public final class AppController {
         now: @escaping () -> Date = Date.init,
         endCountdown: Duration = CaptureController.endCountdown,
         recordingTitle: String = "Recording", collabConfiguration: CollabConfiguration? = nil,
-        collabSession: URLSession = .shared
+        includesSummaries: Bool = true, collabSession: URLSession = .shared
     ) throws {
         let folders = try MeetingFolders(file: paths.root.appending(path: "folders.json"))
         self.folders = folders
@@ -154,7 +154,7 @@ public final class AppController {
         collabAccount = account
         let accountURL = collabConfiguration?.apiURL
         let pipelineSetup = PipelineSetup(library: library, voiceprints: voiceprints, credentials: credentials, catalog: catalog,
-                                          account: account?.service)
+                                          account: account?.service, includesSummaries: includesSummaries)
         migrateVoiceprints = { progress in
             guard let models = catalog.localSpeakerModels() else { return }
             let migration = VoiceprintMigration(library: library, voiceprints: voiceprints, embedder: models.embedder)
@@ -366,7 +366,7 @@ public final class AppController {
         defaults: UserDefaults = .standard, credentials: any CredentialStoring = KeychainCredentialStore(),
         signedInPage: String = "mm2t", calendars: [any CalendarSource]? = nil, recordingTitle: String = "Recording",
         recorder: any Recorder = LiveRecorder(), permissions: any PermissionsProviding = LivePermissions(),
-        shareWidget: Bool = true, machine: MachineProfile = .current
+        shareWidget: Bool = true, machine: MachineProfile = .current, includesSummaries: Bool = true
     ) throws -> AppController {
         let paths = AppPaths.standard(defaults: defaults)
         let openBrowser: @Sendable (URL) async -> Void = { url in await MainActor.run { _ = NSWorkspace.shared.open(url) } }
@@ -400,7 +400,7 @@ public final class AppController {
                 return BrowserScripting.scriptableBrowsers.filter(running.contains).sorted()
             },
             widgetFile: shareWidget ? WidgetLink.snapshotFile() : nil,
-            recordingTitle: recordingTitle, collabConfiguration: CollabConfiguration.live())
+            recordingTitle: recordingTitle, collabConfiguration: CollabConfiguration.live(), includesSummaries: includesSummaries)
     }
 
     /// The on-device caption model to keep loaded, so captions start with the recording instead of after a model load.
