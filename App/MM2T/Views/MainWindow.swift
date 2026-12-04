@@ -170,6 +170,9 @@ struct MainWindow: View {
                     .transition(arrival)
             }
         }
+        .overlay {
+            if stage == .app { RecordingGlow(capture: app.capture) }
+        }
         .foregroundStyle(Palette.text)
         .font(Typo.body)
         .background(WindowChrome(close: windowClosed, shouldClose: shouldClose, layout: stage.layout, settled: settled))
