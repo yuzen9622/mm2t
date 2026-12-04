@@ -78,14 +78,21 @@ struct LivePage: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            if isPaused {
-                Icon("player-pause-filled", size: 13).foregroundStyle(Palette.orange).accessibilityLabel("Paused")
-            } else {
-                RecordingDot()
+            switch capture.state {
+            case .starting:
+                Text("Starting…").font(Typo.heading)
+            case .stopping:
+                Text("Saving…").font(Typo.heading)
+            default:
+                if isPaused {
+                    Icon("player-pause-filled", size: 13).foregroundStyle(Palette.orange).accessibilityLabel("Paused")
+                } else {
+                    RecordingDot()
+                }
+                Text(Duration.seconds(capture.meters.elapsed), format: .time(pattern: .minuteSecond))
+                    .font(Typo.heading)
+                    .monospacedDigit()
             }
-            Text(Duration.seconds(capture.meters.elapsed), format: .time(pattern: .minuteSecond))
-                .font(Typo.heading)
-                .monospacedDigit()
             if let name = capture.state.target?.name {
                 Text(verbatim: name).font(Typo.body).foregroundStyle(Palette.secondary).lineLimit(1)
             }

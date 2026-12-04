@@ -205,18 +205,11 @@ struct MainWindow: View {
             assistant.handoff(question)
             show(.meetings)
         }
-        .onChange(of: app.capture.state.isCapturing) { _, capturing in
-            if capturing { showSavedMeeting = false }
-            else {
-                showSavedMeeting = navigation.liveOpen
-                navigation.liveOpen = false
-            }
+        .onChange(of: app.capture.state) { _, state in
+            if case .failed = state { navigation.liveOpen = false }
         }
         .onChange(of: app.capture.lastSavedMeeting) { _, id in
-            if showSavedMeeting, let id {
-                showSavedMeeting = false
-                show(.meetings, meeting: id)
-            }
+            if navigation.liveOpen, let id { show(.meetings, meeting: id) }
         }
         .onChange(of: MainNavigation.shared.request, initial: true) { _, request in
             guard let request else { return }
@@ -361,21 +354,22 @@ struct MainWindow: View {
         }
     }
 
-    /// The live page shows only while a recording runs.
-    @State private var showSavedMeeting = false
-
     private func recordOrOpenLive() {
         if app.capture.state.isCapturing {
-            MainNavigation.shared.openLive()
+            MainNavigation.shared.liveOpen = true
         } else if app.capture.state == .idle {
-            Task {
-                await app.capture.startNow(title: String(localized: "Recording"))
-                if app.capture.state.isCapturing { MainNavigation.shared.openLive() }
-            }
+            MainNavigation.shared.liveOpen = true
+            Task { await app.capture.startNow(title: String(localized: "Recording")) }
         }
     }
 
-    private var showsLive: Bool { MainNavigation.shared.liveOpen && app.capture.state.isCapturing }
+    private var showsLive: Bool {
+        guard MainNavigation.shared.liveOpen else { return false }
+        switch app.capture.state {
+        case .starting, .recording, .paused, .endingSoon, .stopping: return true
+        default: return false
+        }
+    }
 
     /// A flat column at the window's edge, set apart from the content by tone alone.
     private var sidebar: some View {
