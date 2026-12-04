@@ -29,7 +29,7 @@ import Testing
         #expect(meeting.platform == .googleMeet)
 
         var hover = NotchHover.outside
-        hover.pointerChanged(inside: true)
+        hover.pointerChanged(inside: true, alreadyOpen: true)
         #expect(hover == .inside)
         await world.capture.startPrompted()
         #expect(world.capture.state.isCapturing)
@@ -40,7 +40,18 @@ import Testing
         #expect(world.capture.state.isCapturing)
         hover.pointerChanged(inside: false)
         hover.pointerChanged(inside: true)
+        #expect(hover == .pending)
+        hover.dwellCompleted()
         #expect(hover == .inside)
+    }
+
+    @Test func crossingTheRestingIslandDoesNotOpenIt() {
+        var hover = NotchHover.outside
+        hover.pointerChanged(inside: true)
+        #expect(hover == .pending)
+        hover.pointerChanged(inside: false)
+        hover.dwellCompleted()
+        #expect(hover == .outside)
     }
 
     @Test func aDismissedMeetingDoesNotPromptAgainUntilItHasReallyEnded() async throws {
