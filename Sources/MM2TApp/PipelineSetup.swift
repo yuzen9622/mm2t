@@ -28,12 +28,11 @@ public enum HostedPlanJob: String, CaseIterable, Sendable {
 }
 
 public enum OfflineModel: String, Hashable, Sendable, CaseIterable {
-    case transcription, parakeet, nemotron, breezeCoreML, whisperCPU, qwenASR
+    case transcription, parakeet, nemotron, whisperCPU, qwenASR
 
     public init(_ speech: LocalSpeechModel) {
         switch speech {
         case .whisperCPU: self = .whisperCPU
-        case .breezeCoreML: self = .breezeCoreML
         case .breeze: self = .transcription
         case .parakeet: self = .parakeet
         case .nemotron: self = .nemotron

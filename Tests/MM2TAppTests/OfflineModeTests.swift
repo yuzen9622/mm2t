@@ -48,7 +48,7 @@ import Testing
         let world = try World()
         let setup = world.app.setup
         #expect(setup.captionModelChoices == [.parakeet, .nemotron])
-        for choice in [LocalSpeechModel.breeze, .breezeCoreML] {
+        for choice in [LocalSpeechModel.breeze] {
             #expect(setup.speechModelChoices.contains(choice))
             await setup.selectSpeechModel(choice, for: \.localCaptionModel).value
             #expect(world.app.settings.settings.effectiveCaptionModel == nil)
@@ -56,32 +56,10 @@ import Testing
         }
     }
 
-    @Test func choosingCoreMLPreparesTheCompletedDownloadAndCanRetryWithoutDownloadingAgain() async throws {
-        let world = try World()
-        let installer = try #require(world.offlineInstallers[.breezeCoreML])
-        var attempts = 0
-        let setup = SetupModel(permissions: world.permissions, installer: world.speakerInstaller,
-            offlineInstallers: world.offlineInstallers, translationInstaller: { _, _ in world.translationInstaller },
-            suitability: world.app.setup.suitability, credentials: world.credentials, validator: world.validator,
-            settings: world.app.settings, runningBrowsers: { [] }, prepareCoreML: {
-                #expect(installer.isDownloaded)
-                attempts += 1
-                if attempts == 1 { throw FakeInstaller.Failed() }
-            }, checkSetup: { [] })
-        await setup.selectSpeechModel(.breezeCoreML, for: \.localSpeechModel).value
-        #expect(setup.offlineModels[.breezeCoreML] == .downloaded)
-        #expect(setup.coreMLPreparationError != nil)
-        await setup.selectSpeechModel(.breezeCoreML, for: \.localSpeechModel).value
-        #expect(attempts == 2 && installer.downloads.get == 1)
-        #expect(!setup.preparingCoreML && setup.coreMLPreparationError == nil)
-        #expect(world.app.settings.settings.localCaptionModel == nil)
-        #expect(setup.speechModelChoices.contains(.breezeCoreML))
-    }
-
-    @Test func olderLocalConfigurationKeepsCoreMLForTranscriptsAndUsesNemotronCaptions() throws {
+    @Test func olderLocalConfigurationUsesQ8ForTranscriptsAndUsesNemotronCaptions() throws {
         let before = Data(#"{"transcriptionOrder":["local"],"hasCompletedOnboarding":true}"#.utf8)
         let migrated = try JSONDecoder().decode(AppSettings.self, from: before)
-        #expect(migrated.localSpeechModel == .breezeCoreML && migrated.effectiveCaptionModel == .nemotron)
+        #expect(migrated.localSpeechModel == .breeze && migrated.effectiveCaptionModel == .nemotron)
         #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(migrated)) == migrated)
         let fresh = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
         #expect(fresh.effectiveCaptionModel == nil)
@@ -93,7 +71,7 @@ import Testing
         defaults.set(data, forKey: SettingsStore.key)
         let machine = MachineProfile(isAppleSilicon: true, memoryBytes: 16 << 30)
         let migrated = SettingsStore(defaults: defaults, machine: machine, installedBreeze: false)
-        #expect(migrated.settings.localSpeechModel == .breezeCoreML && migrated.settings.localCaptionModel == nil)
+        #expect(migrated.settings.localSpeechModel == .breeze && migrated.settings.localCaptionModel == nil)
         let reopened = SettingsStore(defaults: defaults, machine: machine, installedBreeze: true)
         #expect(reopened.settings.localCaptionModel == .nemotron)
         defaults.set(data, forKey: SettingsStore.key)

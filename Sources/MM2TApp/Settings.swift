@@ -235,12 +235,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 let transcript = try legacy.decodeIfPresent(LocalSpeechModel.self, forKey: .localSpeechModel)
                 let caption = try legacy.decodeIfPresent(LocalSpeechModel.self, forKey: .localCaptionModel)
                 let oldLocal = transcript == nil && caption == nil && chose == nil && oldOrder?.contains(.local) == true
-                localSpeechModel = transcript ?? (oldLocal ? .breezeCoreML : nil)
+                localSpeechModel = transcript ?? (oldLocal ? .breeze : nil)
                 speechModels.captions = caption
                 // With the shared flag, choosing one model also exposed the other field's Breeze default.
-                if chose == true, (caption ?? transcript) != localSpeechModel, decoder.userInfo[Self.installedBreeze] as? Bool == false {
+                let oldTranscript = try legacy.decodeIfPresent(String.self, forKey: .localSpeechModel)
+                if chose == true, ((caption ?? transcript) != localSpeechModel || oldTranscript == "breezeCoreML"), decoder.userInfo[Self.installedBreeze] as? Bool == false {
                     if localCaptionModel == .breeze { localCaptionModel = nil }
-                    if localSpeechModel == .breeze { localSpeechModel = nil }
+                    if localSpeechModel == .breeze, oldTranscript != "breezeCoreML" { localSpeechModel = nil }
                 }
                 localCaptionModel = speechModels.captions
             }

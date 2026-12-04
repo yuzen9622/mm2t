@@ -121,8 +121,8 @@ import Testing
         let world = try World(keys: false, collabConfiguration: hasAccountURL ? .init(apiURL: api, webURL: api) : nil)
         world.app.settings.settings = AppSettings()
         world.app.settings.settings.transcriptionService = .mm2t
-        world.app.settings.settings.localSpeechModel = .breezeCoreML
-        world.catalog.offlineDownloaded[.breezeCoreML]?.set(true)
+        world.app.settings.settings.localSpeechModel = .breeze
+        world.catalog.offlineDownloaded[.transcription]?.set(true)
         world.app.setup.recheck()
         #expect(world.app.setup.issues.isEmpty)
 
@@ -152,8 +152,8 @@ import Testing
 
         world.app.settings.settings = AppSettings()
         world.app.settings.settings.transcriptionService = .mm2t
-        world.app.settings.settings.localSpeechModel = .breezeCoreML
-        world.catalog.offlineDownloaded[.breezeCoreML]?.set(true)
+        world.app.settings.settings.localSpeechModel = .breeze
+        world.catalog.offlineDownloaded[.transcription]?.set(true)
         var older = try await world.recordedMeeting(title: "較早")
         let newer = try await world.recordedMeeting(title: "較晚")
         older.metadata.startedAt = newer.metadata.startedAt.addingTimeInterval(-60)
@@ -216,8 +216,8 @@ import Testing
         let world = try World(keys: false, collabConfiguration: .init(apiURL: api, webURL: api))
         world.app.settings.settings = AppSettings()
         world.app.settings.settings.transcriptionService = .mm2t
-        world.app.settings.settings.localSpeechModel = .breezeCoreML
-        world.catalog.offlineDownloaded[.breezeCoreML]?.set(true)
+        world.app.settings.settings.localSpeechModel = .breeze
+        world.catalog.offlineDownloaded[.transcription]?.set(true)
         let meeting = try await world.recordedMeeting()
         try world.credentials.save(Secret(#"{"apiURL":"https://deferred.example.test","tokens":{"accessToken":"new-token","refreshToken":"new-refresh"}}"#), for: .collabAccount)
         world.catalog.llm.failNext.set(["summarize"])
@@ -247,7 +247,7 @@ import Testing
         let world = try World(keys: false)
         world.app.settings.settings = AppSettings()
         world.app.settings.settings.transcriptionService = .mm2t
-        world.app.settings.settings.localSpeechModel = .breezeCoreML
+        world.app.settings.settings.localSpeechModel = .breeze
         let meeting = try await world.recordedMeeting()
         #expect(world.queue.jobs[meeting.id] == .needsSetup([.transcriptionServiceNotConfigured(.mm2t)]))
         #expect(meeting.status == .pending(next: .transcribe))

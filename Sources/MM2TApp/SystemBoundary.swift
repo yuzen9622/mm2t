@@ -108,7 +108,6 @@ public final class LiveProviderCatalog: ProviderCatalog {
     public let translationModels: TranslationModels
     private let speakerModels: LocalSpeakerModels
     private let cpu: WhisperCpp
-    private let coreML: LocalTranscription
     private let nemotron: NemotronModels
     private let machine: MachineProfile
     private let transcription: WhisperCpp
@@ -125,7 +124,6 @@ public final class LiveProviderCatalog: ProviderCatalog {
         self.transcriptionModel = transcriptionModel
         self.translationModels = translationModels
         cpu = .cpu(folder: LocalSpeechModel.whisperCPU.snapshot(in: models.directory).directory)
-        coreML = LocalTranscription(model: .breeze(in: models.directory))
         nemotron = NemotronModels(directory: LocalSpeechModel.nemotron.snapshot(in: models.directory).directory)
         transcription = .breeze(folder: transcriptionModel.snapshot.directory)
         let embedder = VoiceprintEmbedder(models: models)
@@ -163,7 +161,7 @@ public final class LiveProviderCatalog: ProviderCatalog {
         guard model.isSupported(on: machine) else { return nil }
         switch model {
         case .whisperCPU: return model.snapshot(in: models.directory).isDownloaded ? WindowedStreamingTranscription(cpu) : nil
-        case .breeze, .breezeCoreML: return nil
+        case .breeze: return nil
         case .parakeet:
             guard model.snapshot(in: models.directory).isDownloaded else { return nil }
             return WindowedStreamingTranscription(parakeet)
@@ -187,7 +185,6 @@ public final class LiveProviderCatalog: ProviderCatalog {
         guard model.isSupported(on: machine) else { return nil }
         switch model {
         case .whisperCPU: return model.snapshot(in: models.directory).isDownloaded ? cpu.speaking(language) : nil
-        case .breezeCoreML: return model.snapshot(in: models.directory).isDownloaded ? coreML.speaking(language) : nil
         case .breeze: return transcriptionModel.snapshot.isDownloaded ? transcription.speaking(language) : nil
         case .parakeet:
             guard model.snapshot(in: models.directory).isDownloaded else { return nil }

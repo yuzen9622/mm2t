@@ -594,15 +594,7 @@ struct OfflineModelView: View {
             }
         }
         switch setup.offlineModels[model] ?? .notDownloaded {
-        case .downloaded:
-            if model == .breezeCoreML, setup.preparingCoreML {
-                HStack { ProgressView().controlSize(.small); Text("Preparing Breeze Core ML…") }
-            } else if model == .breezeCoreML, let error = setup.coreMLPreparationError {
-                HStack {
-                    Text(error)
-                    PillButton("Retry", icon: "refresh") { Task { await setup.prepareInstalledCoreML() } }
-                }
-            }
+        case .downloaded: EmptyView()
         case .downloading(let fraction):
             VStack(alignment: .leading, spacing: 8) {
                 Text("Downloading \(size)")

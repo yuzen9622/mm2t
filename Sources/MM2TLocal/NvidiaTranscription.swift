@@ -6,22 +6,30 @@ import MM2TCore
 import MM2TProviders
 
 public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
-    case breeze, breezeCoreML, parakeet, nemotron, whisperCPU
+    case breeze, parakeet, nemotron, whisperCPU
+
+    public init(from decoder: any Swift.Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        let raw = try value.decode(String.self)
+        guard let model = Self(rawValue: raw == "breezeCoreML" ? "breeze" : raw) else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown local speech model")
+        }
+        self = model
+    }
 
     public func isSupported(on machine: MachineProfile) -> Bool {
         switch self {
         case .whisperCPU: true
         case .breeze: machine.isAppleSilicon  // The helper runs as a separate arm64 process.
-        case .breezeCoreML, .parakeet, .nemotron: machine.isAppleSilicon && !machine.isTranslated
+        case .parakeet, .nemotron: machine.isAppleSilicon && !machine.isTranslated
         }
     }
 
-    public var isBreeze: Bool { self == .breeze || self == .breezeCoreML }
+    public var isBreeze: Bool { self == .breeze }
 
     public var name: String {
         switch self {
         case .whisperCPU: "Whisper Base (CPU)"
-        case .breezeCoreML: "Breeze-ASR-25 Core ML"
         case .breeze: "Breeze-ASR-25"
         case .parakeet: "Parakeet TDT v3"
         case .nemotron: "Nemotron 3.5 Multilingual"
@@ -34,7 +42,6 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
             return ModelSnapshot(directory: models.appending(path: "transcription/whisper-base-cpu"),
                 sources: [HubFiles(repo: "ggerganov/whisper.cpp", revision: "5359861c739e955e79d9a303bcbc70fb988958b1",
                                    paths: [WhisperCpp.cpuModelFile])], approximateBytes: 147_951_465)
-        case .breezeCoreML: return LocalTranscriptionModel.breeze(in: models).snapshot
         case .breeze: return LocalTranscriptionModel.breezeGGML(in: models).snapshot
         case .parakeet:
             return ModelSnapshot(directory: models.appending(path: "transcription/parakeet-v3"),
