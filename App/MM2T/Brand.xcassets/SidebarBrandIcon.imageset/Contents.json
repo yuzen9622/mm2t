@@ -1,0 +1,25 @@
+{
+  "images": [
+    {
+      "filename": "mm2t-icon-transparent.png",
+      "idiom": "universal"
+    },
+    {
+      "filename": "mm2t-icon-transparent-light.png",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "template-rendering-intent": "original"
+  },
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

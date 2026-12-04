@@ -374,14 +374,18 @@ struct MainWindow: View {
     /// A flat column at the window's edge, set apart from the content by tone alone.
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage)
+            HStack(spacing: 4) {
+                Image("SidebarBrandIcon")
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 30, height: 30)
-                    .accessibilityHidden(true)
-                Text(verbatim: "mm2t").font(Typo.heading)
+                Image("SidebarWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 16)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "mm2t"))
             .padding(.horizontal, 6)
             .padding(.bottom, 18)
 
