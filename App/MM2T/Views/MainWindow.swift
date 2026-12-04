@@ -281,19 +281,21 @@ struct MainWindow: View {
                         : proxy.size.width
                     let columnStart = (proxy.size.width - column) / 2
                     let inset = collapsed ? max(0, Self.collapsedChromeEnd - columnStart - 24) : 0
-                    content
-                        .frame(width: column)
-                        .frame(maxHeight: .infinity)
-                        .overlay(alignment: .topLeading) { title(inset: inset).opacity(showsLive ? 0 : 1) }
-                        .environment(\.headerLeadingInset, inset)
-                        .overlay {
-                            if showsLive {
-                                LivePage(app: app, collapse: { navigation.liveOpen = false })
-                                    .entrance(from: .bottom, distance: 12)
-                            }
+                    Group {
+                        if showsLive {
+                            LivePage(app: app, collapse: { navigation.liveOpen = false })
+                                .environment(\.headerLeadingInset, collapsed ? Self.collapsedChromeEnd - 24 : 0)
+                                .entrance(from: .bottom, distance: 12)
+                        } else {
+                            content
+                                .frame(width: column)
+                                .frame(maxHeight: .infinity)
+                                .overlay(alignment: .topLeading) { title(inset: inset) }
+                                .environment(\.headerLeadingInset, inset)
                         }
-                        .motion(Motion.page, value: showsLive)
-                        .frame(maxWidth: .infinity)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .motion(Motion.page, value: showsLive)
                 }
                 .background(Palette.window)
                 .clipped()
@@ -304,7 +306,7 @@ struct MainWindow: View {
                     HStack(spacing: 4) {
                         IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { navigation.sidebarCollapsed = false }
                         CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
-                                            openLive: { navigation.openLive() })
+                                            action: recordOrOpenLive)
                     }
                     .padding(.leading, Self.trafficLightsEnd)
                     .padding(.top, Self.trafficLightsMidY - 16)
@@ -359,6 +361,17 @@ struct MainWindow: View {
     /// The live page shows only while a recording runs.
     @State private var showSavedMeeting = false
 
+    private func recordOrOpenLive() {
+        if app.capture.state.isCapturing {
+            MainNavigation.shared.openLive()
+        } else if app.capture.state == .idle {
+            Task {
+                await app.capture.startNow(title: String(localized: "Recording"))
+                if app.capture.state.isCapturing { MainNavigation.shared.openLive() }
+            }
+        }
+    }
+
     private var showsLive: Bool { MainNavigation.shared.liveOpen && app.capture.state.isCapturing }
 
     /// A flat column at the window's edge, set apart from the content by tone alone.
@@ -377,7 +390,7 @@ struct MainWindow: View {
 
             RecordButton(capture: app.capture, mode: Binding(
                 get: { app.settings.settings.recordingMode },
-                set: { app.settings.settings.recordingMode = $0 }), openLive: { MainNavigation.shared.openLive() })
+                set: { app.settings.settings.recordingMode = $0 }), action: recordOrOpenLive)
                 .padding(.bottom, 18)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -917,16 +930,13 @@ struct EmptyState: View {
 private struct RecordButton: View {
     let capture: CaptureController
     @Binding var mode: RecordingMode
-    let openLive: () -> Void
+    let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         let idle = capture.state == .idle
         HStack(spacing: 0) {
-            Button {
-                if capture.state.isCapturing { openLive() }
-                else { Task { await capture.startNow(title: String(localized: "Recording")) } }
-            } label: {
+            Button(action: action) {
                 HStack(spacing: 8) {
                     if idle {
                         Icon(mode == .online ? "video" : "users", size: 16)
@@ -993,15 +1003,12 @@ extension EnvironmentValues {
 private struct CompactRecordButton: View {
     let capture: CaptureController
     let mode: RecordingMode
-    let openLive: () -> Void
+    let action: () -> Void
 
     var body: some View {
         let recording = capture.state.isCapturing
         IconButton(recording ? "Recording" : "Start Recording", icon: mode == .online ? "video" : "users",
-                   isOn: recording, tint: Palette.orange) {
-            if recording { openLive() }
-            else { Task { await capture.startNow(title: String(localized: "Recording")) } }
-        }
+                   isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
     }
 }

@@ -12,6 +12,8 @@ struct LivePage: View {
     @State private var follow = AssistantFollowScroll()
     @Environment(\.controlActiveState) private var activeState
 
+    @Environment(\.headerLeadingInset) private var headerLeadingInset
+
     private var capture: CaptureController { app.capture }
     private var captions: LiveCaptions { app.capture.captions }
 
@@ -48,6 +50,7 @@ struct LivePage: View {
                 captionBody
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.window)
         .onChange(of: MainNavigation.shared.collaborationRequest) { selected = .shared }
         .onChange(of: showingCaptionsInKeyWindow, initial: true) {
@@ -96,6 +99,7 @@ struct LivePage: View {
             IconButton("Collapse to Capsule", icon: "arrows-diagonal-minimize-2", action: collapse)
         }
         .padding(.horizontal, 24)
+        .padding(.leading, headerLeadingInset)
         .frame(height: 60)
         .zIndex(1)
     }
