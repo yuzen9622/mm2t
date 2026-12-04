@@ -6,18 +6,29 @@
 
 ## [Unreleased]
 
-### Added
-
-- 自備 API 金鑰時，會後轉錄與即時字幕新增 Grok、Soniox 和 Microsoft Azure Speech。摘要與助理新增 OpenAI、Claude、Grok、DeepSeek 和 Qwen。三項功能可分別選擇供應商。
-
 ### Changed
 
 - 本機 Breeze-ASR-25 改用 whisper.cpp 在 GPU 上執行 8 位元模型。模型下載量從約 3.1 GB 降為約 1.7 GB，已安裝舊版 Breeze 的使用者需要重新下載。Breeze 用於逐字稿，即時字幕可另選 Nemotron 等模型。
 - Breeze 在錄音期間從每段第 30 秒開始尋找麥克風與遠端都停頓的位置，最晚在第 40 秒切片。下一片沿用同一音軌的辨識前文，並保留短促插話。以 78 句、1,209 字的華語錄音實測，漏字從 128 字降至 98 字，字元錯誤率從 17.45% 降至 15.22%。
 - M4 MacBook Air 使用 Nemotron 即時字幕與 Breeze 逐字稿，原速回放 60 分鐘雙軌錄音，單次實測從停止錄音到逐字稿存檔與說話者分群完成為 8.68 秒。
 - 本機轉錄會先略過沒有人說話的段落，縮短辨識時間，也減少在靜音處憑空產生文字。
+
+## [1.1.0] - 2026-12-01
+
+### Added
+
+- 自備 API 金鑰時，會後轉錄與即時字幕新增 Grok、Soniox 和 Microsoft Azure Speech。摘要與助理新增 OpenAI、Claude、Grok、DeepSeek 和 Qwen。三項功能可分別選擇供應商。
+- 登入後可將會議移入雲端資料夾，在同一帳號的 Mac 之間同步逐字稿、摘要與待辦，並在帳號設定查看雲端空間用量。錄音與聲紋保留在本機。
+- 各方案皆可在每月額度內主持協作房間。錄音時可從膠囊點選「開始共享」，並在共享前查看本月用量。
+- 會後轉錄新增本機 Qwen3-ASR 1.7B Q8，可在設定中下載模型並選用。
+- 摘要與助理可選用已在 Mac 登入的 Claude Code CLI、Codex CLI 或 Antigravity CLI。
+- 設定新增儲存空間用量，可查看錄音、模型及 App 資料的總用量，並在 Finder 開啟資料夾。
+
+### Changed
+
 - 「模型與服務」將服務設定整理為「我的方案」、「轉錄」、「摘要」、「OpenAI 的 LLM 伺服器」與「轉錄伺服器」。點進「轉錄」或「摘要」後，使用 App 既有的下拉選單選擇供應商，再填入金鑰。
 - 「一般」裡的「即時字幕服務」提供「自動」、「本機」與「雲端服務」三種模式。選擇「雲端服務」後可指定字幕供應商。
+- 使用 mm2t 方案提問時，若觸及 AI 使用限制，提示會引導你到帳號設定查看本月提問用量。
 
 ## [1.0.1] - 2026-11-30
 
@@ -244,7 +255,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/yuzen9622/mm2t/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/yuzen9622/mm2t/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/yuzen9622/mm2t/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/yuzen9622/mm2t/compare/v0.4.0...v0.5.0
