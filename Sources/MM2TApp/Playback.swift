@@ -99,8 +99,8 @@ public final class TwoTrackPlayer: MeetingPlayback {
             status = .unavailable
             return
         }
-        install(PlaybackAudio(mic: found.kept ?? mic, remote: remote))
-        guard found.kept == nil, status == .ready else { return }
+        await install(PlaybackAudio(mic: found.kept ?? mic, remote: remote), request: request)
+        guard loadID == request, found.kept == nil, status == .ready else { return }
         // Removing the echo reads the whole recording, minutes of work for a long one. The tracks
         // play as recorded until it is done, and the result is kept so it happens once a meeting.
         cleaning = Task { [weak self] in
@@ -108,16 +108,17 @@ public final class TwoTrackPlayer: MeetingPlayback {
                 PlaybackAudio.prepare(mic: mic, remote: remote)
             }.value
             guard let self, self.loadID == request, prepared.mic != mic else { return }
-            self.install(prepared)
+            await self.install(prepared, request: request)
         }
     }
 
     /// Replaces the tracks being played, keeping the playhead where it is.
-    private func install(_ audio: PlaybackAudio) {
+    private func install(_ audio: PlaybackAudio, request: UUID) async {
+        let ready = await Self.preparePlayers(audio)
+        guard loadID == request else { return }
         let time = currentTime, wasPlaying = isPlaying
         players.forEach { $0.stop() }
-        players = [audio.mic, audio.remote].compactMap { try? AVAudioPlayer(contentsOf: $0) }
-        players.forEach { $0.prepareToPlay() }
+        players = ready
         // The longer track ends last; when it does, playback is over.
         players.max { $0.duration < $1.duration }?.delegate = finish
         duration = players.map(\.duration).max() ?? 0
@@ -127,6 +128,13 @@ public final class TwoTrackPlayer: MeetingPlayback {
         } else {
             seek(to: time)
         }
+    }
+
+    // Opening both files and preparing the output device can block during the save-to-detail transition.
+    @concurrent private static func preparePlayers(_ audio: PlaybackAudio) async -> sending [AVAudioPlayer] {
+        let players = [audio.mic, audio.remote].compactMap { try? AVAudioPlayer(contentsOf: $0) }
+        players.forEach { $0.prepareToPlay() }
+        return players
     }
 
     public func play(from time: TimeInterval) {
