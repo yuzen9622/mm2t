@@ -34,9 +34,7 @@ vec3 palette(float k, float darkMode) {
 
 // Shape the recording light into swells before sampling it with the same halftone material.
 float recordingLight(vec2 c, vec2 extent, float clock, vec2 wander, vec2 sound) {
-  const float corner = 54.0;
-  vec2 q = abs(c - extent * 0.5) - (extent * 0.5 - corner);
-  float inward = corner - length(max(q, vec2(0.0))) - min(max(q.x, q.y), 0.0);
+  float inward = extent.y - c.y;
 
   vec2 uv = c / 145.0;
   vec2 warp = vec2(noise(uv * 0.6 + vec2(clock * 0.06, 8.4)),
@@ -74,8 +72,7 @@ float onboardingLight(vec2 c, vec2 extent, float clock, vec2 cursor, float stren
 
 vec4 waveField(vec2 p, vec2 extent, float clock, float darkMode, vec2 cursor, float strength,
                float border, vec2 wander, vec2 sound) {
-  vec2 inset = min(p, extent - p);
-  if (border > 0.5 && min(inset.x, inset.y) > 144.0) return vec4(0.0);
+  if (border > 0.5 && extent.y - p.y > 144.0) return vec4(0.0);
   const float pitch = 9.0;
   float row = floor(p.y / pitch);
   float shift = mod(row, 2.0) * 0.5 * pitch;
