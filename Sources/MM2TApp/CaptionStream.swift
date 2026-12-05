@@ -35,7 +35,7 @@ public actor CaptionStream {
     private var flushPending = false
     private var sessionNumber = 0
     private var waitingForClose = false
-    private var pending: [Float] = []
+    private var pending: ArraySlice<Float> = []
 
     public init(provider: any StreamingTranscriptionProvider, languageCode: String?, hints: [String],
                 captions: LiveCaptions, retainHostedLease: @escaping @MainActor @Sendable () -> Bool = { false },
@@ -133,15 +133,29 @@ public actor CaptionStream {
             var plannedHandoff = false
             do {
                 let previous = await captions.segments.last?.text
-                let session = try await provider.open(StreamingTranscriptionRequest(
-                    languageCode: languageCode, hints: hints, sampleRate: sampleRate, previousText: previous))
+                let request = StreamingTranscriptionRequest(
+                    languageCode: languageCode, hints: hints, sampleRate: sampleRate, previousText: previous)
+                let session: any StreamingTranscriptionSession
+                let isLocal: Bool
+                if let chain = provider as? StreamingTranscriptionChain {
+                    let opened = try await chain.openWithSource(request)
+                    session = opened.session
+                    isLocal = opened.source == .local
+                } else {
+                    session = try await provider.open(request)
+                    isLocal = false
+                }
                 guard isCurrent(run) else {
                     if isStopped { await session.discard() } else { await session.close() }
                     return
                 }
                 let opened = now()
                 let rotating = session is any RotatingCaptionSession
-                if !rotating { pending = [] }
+                if rotating {
+                    trimBuffer(seconds: 15)
+                } else if !isLocal {
+                    pending = []
+                }
                 sessionNumber += 1
                 waitingForClose = false
                 connection = session
@@ -194,14 +208,16 @@ public actor CaptionStream {
         guard runTask != nil, !isPaused, !isStopped else { return }
         pending += samples
         guard connection != nil, !waitingForClose else {
-            trimBuffer()
+            // Core ML can take longer than a socket rotation to cold-load. At 16 kHz
+            // one minute of mono Float samples occupies about 3.8 MB.
+            trimBuffer(seconds: sessionNumber == 0 ? 60 : 15)
             return
         }
         await drain(generation)
     }
 
-    private func trimBuffer() {
-        let excess = pending.count - 15 * sampleRate
+    private func trimBuffer(seconds: Int = 15) {
+        let excess = pending.count - seconds * sampleRate
         if excess > 0 { pending.removeFirst(excess) }
     }
 
@@ -228,7 +244,7 @@ public actor CaptionStream {
                 } else if let connection, !(connection is any RotatingCaptionSession) {
                     continue
                 }
-                pending.insert(contentsOf: chunk, at: 0)
+                pending.insert(contentsOf: chunk, at: pending.startIndex)
                 trimBuffer()
                 flushPending = true
             } catch {

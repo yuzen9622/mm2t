@@ -114,7 +114,7 @@ struct CollabLiveE2E {
             let models = root.appending(path: "models")
             let setup = PipelineSetup(library: MeetingLibrary(root: root), voiceprints: try VoiceprintStore(fileURL: root.appending(path: "voiceprints.json")),
                 credentials: credentials, catalog: LiveProviderCatalog(models: DiarizationModels(directory: models),
-                    transcriptionModel: .breezeMLX(in: models), translationModels: TranslationModels(directory: models, directions: [])),
+                    transcriptionModel: .breezeGGML(in: models), translationModels: TranslationModels(directory: models, directions: [])),
                 account: account.service)
             var settings = AppSettings()
             settings.summaryService = .mm2t

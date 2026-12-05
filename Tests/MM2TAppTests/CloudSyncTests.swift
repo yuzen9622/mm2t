@@ -231,7 +231,11 @@ import zlib
         #expect(!(await world.library.hasAudio(pulled)))
         #expect(world.todos.isDone(TodoStatus.id(meeting: meeting.id, index: 1)))
         #expect(world.reloads == 1)
-        #expect(await world.server.requests.last?.path == ["meetings", meeting.id.description])
+        let requests = await world.server.requests
+        let meetingRequests = requests.filter { $0.path == ["meetings", meeting.id.description] }
+        #expect(meetingRequests.map(\.method) == ["PUT", "GET"])
+        let download = try #require(requests.lastIndex { $0.path == ["meetings", meeting.id.description] })
+        #expect(requests.dropFirst(download + 1).allSatisfy { $0.method == "GET" && $0.path == ["changes"] })
         #expect(world.sync.status(of: meeting.id) == .synced)
     }
 

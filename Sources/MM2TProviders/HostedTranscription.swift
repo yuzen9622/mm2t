@@ -70,6 +70,11 @@ public struct HostedTranscription: TranscriptionProvider {
         await leases.canParallelizeTail(of: meeting, through: seconds)
     }
 
+    public func suppressesTrackBleed(for meeting: String) async throws -> Bool {
+        let id = try await leases.lease(for: meeting) { try await open(meeting: meeting) }
+        return await leases.suppressesTrackBleed(id)
+    }
+
     public func releaseRecording(_ meeting: String) async { await leases.releaseRecording(meeting) }
 
     public func finishSession(meeting: String) async {
@@ -83,10 +88,10 @@ public struct HostedTranscription: TranscriptionProvider {
         let offset = TranscriptionContext.current?.recordingOffset
         if offset != nil { await leases.beginRecording(key) }
         let recording = await leases.isRecording(key)
-        let seconds = recording ? Self.recordingPieceSeconds : await leases.offlineWindow(for: key, preferred: pieceSeconds)
+        let seconds = offset != nil ? 40 : recording ? Self.recordingPieceSeconds : await leases.offlineWindow(for: key, preferred: pieceSeconds)
         let pieces = try HostedPieces(audio, seconds: seconds)
         guard !pieces.starts.isEmpty else { return [] }
-        let form = Form(languageCode: languageCode, hints: hints)
+        let form = Form(languageCode: languageCode, hints: hints, previousText: TranscriptionContext.current?.previousText)
         var words: [Int: [TimedWord]] = [:]
         var limited: ProviderError?
         try await withThrowingTaskGroup(of: (Int, [TimedWord]?).self) { group in
@@ -123,7 +128,9 @@ public struct HostedTranscription: TranscriptionProvider {
     private struct Form: Sendable {
         let languageCode: String?
         let vocabulary: String?
-        init(languageCode: String?, hints: [String]) {
+        let previousText: String?
+        init(languageCode: String?, hints: [String], previousText: String?) {
+            self.previousText = previousText
             self.languageCode = languageCode
             let terms = hints.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             vocabulary = terms.isEmpty ? nil : (try? JSONEncoder().encode(terms)).map { String(decoding: $0, as: UTF8.self) }
@@ -166,6 +173,7 @@ public struct HostedTranscription: TranscriptionProvider {
             let lease = try await leases.lease(for: piece.meeting) { try await open(meeting: piece.meeting) }
             let response = try await authorization.send(session) { token in
                 var multipart = MultipartForm()
+                if let previous = form.previousText { multipart.add("previous_text", previous) }
                 if let code = form.languageCode { multipart.add("language", code) }
                 if let vocabulary = form.vocabulary { multipart.add("vocabulary", vocabulary) }
                 multipart.addFile("file", filename: "piece.m4a", mimeType: "audio/mp4", data: audio)
@@ -329,6 +337,7 @@ struct HostedPieces: Sendable {
 
 struct HostedSessionFeatures: Decodable, Sendable {
     let liveCaptions: Bool
+    let suppressTrackBleed: Bool?
 }
 
 /// The plan's leases on this Mac, and what each meeting's pieces got back. One lives for the app's
@@ -364,6 +373,7 @@ public actor HostedLeases {
 
     private var sessionFeatures: [String: HostedSessionFeatures] = [:]
     func setFeatures(_ features: HostedSessionFeatures, for id: String) { sessionFeatures[id] = features }
+    func suppressesTrackBleed(_ id: String) -> Bool { sessionFeatures[id]?.suppressTrackBleed == true }
     func allowsCaptions(_ id: String) -> Bool { sessionFeatures[id]?.liveCaptions ?? true }
 
     // Only a lease opened for ASR has a known budget. An adopted caption lease may already have spent it.

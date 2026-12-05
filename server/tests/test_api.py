@@ -19,10 +19,10 @@ class FakeEngine:
         self.calls: list[dict] = []
 
     def transcribe(
-        self, audio: BinaryIO, language: Optional[str], vocabulary: list[str]
+        self, audio: BinaryIO, language: Optional[str], vocabulary: list[str], previous_text: Optional[str] = None
     ) -> Transcript:
         self.calls.append(
-            {"audio": audio.read(), "language": language, "vocabulary": vocabulary}
+            {"audio": audio.read(), "language": language, "vocabulary": vocabulary, "previous_text": previous_text}
         )
         if self.error:
             raise self.error
@@ -86,10 +86,11 @@ def test_vocabulary_and_language_reach_engine():
     r = c.post(
         "/v1/transcriptions",
         files={"file": AUDIO},
-        data={"language": "zh-TW", "vocabulary": '["王小明", " Kubernetes ", ""]'},
+        data={"language": "zh-TW", "previous_text": "同軌上一句", "vocabulary": '["王小明", " Kubernetes ", ""]'},
     )
     assert r.status_code == 200
     assert engine.calls[0]["language"] == "zh"
+    assert engine.calls[0]["previous_text"] == "同軌上一句"
     assert engine.calls[0]["vocabulary"] == ["王小明", "Kubernetes"]
 
 

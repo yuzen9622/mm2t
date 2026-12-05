@@ -55,6 +55,23 @@ import Testing
         #expect(server.requests.last?.method == "POST")
     }
 
+    @Test func preselectedPhraseAndPreviousTextReachOneUpload() async throws {
+        let server = StubServer { request in
+            if request.url.path == "/v1/hosted/sessions" { return .status(201, #"{"id":"lease"}"#) }
+            return .status(200, Self.word)
+        }
+        let hosted = provider(server)
+        let phrase = try tone(seconds: 35.15)
+        let context = TranscriptionContext(meeting: "meeting", track: .me, recordingOffset: 37, previousText: "前一片")
+        _ = try await TranscriptionContext.$current.withValue(context) {
+            try await hosted.transcribe(audio: phrase, hints: [], labelSpeakers: false)
+        }
+        let requests = uploads(server)
+        #expect(requests.count == 1)
+        #expect(requests.first?.field("previous_text") == ["前一片"])
+        #expect(requests.first?.headers["X-MM2T-Piece"] == "37")
+    }
+
     @Test func timestampsStayWithinEachSubmittedPieceIncludingTheShortTail() async throws {
         let server = StubServer { request in
             if request.url.path == "/v1/hosted/sessions" { return .status(201, #"{"id":"lease"}"#) }
@@ -496,7 +513,7 @@ import Testing
             Issue.record("expected a failure")
         } catch let error as ProviderError {
             #expect(error.kind == .aiQuotaExceeded(.asks))
-            #expect(error.description == "This question reached an AI limit. Check your monthly question usage in Account settings.")
+            #expect(error.description == "This question reached the assistant's usage limit. Check your monthly question usage in Account settings.")
         }
     }
 }

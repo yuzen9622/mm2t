@@ -57,7 +57,7 @@ struct CloudSyncView: Encodable {
                 Action(text: text(item.text), owner: item.owner.map(name), due: item.due.map(Self.isoDay), done: done.contains(index))
             })
         }
-        summaryMarkdown = meeting.summaryMarkdown.map(text)
+        summaryMarkdown = (meeting.summaryMarkdown ?? meeting.outputs.summary?.formattedMarkdown).map(text)
         perPersonMarkdown = meeting.perPersonMarkdown.map(text)
         digests = (meeting.outputs.digests ?? []).map {
             Digest(speaker: speaker($0.speaker), points: $0.points.map { text($0.text) })

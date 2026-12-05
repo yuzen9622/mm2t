@@ -510,6 +510,7 @@ public struct Summary: Codable, Hashable, Sendable {
         }
     }
 
+    public let formattedMarkdown: String?
     /// One or two sentences for the meeting list; nil when the provider gave none.
     public let headline: String?
     /// A short name for the meeting; nil when the provider gave none.
@@ -519,8 +520,9 @@ public struct Summary: Codable, Hashable, Sendable {
     public let decisions: [SourcedText]
     public let discussionPoints: [SourcedText]
     public let actionItems: [ActionItem]
-    public init(headline: String? = nil, title: String? = nil, terms: [String]? = nil,
+    public init(headline: String? = nil, title: String? = nil, terms: [String]? = nil, formattedMarkdown: String? = nil,
                 decisions: [SourcedText], discussionPoints: [SourcedText], actionItems: [ActionItem]) {
+        self.formattedMarkdown = formattedMarkdown
         self.headline = headline
         self.title = title
         self.terms = terms

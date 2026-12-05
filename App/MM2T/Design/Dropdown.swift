@@ -12,6 +12,7 @@ struct DropdownOption<ID: Hashable>: Identifiable {
     var trailing: String?
     var enabled = true
     var sectionHeading: String?
+    var actionIcon: String?
 
     static func listHeight(_ options: [Self]) -> CGFloat {
         CGFloat(options.count * 30 + options.filter { $0.sectionHeading != nil }.count * 24 + 12)
@@ -92,7 +93,7 @@ struct Dropdown<ID: Hashable>: View {
                 // The hover tint reaches past the text without moving it.
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-                .background(hovering || isOpen ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(hovering || isOpen ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
                 .padding(.horizontal, -6)
                 .padding(.vertical, -3)
                 .contentShape(Rectangle())
@@ -167,9 +168,9 @@ private struct DropdownList<ID: Hashable>: View {
         }
         .frame(minWidth: 180)
         .fixedSize(horizontal: true, vertical: false)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: Palette.shadow, radius: 32, y: 14)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .shadow(color: Palette.shadow, radius: 16, y: 6)
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
@@ -197,9 +198,9 @@ private struct DropdownList<ID: Hashable>: View {
                 }
                 Button { choose(option.id) } label: {
                     HStack(spacing: 0) {
-                        Icon("check", size: 14)
-                            .foregroundStyle(Palette.orange)
-                            .opacity(option.id == selection ? 1 : 0)
+                        Icon(option.actionIcon ?? "check", size: 14)
+                            .foregroundStyle(option.actionIcon == nil ? Palette.orange : Palette.secondary)
+                            .opacity(option.actionIcon != nil || option.id == selection ? 1 : 0)
                         Spacer().frame(width: 8)
                         if reservesLeading {
                             Text(verbatim: option.leading ?? "").frame(width: 20, alignment: .leading)
@@ -219,8 +220,8 @@ private struct DropdownList<ID: Hashable>: View {
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .background(highlight == option.id ? Palette.selected : .clear,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(.horizontal, 4)
+                                in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+                    .padding(.horizontal, Radius.card - Radius.row)
                     .contentShape(Rectangle())
                 }
                 .disabled(!option.enabled)

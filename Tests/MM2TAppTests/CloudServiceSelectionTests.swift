@@ -36,7 +36,6 @@ import Testing
                                   credentials: world.credentials, catalog: world.catalog)
         var settings = AppSettings()
         settings.summaryService = source
-        settings.qwenWorkspaceHost = "workspace.ap-southeast-1.maas.aliyuncs.com"
         try world.credentials.save(Secret("custom-server"), for: .openAICompatibleAPIKey)
         guard case .needsSetup(let issues) = try setup.buildLLM(settings) else { Issue.record("Wrong key accepted"); return }
         #expect(issues == [.summaryServiceNotConfigured(source)])

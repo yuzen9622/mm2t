@@ -23,15 +23,20 @@ public struct StreamingTranscriptionChain: StreamingTranscriptionProvider {
     }
 
     public func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
+        try await openWithSource(request).session
+    }
+
+    package func openWithSource(_ request: StreamingTranscriptionRequest) async throws
+        -> (source: TranscriptionSource, session: any StreamingTranscriptionSession) {
         var lastError: TranscriptionError?
         for route in routes {
             do {
                 try Task.checkCancellation()
-                return try await route.provider.open(request)
+                return (route.source, try await route.provider.open(request))
             } catch StreamingTranscriptionAvailability.ineligible {
                 if route.source == .mm2t, let ineligibleFallback {
                     try Task.checkCancellation()
-                    return try await ineligibleFallback.open(request)
+                    return (.local, try await ineligibleFallback.open(request))
                 }
                 continue
             } catch let error as TranscriptionError {
@@ -79,6 +84,8 @@ public struct WindowedStreamingTranscription: StreamingTranscriptionProvider {
         self.settledOnly = settledOnly
         self.transcriber = transcriber
     }
+
+    public func prepare() async throws { try await transcriber.prepare() }
 
     public func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
         try await transcriber.prepare()

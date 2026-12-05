@@ -150,8 +150,8 @@ struct TextCorrection: View {
 
     private var rewriteField: some View {
         HStack(spacing: 8) {
-            Icon("sparkles", size: 14).foregroundStyle(Palette.orange)
-            TextField("Tell AI how to change it, e.g. more polite", text: $instruction)
+            Icon("pencil", size: 14).foregroundStyle(Palette.secondary)
+            TextField("How to rewrite it, e.g. more polite", text: $instruction)
                 .textFieldStyle(.plain)
                 .font(Typo.body)
                 .onSubmit(runRewrite)

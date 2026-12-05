@@ -17,10 +17,11 @@ public enum Alignment {
         overlaps: [TimeRange],
         micSegments: [SpeakerSegment] = []
     ) -> [Utterance] {
-        let mine = group(me.map { (speaker(for: $0.range, in: micSegments, preferUserOnTie: true) ?? .me, $0) })
+        let micIndex = SegmentIndex(micSegments), remoteIndex = SegmentIndex(segments)
+        let mine = group(me.map { (micIndex.speaker(for: $0.range, preferUserOnTie: true) ?? .me, $0) })
         let remoteSpeakers = Set(segments.map(\.speaker)).subtracting([.me])
         let theirs = group(remote.compactMap { word in
-            speaker(for: word.range, in: segments).map { ($0, word) }
+            remoteIndex.speaker(for: word.range).map { ($0, word) }
         })
         let drafts = (mine + theirs).sorted { ($0.range.start, $0.speaker.rawValue) < ($1.range.start, $1.speaker.rawValue) }
         return drafts.enumerated().map { index, draft in
@@ -98,7 +99,40 @@ public enum Alignment {
         return drafts
     }
 
-    static func speaker(for range: TimeRange, in segments: [SpeakerSegment], preferUserOnTie: Bool = false) -> SpeakerID? {
+    /// Bound the candidate slice without reordering simultaneous or nested turns. A gap
+    /// still uses the original nearest-speaker rule over the full input.
+    private struct SegmentIndex {
+        let segments: [SpeakerSegment]
+        let latestEnd: [Double]
+        let earliestStart: [Double]
+
+        init(_ segments: [SpeakerSegment]) {
+            self.segments = segments
+            var end = -Double.infinity
+            latestEnd = segments.map { end = max(end, $0.range.end); return end }
+            var start = Double.infinity
+            earliestStart = segments.reversed().map { start = min(start, $0.range.start); return start }.reversed()
+        }
+
+        func speaker(for word: TimeRange, preferUserOnTie: Bool = false) -> SpeakerID? {
+            if word.duration > 0 {
+                var lo = 0, hi = segments.count
+                while lo < hi {
+                    let mid = (lo + hi) / 2
+                    if latestEnd[mid] <= word.start { lo = mid + 1 } else { hi = mid }
+                }
+                let first = lo
+                while lo < segments.count && earliestStart[lo] < word.end { lo += 1 }
+                let candidates = segments[first..<lo]
+                if candidates.contains(where: { $0.range.overlap(with: word) > 0 }) {
+                    return Alignment.speaker(for: word, in: candidates, preferUserOnTie: preferUserOnTie)
+                }
+            }
+            return Alignment.speaker(for: word, in: segments, preferUserOnTie: preferUserOnTie)
+        }
+    }
+
+    static func speaker(for range: TimeRange, in segments: some Collection<SpeakerSegment>, preferUserOnTie: Bool = false) -> SpeakerID? {
         segments.lazy.filter { segment in
             segment.requiresOverlap != true || (segment.range.start <= range.end && range.start <= segment.range.end)
         }.min { a, b in

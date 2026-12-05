@@ -45,7 +45,7 @@ struct MeetingDetailView: View {
                     renaming = true
                 }
                 .disabled(!model.canEditSpeakers)
-                IconButton("Regenerate Views…", icon: "sparkles") { confirmRegenerate = true }
+                IconButton("Regenerate Views…", icon: "refresh") { confirmRegenerate = true }
                     .disabled(!model.canEditSpeakers)
                 IconButton(copied ? "Copied" : "Copy", icon: copied ? "check" : "copy", isOn: copied, action: copy)
                 if model.selectedView == .cleaned, let done = model.translationProgress {
@@ -329,8 +329,8 @@ private struct TranscriptTranslationSheet: View {
             }
         }
         .padding(22).frame(width: 340)
-        .background(Palette.window, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .shadow(color: Palette.shadow, radius: 30, y: 12)
+        .background(Palette.window, in: RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
+        .shadow(color: Palette.shadow, radius: 24, y: 8)
         .task(id: enabled ? engine : nil) { await loadTargets() }
         .task(id: revision) { if revision > 0 { await loadTargets() } }
         .task(id: preparing) {

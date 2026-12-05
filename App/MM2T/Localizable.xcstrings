@@ -1,6 +1,96 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Key points" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重點條列"
+          }
+        }
+      }
+    },
+    "By topic" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "議題整理"
+          }
+        }
+      }
+    },
+    "Decisions and action items" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "決議與待辦"
+          }
+        }
+      }
+    },
+    "Summary format" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要格式"
+          }
+        }
+      }
+    },
+    "Summary style" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要風格"
+          }
+        }
+      }
+    },
+    "Summary instructions" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要指示"
+          }
+        }
+      }
+    },
+    "Add custom instructions" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增自訂指示"
+          }
+        }
+      }
+    },
+    "Template name" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範本名稱"
+          }
+        }
+      }
+    },
+    "## Context\nDescribe when to use this format.\n\n## Summary format\nList the sections in the order you want.\n\n## Summary style\nDescribe the tone, length, and level of detail." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "## 使用情境\n說明這份範本適合哪類會議。\n\n## 摘要格式\n依照想要的順序列出章節。\n\n## 摘要風格\n指定語氣、篇幅與詳略程度。"
+          }
+        }
+      }
+    },
     "The %@ account has reached its usage limit." : {
       "localizations" : {
         "zh-Hant" : {
@@ -81,36 +171,6 @@
         }
       }
     },
-    "Selected for transcription" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已選為會後轉錄模型"
-          }
-        }
-      }
-    },
-    "Use for transcription" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用於會後轉錄"
-          }
-        }
-      }
-    },
-    "Auto-detect uses the recording to identify the meeting language." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇「自動偵測」即可依錄音辨識會議語言。"
-          }
-        }
-      }
-    },
     "Check login" : {
       "localizations" : {
         "zh-Hant" : {
@@ -161,16 +221,6 @@
         }
       }
     },
-    "Meeting text is sent through the selected CLI account." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會議文字會透過所選 CLI 的帳號傳送給供應商。"
-          }
-        }
-      }
-    },
     "Check the login and availability of %@." : {
       "localizations" : {
         "zh-Hant" : {
@@ -181,12 +231,12 @@
         }
       }
     },
-    "This question reached an AI limit. Check your monthly question usage in Account settings." : {
+    "This question reached the assistant's usage limit. Check your monthly question usage in Account settings." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這題已達 AI 使用上限，可至帳號設定查看本月提問用量。"
+            "value" : "這題已達助理使用上限，可至帳號設定查看本月提問用量。"
           }
         }
       }
@@ -361,22 +411,22 @@
         }
       }
     },
-    "Model Studio workspace hostname" : {
+    "Use a Model Studio API key from the Singapore region." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Model Studio 工作空間主機名稱"
+            "value" : "請使用 Model Studio 新加坡區域的 API 金鑰。"
           }
         }
       }
     },
-    "Choose your transcription and AI providers, billed to your accounts." : {
+    "Billed by each provider" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自行選擇轉錄與 AI 服務，由各供應商向你的帳戶計費。"
+            "value" : "由各供應商計費"
           }
         }
       }
@@ -803,12 +853,12 @@
         }
       }
     },
-    "Action items from your meetings' summaries collect here." : {
+    "No to-dos in meeting summaries yet" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "會議摘要裡的待辦事項會集中在這裡。"
+            "value" : "會議摘要中還沒有待辦事項"
           }
         }
       }
@@ -838,7 +888,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新增 App…"
+            "value" : "新增 App⋯"
           }
         }
       }
@@ -893,12 +943,12 @@
         }
       }
     },
-    "AI questions this month" : {
+    "Questions this month" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本月 AI 提問"
+            "value" : "本月提問"
           }
         }
       }
@@ -1104,12 +1154,12 @@
         }
       }
     },
-    "Ask AI: “%@”" : {
+    "Ask: “%@”" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "詢問 AI：「%@」"
+            "value" : "提問：「%@」"
           }
         }
       }
@@ -1130,16 +1180,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有可用的錄音"
-          }
-        }
-      }
-    },
-    "Auto-detect" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動偵測"
           }
         }
       }
@@ -1259,7 +1299,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在建構…"
+            "value" : "正在建構⋯"
           }
         }
       }
@@ -1515,12 +1555,12 @@
         }
       }
     },
-    "Connect your services." : {
+    "Connect your services" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連接你的服務。"
+            "value" : "連接你的服務"
           }
         }
       }
@@ -1986,7 +2026,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪除講者…"
+            "value" : "刪除講者⋯"
           }
         }
       }
@@ -2121,12 +2161,12 @@
         }
       }
     },
-    "Download the models this Mac needs." : {
+    "Download the models this Mac needs" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下載這台 Mac 需要的模型。"
+            "value" : "下載這台 Mac 需要的模型"
           }
         }
       }
@@ -2197,7 +2237,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在下載翻譯模型… %lld%%"
+            "value" : "正在下載翻譯模型⋯ %lld%%"
           }
         }
       }
@@ -2357,7 +2397,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在完成模型下載… %lld%%"
+            "value" : "正在完成模型下載⋯ %lld%%"
           }
         }
       }
@@ -2552,6 +2592,56 @@
         }
       }
     },
+    "Recording options" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音選項"
+          }
+        }
+      }
+    },
+    "System recording" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系統錄音"
+          }
+        }
+      }
+    },
+    "Upload recording" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上傳錄音"
+          }
+        }
+      }
+    },
+    "Importing recording…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在匯入錄音⋯"
+          }
+        }
+      }
+    },
+    "Couldn’t import recording" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法匯入錄音"
+          }
+        }
+      }
+    },
     "In-person meeting" : {
       "localizations" : {
         "zh-Hant" : {
@@ -2722,12 +2812,12 @@
         }
       }
     },
-    "Let mm2t hear your meetings." : {
+    "Allow recording" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "讓 mm2t 聽見你的會議。"
+            "value" : "允許錄音"
           }
         }
       }
@@ -2767,7 +2857,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聆聽中…"
+            "value" : "聆聽中⋯"
           }
         }
       }
@@ -2777,7 +2867,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在聆聽…說出要建立的內容，再按一下送出。"
+            "value" : "正在聆聽⋯說出要建立的內容，再按一下送出。"
           }
         }
       }
@@ -2802,12 +2892,22 @@
         }
       }
     },
+    "Live transcription" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時轉錄"
+          }
+        }
+      }
+    },
     "Loading your calendar…" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在載入行事曆…"
+            "value" : "正在載入行事曆⋯"
           }
         }
       }
@@ -2918,26 +3018,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "會議已結束"
-          }
-        }
-      }
-    },
-    "Meeting language" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會議語言"
-          }
-        }
-      }
-    },
-    "Meeting type" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會議類型"
           }
         }
       }
@@ -3198,16 +3278,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這場會議中你指定的名字與合併的說話者都會被捨棄，產生的內容也需要重新產生。"
-          }
-        }
-      }
-    },
-    "Naming a speaker in a meeting saves their voiceprint on this Mac." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在會議中為說話者命名後，聲紋會存在這台 Mac 上。"
           }
         }
       }
@@ -3878,17 +3948,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在準備錄音…"
-          }
-        }
-      }
-    },
-    "Preparing Breeze Core ML…" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在準備 Breeze Core ML…"
+            "value" : "正在準備錄音⋯"
           }
         }
       }
@@ -3898,7 +3958,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請按鍵…"
+            "value" : "請按鍵⋯"
           }
         }
       }
@@ -4208,7 +4268,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新產生整理內容…"
+            "value" : "重新產生整理內容⋯"
           }
         }
       }
@@ -4458,7 +4518,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜尋…"
+            "value" : "搜尋⋯"
           }
         }
       }
@@ -4953,12 +5013,12 @@
         }
       }
     },
-    "Speaker separation model (about 230 MB) runs on this Mac." : {
+    "Speaker separation model (about 230 MB)" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "說話者分群模型（約 230 MB）在這台 Mac 上執行。"
+            "value" : "說話者分群模型（約 230 MB）"
           }
         }
       }
@@ -5088,7 +5148,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在開始下載模型…"
+            "value" : "正在開始下載模型⋯"
           }
         }
       }
@@ -5234,22 +5294,22 @@
         }
       }
     },
-    "Teach mm2t your voice." : {
+    "Record your voice" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "讓 mm2t 認識你的聲音。"
+            "value" : "錄一段你的聲音"
           }
         }
       }
     },
-    "Tell AI how to change it, e.g. more polite" : {
+    "How to rewrite it, e.g. more polite" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "告訴 AI 要怎麼改，例如：改得委婉有禮貌一點"
+            "value" : "改寫方式，例如：語氣委婉一點"
           }
         }
       }
@@ -6084,7 +6144,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在等待說話者模型… %lld%%"
+            "value" : "正在等待說話者模型⋯ %lld%%"
           }
         }
       }
@@ -6115,16 +6175,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網站"
-          }
-        }
-      }
-    },
-    "When you save a transcript correction, mm2t automatically adds the names and terms you corrected to your vocabulary." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手動修改逐字稿並儲存後，mm2t 會自動把你修正的名稱與術語加入詞彙表。"
           }
         }
       }
@@ -6160,12 +6210,12 @@
         }
       }
     },
-    "Your meetings" : {
+    "Meeting statistics" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的會議"
+            "value" : "會議統計"
           }
         }
       }
@@ -6232,12 +6282,22 @@
         }
       }
     },
-    "Cloud storage holds %lld meetings" : {
+    "Cloud storage" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "雲端可保留 %lld 場"
+            "value" : "雲端儲存"
+          }
+        }
+      }
+    },
+    "%@ / %@ meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ / %@ 場"
           }
         }
       }
@@ -6398,6 +6458,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法連線到雲端，稍後會再試"
+          }
+        }
+      }
+    },
+    "Show Sidebar" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示側邊欄"
+          }
+        }
+      }
+    },
+    "Hide Sidebar" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏側邊欄"
+          }
+        }
+      }
+    },
+    "Toggle Sidebar" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換側邊欄"
           }
         }
       }

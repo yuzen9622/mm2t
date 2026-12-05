@@ -15,11 +15,16 @@ import Testing
             let server = StubServer(status: 200, body: body)
             let client = CloudTranscription(endpoint: .init(service: service, url: root, model: ""), key: Secret("test"),
                                             language: .english, session: server.session)
-            let result = try await client.transcribe(file, hints: ["mm2t"], speakers: true)
+            let result = try await TranscriptionContext.$current.withValue(.init(meeting: "meeting", track: .me, previousText: "上一句")) {
+                try await client.transcribe(file, hints: ["mm2t"], speakers: true)
+            }
             #expect(result == .labeled([.init(.init("Hello", 1, 1.5), speaker: ClusterID("2"))]))
             let request = try #require(server.requests.first)
-            if service == .grok { #expect(request.field("keyterm") == ["mm2t"]); #expect(request.url.lastPathComponent == "stt") }
-            else { #expect(request.field("definition").first?.contains("en-US") == true) }
+            if service == .grok { #expect(request.field("keyterm") == ["上一句", "mm2t"]); #expect(request.url.lastPathComponent == "stt") }
+            else {
+                let definition = try #require(request.field("definition").first)
+                #expect(definition.contains("en-US") && definition.contains("上一句"))
+            }
         }
     }
 
@@ -36,7 +41,12 @@ import Testing
         let client = CloudTranscription(endpoint: .init(service: .soniox, url: root, model: "stt-async-v6"), key: Secret("test"),
                                         language: .auto, session: server.session)
         if success {
-            let result = try await client.transcribe(file, hints: [], speakers: false)
+            let result = try await TranscriptionContext.$current.withValue(.init(meeting: "meeting", track: .remote, previousText: "上一句")) {
+                try await client.transcribe(file, hints: [], speakers: false)
+            }
+            let job = try #require(server.requests.first { $0.method == "POST" && $0.url.lastPathComponent == "transcriptions" })
+            let body = try #require(JSONSerialization.jsonObject(with: job.body) as? [String: Any])
+            #expect((body["context"] as? [String: String])?["text"] == "上一句")
             #expect(result == .unlabeled([TimedWord("transcript", 0, 0.5), TimedWord(" ready", 0.6, 0.8)]))
         } else {
             await #expect(throws: ProviderError.self) { try await client.transcribe(file, hints: [], speakers: false) }

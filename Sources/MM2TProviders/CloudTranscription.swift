@@ -55,7 +55,7 @@ public struct CloudTranscription: TranscriptionProvider {
             form.add("model", "grok-voice-transcribe-2.0")
             form.add("diarize", speakers ? "true" : "false")
             if let code = language.code { form.add("language", code) }
-            for hint in ElevenLabsScribe.keyterms(from: hints) { form.add("keyterm", hint) }
+            for hint in ElevenLabsScribe.recordingKeyterms(hints) { form.add("keyterm", hint) }
             form.addFile("file", filename: file.filename, mimeType: file.mimeType, data: file.data)
             let result: GrokResult = try await post(form, to: endpoint.url.appending(path: "stt"))
             guard result.words != nil || result.text.isEmpty else { throw ProviderError(.grok, .malformedResponse) }
@@ -64,7 +64,8 @@ public struct CloudTranscription: TranscriptionProvider {
             var definition: [String: Any] = [:]
             if speakers { definition["diarization"] = ["enabled": true, "maxSpeakers": 35] as [String: Any] }
             if language != .auto { definition["locales"] = [language == .english ? "en-US" : "zh-TW"] }
-            if !hints.isEmpty { definition["phraseList"] = ["phrases": hints] }
+            let phrases = hints + [TranscriptionContext.current?.previousText].compactMap { $0 }
+            if !phrases.isEmpty { definition["phraseList"] = ["phrases": phrases] }
             form.add("definition", String(decoding: try JSONSerialization.data(withJSONObject: definition), as: UTF8.self))
             form.addFile("audio", filename: file.filename, mimeType: file.mimeType, data: file.data)
             let url = endpoint.url.appending(path: "speechtotext/transcriptions:transcribe")
@@ -127,7 +128,10 @@ public struct CloudTranscription: TranscriptionProvider {
         do {
             var config: [String: Any] = ["file_id": uploaded.id, "model": endpoint.model, "enable_speaker_diarization": speakers]
             if let code = language.code { config["language_hints"] = [code] }
-            if !hints.isEmpty { config["context"] = ["terms": hints] }
+            var context: [String: Any] = [:]
+            if !hints.isEmpty { context["terms"] = hints }
+            if let previous = TranscriptionContext.current?.previousText { context["text"] = previous }
+            if !context.isEmpty { config["context"] = context }
             let job: Resource = try decode(await send("POST", jobs, type: "application/json", body: JSONSerialization.data(withJSONObject: config)))
             let url = jobs.appending(component: job.id)
             resources.insert(url, at: 0)

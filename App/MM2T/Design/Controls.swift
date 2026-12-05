@@ -68,8 +68,8 @@ struct PillLabel: View {
         .padding(.horizontal, 14)
         .frame(minWidth: minWidth)
         .frame(height: 30)
-        .background(background, in: Capsule())
-        .contentShape(Capsule())
+        .background(background, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
     }
 
     private var background: Color {
@@ -124,14 +124,16 @@ struct CardModifier: ViewModifier {
             .padding(.horizontal, compact ? 8 : 16)
             .padding(.vertical, compact ? 8 : 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The shadow is the surface's alone: cast by the whole card, it would be redrawn from the
-            // card's text and controls every time they move.
+            // A card is told from the ground by tone alone; one that opens something tints on hover
+            // and stays where it is.
             .background {
-                RoundedRectangle(cornerRadius: compact ? 8 : Radius.card, style: .continuous)
-                    .fill(compact ? (hovering ? Palette.hover : .clear) : Palette.card)
-                    .shadow(color: Palette.shadow.opacity(compact ? 0 : lifts && hovering ? 1 : 0.6), radius: lifts && hovering ? 14 : 6, y: lifts && hovering ? 6 : 2)
+                let shape = RoundedRectangle(cornerRadius: compact ? 8 : Radius.card, style: .continuous)
+                if compact {
+                    shape.fill(hovering ? Palette.hover : .clear)
+                } else {
+                    shape.fill(Palette.card).overlay { shape.fill(lifts && hovering ? Palette.hover : .clear) }
+                }
             }
-            .offset(y: !compact && lifts && hovering ? -2 : 0)
             .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .onHover { hovering = $0 }
             .motion(Motion.touch, value: hovering)
@@ -148,7 +150,7 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Icon("search", size: 15).foregroundStyle(focused ? Palette.orange : Palette.muted)
+            Icon("search", size: 15).foregroundStyle(focused ? Palette.secondary : Palette.muted)
             TextField("Search", text: $text)
                 .textFieldStyle(.plain)
                 .font(Typo.body)
@@ -162,8 +164,8 @@ struct SearchField: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 32)
-        .background(focused ? Palette.selected : Palette.field, in: Capsule())
-        .contentShape(Capsule())
+        .background(focused ? Palette.selected : Palette.field, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         .onTapGesture { focused = true }
         .motion(Motion.touch, value: focused)
         .motion(Motion.reveal, value: text.isEmpty)
@@ -207,13 +209,14 @@ struct Segmented<Value: Hashable>: View {
             }
         }
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
                 .fill(Palette.card)
                 .matchedGeometryEffect(id: selection, in: space, isSource: false)
         }
         .motion(Motion.select, value: selection)
         .padding(3)
-        .background(Palette.field, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        // The track is the highlight's radius plus its 3pt inset.
+        .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.row + 3, style: .continuous))
     }
 }
 

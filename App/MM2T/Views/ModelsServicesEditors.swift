@@ -36,8 +36,8 @@ struct ServiceEditor: View {
             case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen:
                 if service == .microsoft {
                     FieldBox { TextField("Azure Speech resource name", text: Bindable(app.settings).settings.azureSpeechResource) }
-                } else if service == .qwen {
-                    FieldBox { TextField("Model Studio workspace hostname", text: Bindable(app.settings).settings.qwenWorkspaceHost) }
+                } else if service == .qwen && app.settings.settings.qwenWorkspaceHost.isEmpty {
+                    Text("Use a Model Studio API key from the Singapore region.").font(Typo.caption)
                 }
                 if let credential = service.credential {
                     ServiceKeyEditor(field: app.setup.field(credential), setup: app.setup, onSaved: onKeySaved).id(credential)
@@ -316,7 +316,6 @@ private struct CLILoginRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Meeting text is sent through the selected CLI account.").font(Typo.caption)
             HStack {
                 switch status {
                 case nil: ProgressView().controlSize(.small)

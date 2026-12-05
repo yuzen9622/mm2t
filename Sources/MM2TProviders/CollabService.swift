@@ -20,6 +20,7 @@ public struct CollabUser: Codable, Equatable, Sendable {
     public let id: String
     public let email: String
     public let name: String
+    public var avatarUrl: String? = nil
 }
 
 public struct CollabProfile: Decodable, Sendable {

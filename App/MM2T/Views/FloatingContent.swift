@@ -188,6 +188,11 @@ struct NotchIsland<Expanded: View, Leading: View, Trailing: View>: View {
     private var shape: NotchShape { NotchShape(ear: isOpen ? 12 : 6, radius: isOpen ? 22 : min(10, metrics.height / 2)) }
     private var restWidth: CGFloat { metrics.width + Self.wing * 2 }
 
+    private var islandSize: CGSize {
+        CGSize(width: isOpen ? max(openSize.width, restWidth) : restWidth,
+               height: isOpen ? max(openSize.height, metrics.height) : metrics.height)
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             expanded
@@ -215,13 +220,27 @@ struct NotchIsland<Expanded: View, Leading: View, Trailing: View>: View {
             .allowsHitTesting(!isOpen)
             .accessibilityHidden(isOpen)
         }
-        .frame(width: isOpen ? max(openSize.width, restWidth) : restWidth,
-               height: isOpen ? max(openSize.height, metrics.height) : metrics.height, alignment: .top)
+        .frame(width: islandSize.width, height: islandSize.height, alignment: .top)
         .padding(.horizontal, shape.ear)
         .clipShape(shape)
         .background(.black, in: shape)
         .contentShape(shape)
-        .onHover { hover.pointerChanged(inside: $0) }
+        .onContinuousHover(coordinateSpace: .local) { phase in
+            switch phase {
+            case .active(let location):
+                let bounds = CGRect(x: 0, y: 0, width: islandSize.width + 2 * shape.ear, height: islandSize.height)
+                hover.pointerChanged(inside: shape.path(in: bounds).contains(location), alreadyOpen: isOpen)
+            case .ended:
+                hover.pointerChanged(inside: false)
+            }
+        }
+        .task(id: hover) {
+            guard hover == .pending else { return }
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            hover.dwellCompleted()
+        }
+        .onDisappear { hover = .outside }
         .onChange(of: recording) { _, began in
             if began { hover.recordingBegan() }
         }
@@ -603,7 +622,7 @@ struct CapsuleBar: View {
                         CapsulePill("Start Sharing", filled: true, action: collaboration.confirmSharing)
                     }
                     CircleButton("Voice Command", icon: "microphone", action: collaboration.toggleVoiceCommand)
-                    CircleButton("Command", icon: "sparkles", action: collaboration.toggleCommand)
+                    CircleButton("Command", icon: "command", action: collaboration.toggleCommand)
                 }
             }
             CircleButton("Finish", icon: "check", kind: .primary, action: finish)

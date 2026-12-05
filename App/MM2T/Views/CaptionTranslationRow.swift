@@ -29,7 +29,6 @@ struct CaptionTranslationRow: View {
     private struct CatalogRequest: Equatable {
         let engine: CaptionEngine?
         let revision: Int
-        let source: CaptionLanguage?
     }
 
     private var engine: CaptionEngine { app.settings.settings.captionEngine }
@@ -91,7 +90,7 @@ struct CaptionTranslationRow: View {
                 modelDownload
             }
         }
-        .task(id: CatalogRequest(engine: showsTargets ? engine : nil, revision: refresh, source: app.settings.settings.transcriptionLanguage.fixedCaptionSource)) {
+        .task(id: CatalogRequest(engine: showsTargets ? engine : nil, revision: refresh)) {
             if showsTargets && engine == .apple { await loadAppleLanguages() } else { appleLanguages = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -125,7 +124,7 @@ struct CaptionTranslationRow: View {
     }
 
     private func loadAppleLanguages() async {
-        let languages = await AppleCaptionTranslator.languages(source: app.settings.settings.transcriptionLanguage.fixedCaptionSource)
+        let languages = await AppleCaptionTranslator.languages()
         guard !Task.isCancelled, engine == .apple else { return }
         appleLanguages = languages
         if !languages.isEmpty, let target = choice.target, !languages.contains(where: { $0.target == target }) {

@@ -47,6 +47,7 @@ public struct SelfHostedTranscription: TranscriptionProvider {
     private func post(_ audio: Data, filename: String, mimeType: String, hints: [String], languageCode: String?) async throws -> [TimedWord] {
         var form = MultipartForm()
         if let languageCode { form.add("language", languageCode) }
+        if let previous = TranscriptionContext.current?.previousText { form.add("previous_text", previous) }
         let vocabulary = hints.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         if !vocabulary.isEmpty {
             let json = try JSONEncoder().encode(vocabulary)

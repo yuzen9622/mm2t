@@ -94,7 +94,7 @@ private struct TodoRowView: View {
                 }
             }
             Spacer(minLength: 8)
-            if let key = model.markKey(row), model.todos?.marks[key]?.contains(.pinned) == true { Image(systemName: "pin.fill").font(.caption) }
+            if let key = model.markKey(row), model.todos?.marks[key]?.contains(.pinned) == true { Icon("pin-filled", size: 13).foregroundStyle(Palette.secondary) }
             if canAdd {
                 if model.isInReminders(row) {
                     Icon("circle-check", size: 15).foregroundStyle(Palette.secondary).help("In Reminders")

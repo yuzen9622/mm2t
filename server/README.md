@@ -80,6 +80,7 @@ ct2-transformers-converter --model MediaTek-Research/Breeze-ASR-25 \
 | --- | --- | --- |
 | `file` | 是 | 音訊檔（wav、flac、m4a、mp3；任何 FFmpeg 能解碼的格式都可以） |
 | `language` | 否 | BCP-47（`zh-TW`）或 Whisper 代碼（`zh`）。只取主要子標籤；省略時自動偵測 |
+| `previous_text` | 否 | 同音軌上一片的辨識原文，作為本片的 `initial_prompt`，最多 4096 個字元 |
 | `vocabulary` | 否 | 字串 JSON 陣列，例如人名或專有名詞，會以 faster-whisper 的 `hotwords` 提示模型，每個 30 秒窗格都會套用 |
 
 200 回應（時間以秒計，從檔案開頭起算）：

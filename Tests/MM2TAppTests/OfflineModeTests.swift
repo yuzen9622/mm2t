@@ -35,7 +35,7 @@ import Testing
 
     @Test func downloadsAndPersistsCaptionModelsWithoutBlockingProcessing() async throws {
         let world = try World()
-        for choice in [LocalSpeechModel.nemotron, .parakeet, .breeze, .breezeCoreML] {
+        for choice in [LocalSpeechModel.nemotron, .parakeet] {
             await world.app.setup.selectSpeechModel(choice, for: \.localCaptionModel).value
             #expect(world.app.setup.offlineModels[OfflineModel(choice)] == .downloaded)
             #expect(world.app.setup.issues.isEmpty)
@@ -44,48 +44,38 @@ import Testing
         }
     }
 
-    @Test func choosingCoreMLPreparesTheCompletedDownloadAndCanRetryWithoutDownloadingAgain() async throws {
+    @Test func neitherBreezeVariantCanBeSelectedOrDownloadedForCaptions() async throws {
         let world = try World()
-        let installer = try #require(world.offlineInstallers[.breezeCoreML])
-        var attempts = 0
-        let setup = SetupModel(permissions: world.permissions, installer: world.speakerInstaller,
-            offlineInstallers: world.offlineInstallers, translationInstaller: { _, _ in world.translationInstaller },
-            suitability: world.app.setup.suitability, credentials: world.credentials, validator: world.validator,
-            settings: world.app.settings, runningBrowsers: { [] }, prepareCoreML: {
-                #expect(installer.isDownloaded)
-                attempts += 1
-                if attempts == 1 { throw FakeInstaller.Failed() }
-            }, checkSetup: { [] })
-        await setup.selectSpeechModel(.breezeCoreML, for: \.localSpeechModel).value
-        #expect(setup.offlineModels[.breezeCoreML] == .downloaded)
-        #expect(setup.coreMLPreparationError != nil)
-        await setup.selectSpeechModel(.breezeCoreML, for: \.localSpeechModel).value
-        #expect(attempts == 2 && installer.downloads.get == 1)
-        #expect(!setup.preparingCoreML && setup.coreMLPreparationError == nil)
-        #expect(world.app.settings.settings.localCaptionModel == nil)
-        #expect(setup.speechModelChoices.contains(.breezeCoreML))
+        let setup = world.app.setup
+        #expect(setup.captionModelChoices == [.parakeet, .nemotron])
+        for choice in [LocalSpeechModel.breeze] {
+            #expect(setup.speechModelChoices.contains(choice))
+            await setup.selectSpeechModel(choice, for: \.localCaptionModel).value
+            #expect(world.app.settings.settings.effectiveCaptionModel == nil)
+            #expect(world.offlineInstallers[OfflineModel(choice)]?.downloads.get == 0)
+        }
     }
 
-    @Test func olderLocalConfigurationKeepsTheCoreMLCaptionModelOnRestart() throws {
+    @Test func olderLocalConfigurationUsesQ8ForTranscriptsAndUsesNemotronCaptions() throws {
         let before = Data(#"{"transcriptionOrder":["local"],"hasCompletedOnboarding":true}"#.utf8)
         let migrated = try JSONDecoder().decode(AppSettings.self, from: before)
-        #expect(migrated.localSpeechModel == .breezeCoreML && migrated.effectiveCaptionModel == .breezeCoreML)
+        #expect(migrated.localSpeechModel == .breeze && migrated.effectiveCaptionModel == .nemotron)
         #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(migrated)) == migrated)
         let fresh = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
         #expect(fresh.effectiveCaptionModel == nil)
     }
 
-    @Test func oldSharedFlagDoesNotSelectAnUninstalledMLXDefaultOnTheOtherPicker() throws {
+    @Test func oldSharedFlagDoesNotSelectAnUninstalledBreezeDefaultOnTheOtherPicker() throws {
         let defaults = UserDefaults(suiteName: "mm2t-tests-\(UUID())")!
         let data = Data(#"{"hasChosenSpeechModel":true,"localSpeechModel":"breezeCoreML","localCaptionModel":"breeze"}"#.utf8)
         defaults.set(data, forKey: SettingsStore.key)
         let machine = MachineProfile(isAppleSilicon: true, memoryBytes: 16 << 30)
-        let migrated = SettingsStore(defaults: defaults, machine: machine, installedMLX: false)
-        #expect(migrated.settings.localSpeechModel == .breezeCoreML && migrated.settings.localCaptionModel == nil)
-        let reopened = SettingsStore(defaults: defaults, machine: machine, installedMLX: true)
-        #expect(reopened.settings.localCaptionModel == .breeze)
+        let migrated = SettingsStore(defaults: defaults, machine: machine, installedBreeze: false)
+        #expect(migrated.settings.localSpeechModel == .breeze && migrated.settings.localCaptionModel == nil)
+        let reopened = SettingsStore(defaults: defaults, machine: machine, installedBreeze: true)
+        #expect(reopened.settings.localCaptionModel == .nemotron)
         defaults.set(data, forKey: SettingsStore.key)
-        #expect(SettingsStore(defaults: defaults, machine: machine, installedMLX: true).settings.localCaptionModel == .breeze)
+        #expect(SettingsStore(defaults: defaults, machine: machine, installedBreeze: true).settings.localCaptionModel == .nemotron)
     }
 
     @Test func intelUsesCompatibleModelsWithoutWritingAtLaunch() throws {
@@ -106,12 +96,12 @@ import Testing
                 if caption != .whisperCPU { stored.localCaptionModel = .whisperCPU }
                 if transcript != .whisperCPU { stored.localSpeechModel = .whisperCPU }
                 #expect(migrated == stored)
-                #expect(SettingsStore(defaults: defaults, machine: silicon).settings.localCaptionModel == caption)
+                #expect(SettingsStore(defaults: defaults, machine: silicon).settings.localCaptionModel == (caption.isBreeze ? .nemotron : caption))
             }
         }
     }
 
-    @Test func intelOffersCompatibleChoicesForBothUsesAndCannotDownloadMLX() async throws {
+    @Test func intelOffersCompatibleChoicesForBothUsesAndCannotDownloadBreeze() async throws {
         let world = try World(machine: MachineProfile(isAppleSilicon: false, memoryBytes: 16 << 30))
         let setup = world.app.setup
         let store = world.app.settings
@@ -133,7 +123,7 @@ import Testing
         #expect(world.app.onboarding.canLeave(.models))
         #expect(setup.speechModelChoices.contains(.whisperCPU))
         #expect(store.settings.localSpeechModel == .whisperCPU)
-        #expect(!world.app.shouldPrepareBreeze)
+        #expect(world.app.captionModelToPrepare?.isBreeze != true)
         let rosetta = try World(machine: MachineProfile(isAppleSilicon: true, memoryBytes: 16 << 30, isTranslated: true))
         #expect(rosetta.app.setup.speechModelChoices == [.breeze, .whisperCPU])
         let silicon = try World()
@@ -163,7 +153,7 @@ import Testing
         var settings = try JSONDecoder().decode(AppSettings.self, from: old)
         #expect(settings.effectiveCaptionModel == .parakeet)
         settings.localSpeechModel = .breeze
-        #expect(settings.effectiveCaptionModel == .breeze)
+        #expect(settings.effectiveCaptionModel == .nemotron)
         let fingerprint = settings.forProcessing
         settings.localCaptionModel = .nemotron
         #expect(settings.forProcessing == fingerprint)
@@ -172,7 +162,7 @@ import Testing
         settings = saved
         settings.localCaptionModel = nil
         let inherited = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
-        #expect(inherited.effectiveCaptionModel == .breeze && inherited.localCaptionModel == nil)
+        #expect(inherited.effectiveCaptionModel == .nemotron && inherited.localCaptionModel == nil)
     }
 
     @Test func theSuggestionFollowsThisMacsChipAndMemory() throws {

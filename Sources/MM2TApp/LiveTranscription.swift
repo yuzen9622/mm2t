@@ -16,23 +16,23 @@ public actor LiveTranscriber {
     private static let logger = Logger(subsystem: "dev.mm2t.app", category: "Transcription")
     /// Length of a piece. Shorter means less left at the end and more requests.
     public static let pieceSeconds: TimeInterval = 30
-    static let breezePieceSeconds: TimeInterval = 4
-    /// Breeze decodes a Whisper window of up to 30 s. Catch up using full windows and
-    /// finish a short backlog in one pass. At the live edge, keep the final tail short.
-    static func breezeWindow(remaining: TimeInterval, finishing: Bool) -> TimeInterval {
-        if finishing || remaining >= 30 { return 30 }
-        return remaining >= 12 ? 10 : breezePieceSeconds
-    }
     /// How far back from a piece's end to look for a quiet place to cut.
     static let searchSeconds: TimeInterval = 10
 
-    /// Hosted recording stops at the first local preference. Local-first Breeze has its own recording path.
+    /// Hosted recording stops at the first local preference. A local-first recording transcribes
+    /// pieces with its on-device recognizer alone; a lower-priority service is left to the
+    /// whole-file fallback.
     static func recordingChain(_ chain: TranscriptionChain) -> TranscriptionChain? {
+        if let first = chain.routes.first, first.source == .local {
+            let supportsPieces = first.provider is any TrackTranscriber || first.provider is NemotronTranscription || first.provider is ParakeetTranscription
+            return supportsPieces ? TranscriptionChain([first]) : nil
+        }
         let hosted = Array(chain.routes.prefix { $0.source != .local })
         return hosted.isEmpty ? nil : TranscriptionChain(hosted)
     }
 
     private let hostedMeeting: String?
+    private let recordingID = UUID().uuidString
     private var mic: URL
     private var remote: URL
     private let chain: TranscriptionChain
@@ -47,6 +47,9 @@ public actor LiveTranscriber {
     private let configurationIsCurrent: @MainActor @Sendable () -> Bool
     private var invalidated = false
 
+    private var nextBoundaryCheck = 0
+    private var trackContext: [Track: String] = [:]
+    private var audioContext: [Track: [Int16]] = [:]
     private var cut = 0
     private var words: [Track: [TimedWord]] = [.me: [], .remote: []]
     private var sources: [Track: TranscriptionSource] = [:]
@@ -60,6 +63,8 @@ public actor LiveTranscriber {
         let rawMicIsSilent: Bool
     }
     private var prepared: PreparedPiece?
+    private var savedRecording = false
+    private var lastError: (any Error)?
     private var failed = false
     private var consecutiveFailures = 0
     private var retryAfter: Date?
@@ -102,10 +107,12 @@ public actor LiveTranscriber {
         working = nil
     }
 
-    /// Cancel the live request without making durable storage wait for its provider.
+    /// The recorder can move immediately. A local PCM decoder already owns both inputs.
     public func prepareForMove() async {
         isFinishing = true
-        working?.cancel()
+        let ownsPCM = prepared != nil && chain.routes.count == 1 && chain.routes[0].source == .local
+            && chain.routes[0].provider is any TrackTranscriber
+        if !ownsPCM { working?.cancel() }
         await processing?.stopCheckpoints()
     }
 
@@ -142,7 +149,7 @@ public actor LiveTranscriber {
         // Nothing heard at all is more likely this class judging quiet speech silent than a meeting
         // without a word, so that case is left to the whole-file transcription too.
         guard !failed, let transcript = currentTranscription,
-              !(transcript.me.words.isEmpty && transcript.remote.words.isEmpty) else {
+              savedRecording || !(transcript.me.words.isEmpty && transcript.remote.words.isEmpty) else {
             Self.logger.notice("event=live_finish result=whole_file_fallback elapsed_seconds=\(Self.seconds(since: started), privacy: .public) completed_audio_seconds=\(self.transcribedSeconds, privacy: .public)")
             return nil
         }
@@ -157,7 +164,16 @@ public actor LiveTranscriber {
         return transcript
     }
 
+    func recognizeSavedRecording() async throws -> Transcription? {
+        savedRecording = true
+        let result = await finish(mic: mic, remote: remote)
+        try Task.checkCancellation()
+        if let lastError { throw lastError }
+        return result
+    }
+
     func discard() async {
+        working?.cancel()
         await prepareForMove()
         await working?.value
         await processing?.discard()
@@ -199,15 +215,11 @@ public actor LiveTranscriber {
             do {
                 let micFrames = try WAVFormat.frameCount(mic), remoteFrames = try WAVFormat.frameCount(remote)
                 // Preserve remote-only speech after the mic ends via the whole-file path.
-                if final && remoteFrames > micFrames { failed = true; return }
-                let available = final ? micFrames : min(micFrames, remoteFrames)
+                if final && !savedRecording && remoteFrames > micFrames { failed = true; return }
+                let available = final ? max(micFrames, remoteFrames) : min(micFrames, remoteFrames)
                 let rate = try WAVFormat.read(mic, frames: 0..<1).sampleRate
                 guard rate == (try WAVFormat.read(remote, frames: 0..<1)).sampleRate else { failed = true; return }
-                let remaining = Double(available - cut) / Double(rate)
-                let mlx = chain.routes.first?.provider is BreezeMLX
-                let seconds = mlx ? 30 : chain.routes.first?.source == .local
-                    ? Self.breezeWindow(remaining: remaining, finishing: final) : pieceSeconds
-                let piece = max(1, Int(seconds * Double(rate)))
+                let piece = max(1, Int(pieceSeconds * Double(rate)))
                 let search = min(piece / 2, Int(Self.searchSeconds * Double(rate)))
                 var end = available
                 if let prepared {
@@ -216,43 +228,29 @@ public actor LiveTranscriber {
                         return
                     }
                     end = prepared.range.upperBound
+                } else if pieceSeconds == Self.pieceSeconds {
+                    let whisper = rate == 16_000 ? chain.routes.first?.provider as? WhisperCpp : nil
+                    guard let boundary = try await speechBoundary(whisper, available: available, remoteFrames: remoteFrames,
+                                                                  rate: rate, final: final) else { return }
+                    end = boundary
                 } else if !final || available - cut > piece {
                     guard available - cut >= piece else { return }
                     // End the piece where both tracks are quietest, so no word is cut in half.
-                    if mlx || hostedMeeting != nil {
-                        end = cut + piece
-                    } else {
-                        let from = cut + piece - search
-                        let tail = try WAVFormat.read(mic, frames: from..<cut + piece).samples
-                        let render = try Self.render(remote, range: from..<cut + piece, available: remoteFrames)
-                        end = from + QuietCut.index(mic: tail, remote: render, window: rate * 3 / 10)
-                        // Keep profile frames on one global timeline. Otherwise each piece's
-                        // partial 50 ms tail adds another frame and accumulated echo stats drift.
-                        let grid = max(1, Int(EchoCanceller.profileFrame * Double(rate)))
-                        end = max((cut / grid + 1) * grid, ((end + grid / 2) / grid) * grid)
-                        guard end <= available else { return }
-                    }
+                    let from = cut + piece - search
+                    let tail = try WAVFormat.read(mic, frames: from..<cut + piece).samples
+                    let render = try Self.render(remote, range: from..<cut + piece, available: remoteFrames)
+                    end = from + QuietCut.index(mic: tail, remote: render, window: rate * 3 / 10)
+                    // Keep profile frames on one global timeline. Otherwise each piece's
+                    // partial 50 ms tail adds another frame and accumulated echo stats drift.
+                    let grid = max(1, Int(EchoCanceller.profileFrame * Double(rate)))
+                    end = max((cut / grid + 1) * grid, ((end + grid / 2) / grid) * grid)
+                    guard end <= available else { return }
                 }
                 guard end > cut else { return }
                 let range = cut..<end
                 let started = ContinuousClock.now
                 let pieceAudio = try preparePiece(range, rate: rate, remoteFrames: remoteFrames)
-                let hasTail = final && end < available && available - end <= piece
-                if hasTail, let hostedMeeting, let hosted = chain.routes.first?.provider as? HostedTranscription,
-                   await hosted.canParallelizeTail(of: hostedMeeting, through: Double(available) / Double(rate)) {
-                    guard await isConfigurationCurrent(), !Task.isCancelled else { failed = true; return }
-                    async let first = transcribePair(range, rate: rate, piece: pieceAudio)
-                    let tail = try readPiece(end..<available, rate: rate, remoteFrames: remoteFrames)
-                    async let last = transcribePair(tail.range, rate: rate, piece: tail)
-                    await appendForSeparation(pieceAudio, rate: rate)
-                    await appendForSeparation(tail, rate: rate)
-                    await processing?.finish()
-                    let results = try await (first, last)
-                    guard await isConfigurationCurrent(), !Task.isCancelled else { failed = true; return }
-                    commit(pieceAudio, result: results.0, rate: rate)
-                    commit(tail, result: results.1, rate: rate)
-                    return
-                }
+                let prepareSeconds = Self.seconds(since: started)
                 let finishingAudio = final && end == available
                 async let recognition = transcribePair(range, rate: rate, piece: pieceAudio)
                 if finishingAudio {
@@ -260,16 +258,18 @@ public actor LiveTranscriber {
                     await processing?.finish()
                 }
                 let result = try await recognition
+                let recognitionSeconds = Self.seconds(since: started) - prepareSeconds
                 guard await isConfigurationCurrent() else { failed = true; return }
                 guard !Task.isCancelled else { return }
                 if !finishingAudio {
                     // A stop may cancel this loop and move the source WAVs during the append.
                     await Task { await appendForSeparation(pieceAudio, rate: rate) }.value
                 }
+                let separationSeconds = Self.seconds(since: started) - prepareSeconds - recognitionSeconds
                 commit(pieceAudio, result: result, rate: rate)
                 consecutiveFailures = 0
                 retryAfter = nil
-                Self.logger.info("event=live_piece elapsed_seconds=\(Self.seconds(since: started), privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public)")
+                Self.logger.info("event=live_piece elapsed_seconds=\(Self.seconds(since: started), privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public) prepare_seconds=\(prepareSeconds, privacy: .public) recognition_seconds=\(recognitionSeconds, privacy: .public) separation_seconds=\(separationSeconds, privacy: .public) final=\(final, privacy: .public)")
                 if let processing, !final, await isConfigurationCurrent(), !isFinishing, let transcript = currentTranscription,
                    let manifest = try? RecordingManifest.read(from: mic.deletingLastPathComponent()) {
                     await processing.checkpoint(transcript, manifest: manifest)
@@ -278,6 +278,7 @@ public actor LiveTranscriber {
             } catch {
                 guard !Task.isCancelled else { return }
                 failed = true
+                lastError = error
                 consecutiveFailures += 1
                 let delay = min(120.0, 30.0 * pow(2, Double(min(consecutiveFailures - 1, 2))))
                 retryAfter = now().addingTimeInterval(delay)
@@ -292,6 +293,11 @@ public actor LiveTranscriber {
 
     private func commit(_ piece: PreparedPiece, result: (Piece, Piece), rate: Int) {
         for (track, heard) in [(Track.me, result.0), (.remote, result.1)] {
+            trackContext[track] = heard.context
+            if usesAudioContext {
+                let samples = track == .me ? piece.mic.samples : piece.remote
+                audioContext[track] = heard.words.isEmpty ? [] : Array(samples.suffix(2 * rate))
+            }
             words[track]! += heard.words
             if let source = heard.source { sources[track] = source }
         }
@@ -325,30 +331,111 @@ public actor LiveTranscriber {
         return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
     }
 
-    private typealias Piece = (words: [TimedWord], source: TranscriptionSource?, echo: EchoProfile?)
+    private struct Piece {
+        var words: [TimedWord] = []
+        var source: TranscriptionSource?
+        var echo: EchoProfile?
+        var context: String?
+    }
+
+    /// Give Breeze a complete phrase when possible. A pause must be shared by both tracks.
+    /// In a noisy room use Silero to distinguish background noise from continuing speech.
+    private func speechBoundary(_ whisper: WhisperCpp?, available: Int, remoteFrames: Int, rate: Int, final: Bool) async throws -> Int? {
+        let start = cut + 30 * rate
+        let limit = cut + 40 * rate
+        let stop = min(available, limit)
+        guard stop >= start + rate / 2 else { return final ? available : nil }
+        guard final || stop >= nextBoundaryCheck else { return nil }
+        let grid = max(1, rate / 20)
+        let range = start..<stop
+        var mine = try WAVFormat.read(mic, frames: range).samples
+        mine += repeatElement(0, count: range.count - mine.count)
+        var theirs = try Self.render(remote, range: range, available: remoteFrames)
+        theirs += repeatElement(0, count: mine.count - theirs.count)
+        if let pause = QuietCut.firstPause(mic: mine, remote: theirs, rate: rate) { return start + pause }
+        if stop < limit {
+            nextBoundaryCheck = min(limit, stop + rate / 2)
+            return final ? available : nil
+        }
+        // Include a second of preceding speech to initialize the VAD at the search boundary.
+        let lead = start - rate
+        var micLead = try WAVFormat.read(mic, frames: lead..<start).samples
+        micLead += repeatElement(0, count: start - lead - micLead.count)
+        var remoteLead = try Self.render(remote, range: lead..<start, available: remoteFrames)
+        remoteLead += repeatElement(0, count: micLead.count - remoteLead.count)
+        if whisper?.usesSpeechBoundaries == true, let pause = try await whisper?.pause(mic: micLead + mine, remote: remoteLead + theirs, earliest: rate) {
+            return min(limit, lead + (pause + grid / 2) / grid * grid)
+        }
+        if whisper?.usesSpeechBoundaries != true,
+           let pause = QuietCut.pauseAboveNoiseFloor(mic: mine, remote: theirs, rate: rate) {
+            return start + pause
+        }
+        // Continuous speech: prefer the lowest-energy 300 ms in the last second.
+        let quiet = QuietCut.index(mic: Array(mine.suffix(rate)), remote: Array(theirs.suffix(rate)), window: rate * 3 / 10)
+        return limit - rate + (quiet + grid / 2) / grid * grid
+    }
 
     private static func render(_ url: URL, range: Range<Int>, available: Int) throws -> [Int16] {
         guard range.lowerBound < available else { return [] }
         return try WAVFormat.read(url, frames: range.lowerBound..<min(range.upperBound, available)).samples
     }
 
+    private var usesAudioContext: Bool {
+        chain.routes.first?.provider is NemotronTranscription || chain.routes.first?.provider is ParakeetTranscription
+    }
+
     private func transcribePair(_ range: Range<Int>, rate: Int, piece: PreparedPiece) async throws -> (Piece, Piece) {
         let cleaned = piece.mic, theirs = piece.remote
         let profile = cleaned.echo
-        guard rate == 16_000, chain.routes.count == 1, chain.routes[0].source == .local,
+        guard chain.routes.count == 1, chain.routes[0].source == .local,
               let breeze = chain.routes[0].provider as? any TrackTranscriber else {
+            var channels = (mic: cleaned.samples, remote: theirs)
+            if let hostedMeeting, let hosted = chain.routes.first?.provider as? HostedTranscription,
+               !QuietCut.isSilent(theirs), !piece.rawMicIsSilent,
+               try await hosted.suppressesTrackBleed(for: hostedMeeting) {
+                channels = TrackBleed.suppress(mic: channels.mic, remote: channels.remote, rate: rate)
+            }
+            let (micPCM, remotePCM) = channels
             async let micWords = piece.rawMicIsSilent
-                ? ([], nil, profile) : transcribe(.me, samples: cleaned.samples, range, rate, echo: profile)
-            async let remoteWords = QuietCut.isSilent(theirs)
-                ? ([], nil, nil) : transcribe(.remote, samples: theirs, range, rate)
+                ? Piece(echo: profile) : transcribe(.me, samples: micPCM, range, rate, echo: profile)
+            async let remoteWords = QuietCut.isSilent(remotePCM)
+                ? Piece() : transcribe(.remote, samples: remotePCM, range, rate)
             return try await (micWords, remoteWords)
         }
         let channels = [cleaned.samples, theirs]
         let active = channels.indices.filter { !QuietCut.isSilent(channels[$0]) }
-        let pcm = active.map { channels[$0].map { Float($0) / 32768 } }
-        let results = try await breeze.transcribeTracks(pcm, hints: hints)
-        var pieces: [Piece] = [([], nil, profile), ([], nil, nil)]
+        let pcm = active.map { channel in
+            LocalTranscription.resampled(channels[channel].map { Float($0) / 32768 }, from: rate, to: 16_000)
+        }
         let offset = Double(range.lowerBound) / Double(rate)
+        var pieces = [Piece(echo: profile), Piece()]
+        let results: [[TimedWord]]
+        if let whisper = breeze as? WhisperCpp {
+            var heard: [[TimedWord]] = []
+            for (channel, samples) in zip(active, pcm) {
+                let track: Track = channel == 0 ? .me : .remote
+                var prompt = hints
+                if let previous = trackContext[track], !previous.isEmpty {
+                    prompt.append(previous)
+                }
+                // Feed the decoder its own text, including original spaces at segment boundaries.
+                let result = try await whisper.recordingTrack(samples, hints: prompt)
+                heard.append(result.words)
+                pieces[channel].context = result.context
+            }
+            results = heard
+        } else if let qwen = breeze as? QwenASR {
+            var heard: [[TimedWord]] = []
+            for (channel, samples) in zip(active, pcm) {
+                let previous = trackContext[channel == 0 ? .me : .remote]
+                let words = try await qwen.recordingTrack(samples, hints: hints + [previous].compactMap { $0 })
+                pieces[channel].context = words.last?.text
+                heard.append(words)
+            }
+            results = heard
+        } else {
+            results = try await breeze.transcribeTracks(pcm, hints: hints)
+        }
         for (channel, words) in zip(active, results) {
             pieces[channel].words = words.map {
                 TimedWord(text: $0.text, range: TimeRange(start: $0.range.start + offset, end: $0.range.end + offset))
@@ -366,29 +453,34 @@ public actor LiveTranscriber {
     }
 
     private func readPiece(_ range: Range<Int>, rate: Int, remoteFrames: Int) throws -> PreparedPiece {
-        let mine = try WAVFormat.read(mic, frames: range).samples
+        var mine = try WAVFormat.read(mic, frames: range).samples
+        mine += repeatElement(0, count: range.count - mine.count)
         let theirs = try Self.render(remote, range: range, available: remoteFrames)
         let changes = try OutputRouteChanges.read(beside: mic)
         let cleaned = cleaner.clean(mic: mine, remote: theirs, start: range.lowerBound, rate: rate, changes: changes)
         return PreparedPiece(range: range, mic: cleaned, remote: theirs, rawMicIsSilent: QuietCut.isSilent(mine))
     }
 
-    private nonisolated func transcribe(_ track: Track, samples: [Int16], _ range: Range<Int>, _ rate: Int,
+    private func transcribe(_ track: Track, samples: [Int16], _ range: Range<Int>, _ rate: Int,
                                         echo: EchoProfile? = nil) async throws -> Piece {
-        let audio = WAVAudio(sampleRate: rate, samples: samples)
+        let prefix = audioContext[track] ?? []
+        let lead = Double(prefix.count) / Double(rate)
+        let audio = WAVAudio(sampleRate: rate, samples: prefix + samples)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         let file = scratch.appending(path: "\(track.rawValue)-\(range.lowerBound).wav")
         try WAVFormat.write(audio, to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        let context = hostedMeeting.map { TranscriptionContext(meeting: $0, track: track, recordingOffset: range.lowerBound / rate) }
+        let context = TranscriptionContext(meeting: hostedMeeting ?? recordingID, track: track,
+                                           recordingOffset: range.lowerBound / rate, previousText: trackContext[track])
         let transcript = try await TranscriptionContext.$current.withValue(context) {
             try await chain.transcribe(audio: file, hints: hints, labelSpeakers: false)
         }
         let offset = Double(range.lowerBound) / Double(rate)
-        let words = transcript.words.map {
-            TimedWord(text: $0.text, range: TimeRange(start: $0.range.start + offset, end: $0.range.end + offset))
+        let words = transcript.words.filter { lead == 0 || ($0.range.start + $0.range.end) / 2 >= lead }.map {
+            TimedWord(text: $0.text, range: TimeRange(start: max(0, $0.range.start - lead) + offset, end: max(0, $0.range.end - lead) + offset))
         }
         Self.logger.info("event=live_track track=\(track.rawValue, privacy: .public) source=\(transcript.source.rawValue, privacy: .public) start_seconds=\(offset, privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public) words=\(words.count, privacy: .public)")
-        return (words, transcript.source, echo)
+        return Piece(words: words, source: transcript.source, echo: echo,
+                     context: words.isEmpty || usesAudioContext ? nil : String(Alignment.joined(words).suffix(1024)))
     }
 }

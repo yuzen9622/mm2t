@@ -6,23 +6,31 @@ import MM2TCore
 import MM2TProviders
 
 public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
-    case breeze, breezeCoreML, parakeet, nemotron, whisperCPU
+    case breeze, parakeet, nemotron, whisperCPU
+
+    public init(from decoder: any Swift.Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        let raw = try value.decode(String.self)
+        guard let model = Self(rawValue: raw == "breezeCoreML" ? "breeze" : raw) else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown local speech model")
+        }
+        self = model
+    }
 
     public func isSupported(on machine: MachineProfile) -> Bool {
         switch self {
         case .whisperCPU: true
         case .breeze: machine.isAppleSilicon  // The helper runs as a separate arm64 process.
-        case .breezeCoreML, .parakeet, .nemotron: machine.isAppleSilicon && !machine.isTranslated
+        case .parakeet, .nemotron: machine.isAppleSilicon && !machine.isTranslated
         }
     }
 
-    public var isBreeze: Bool { self == .breeze || self == .breezeCoreML }
+    public var isBreeze: Bool { self == .breeze }
 
     public var name: String {
         switch self {
         case .whisperCPU: "Whisper Base (CPU)"
-        case .breezeCoreML: "Breeze-ASR-25 Core ML"
-        case .breeze: "Breeze-ASR-25 MLX"
+        case .breeze: "Breeze-ASR-25"
         case .parakeet: "Parakeet TDT v3"
         case .nemotron: "Nemotron 3.5 Multilingual"
         }
@@ -33,9 +41,8 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
         case .whisperCPU:
             return ModelSnapshot(directory: models.appending(path: "transcription/whisper-base-cpu"),
                 sources: [HubFiles(repo: "ggerganov/whisper.cpp", revision: "5359861c739e955e79d9a303bcbc70fb988958b1",
-                                   paths: [WhisperCPU.modelFile])], approximateBytes: 147_951_465)
-        case .breezeCoreML: return LocalTranscriptionModel.breeze(in: models).snapshot
-        case .breeze: return LocalTranscriptionModel.breezeMLX(in: models).snapshot
+                                   paths: [WhisperCpp.cpuModelFile])], approximateBytes: 147_951_465)
+        case .breeze: return LocalTranscriptionModel.breezeGGML(in: models).snapshot
         case .parakeet:
             return ModelSnapshot(directory: models.appending(path: "transcription/parakeet-v3"),
                 sources: [HubFiles(repo: "FluidInference/parakeet-tdt-0.6b-v3-coreml",
@@ -87,28 +94,61 @@ public actor ParakeetTranscription: TranscriptionProvider, ClipTranscriber {
     }
 }
 
-public struct NemotronTranscription: TranscriptionProvider, StreamingTranscriptionProvider {
-    let directory: URL
-    let language: String?
-    let cpuOnly: Bool
-    public init(directory: URL, language: String? = nil, cpuOnly: Bool = false) {
-        self.cpuOnly = cpuOnly
+/// The Core ML graphs load once and stay resident; every session builds only its own decoder state
+/// from them, so a recording, a reconnect or a resume starts without reloading the model.
+public actor NemotronModels {
+    private let directory: URL
+    private let cpuOnly: Bool
+    private var loading: Task<SharedNemotronMultilingualModels, Error>?
+
+    public init(directory: URL, cpuOnly: Bool = false) {
         self.directory = directory
+        self.cpuOnly = cpuOnly
+    }
+
+    /// A load outlives the caller that started it, so a cancelled recording still leaves the model warm.
+    func shared() async throws -> SharedNemotronMultilingualModels {
+        let task = loading ?? Task { [directory, cpuOnly] in
+            let configuration: MLModelConfiguration?
+            if cpuOnly {
+                let cpu = MLModelConfiguration()
+                cpu.computeUnits = .cpuOnly
+                configuration = cpu
+            } else { configuration = nil }
+            return try await StreamingNemotronMultilingualAsrManager.preloadShared(
+                from: directory.appending(path: "multilingual/1120ms"), configuration: configuration)
+        }
+        loading = task
+        do {
+            return try await task.value
+        } catch {
+            if loading == task { loading = nil }
+            throw ProviderError(.localTranscription, .modelUnavailable).asTranscriptionError
+        }
+    }
+}
+
+public struct NemotronTranscription: TranscriptionProvider, StreamingTranscriptionProvider {
+    let models: NemotronModels
+    let language: String?
+
+    public init(models: NemotronModels, language: String? = nil) {
+        self.models = models
         self.language = language
     }
 
+    public init(directory: URL, language: String? = nil, cpuOnly: Bool = false) {
+        self.init(models: NemotronModels(directory: directory, cpuOnly: cpuOnly), language: language)
+    }
+
+    public func prepare() async throws { _ = try await models.shared() }
+
     private func manager(language: String?) async throws -> StreamingNemotronMultilingualAsrManager {
-        let configuration: MLModelConfiguration?
-        if cpuOnly {
-            let cpu = MLModelConfiguration()
-            cpu.computeUnits = .cpuOnly
-            configuration = cpu
-        } else { configuration = nil }
-        let manager = StreamingNemotronMultilingualAsrManager(configuration: configuration)
+        let shared = try await models.shared()
+        try Task.checkCancellation()
+        let manager = StreamingNemotronMultilingualAsrManager(configuration: shared.mlConfiguration)
         do {
-            try await manager.loadModels(from: directory.appending(path: "multilingual/1120ms"))
-        } catch is CancellationError {
-            throw CancellationError()
+            try await manager.loadFromShared(shared)
         } catch {
             throw ProviderError(.localTranscription, .modelUnavailable).asTranscriptionError
         }

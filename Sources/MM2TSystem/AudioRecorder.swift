@@ -6,6 +6,8 @@ import os
 public enum SystemAudioCapture: Sendable, Equatable {
     /// No process tap; the remote track is written as silence.
     case off
+    /// All system output, excluding the recorder and audio relays.
+    case allOutput
     /// A detected meeting app, including the whole browser for a web call.
     case app(String)
     /// Follow apps holding the microphone, except for bundle IDs silenced in detection rules.
@@ -415,6 +417,9 @@ public actor AudioRecorder {
         switch configuration.systemAudio {
         case .off:
             return .only([])
+        case .allOutput:
+            return TapScope.recording(targetBundleID: nil, ownBundleID: Bundle.main.bundleIdentifier,
+                                      processes: try AudioProcesses.list())
         case .app(let id):
             return TapScope.recording(targetBundleID: id, ownBundleID: Bundle.main.bundleIdentifier,
                                       processes: try AudioProcesses.list())

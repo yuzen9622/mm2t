@@ -28,12 +28,11 @@ public enum HostedPlanJob: String, CaseIterable, Sendable {
 }
 
 public enum OfflineModel: String, Hashable, Sendable, CaseIterable {
-    case transcription, parakeet, nemotron, breezeCoreML, whisperCPU, qwenASR
+    case transcription, parakeet, nemotron, whisperCPU, qwenASR
 
     public init(_ speech: LocalSpeechModel) {
         switch speech {
         case .whisperCPU: self = .whisperCPU
-        case .breezeCoreML: self = .breezeCoreML
         case .breeze: self = .transcription
         case .parakeet: self = .parakeet
         case .nemotron: self = .nemotron
@@ -111,14 +110,16 @@ public struct PipelineSetup: Sendable {
     public let catalog: any ProviderCatalog
     /// Renews the hosted token before it expires and after a 401; without it the stored token is used as is.
     public let account: CollabService?
+    private let includesSummaries: Bool
 
     public init(library: MeetingLibrary, voiceprints: VoiceprintStore, credentials: any CredentialStoring,
-                catalog: any ProviderCatalog, account: CollabService? = nil) {
+                catalog: any ProviderCatalog, account: CollabService? = nil, includesSummaries: Bool = true) {
         self.library = library
         self.voiceprints = voiceprints
         self.credentials = credentials
         self.catalog = catalog
         self.account = account
+        self.includesSummaries = includesSummaries
     }
 
     public static func hostedURL(_ apiURL: URL, job: String) -> URL {
@@ -137,14 +138,15 @@ public struct PipelineSetup: Sendable {
         case .ready(let provider): llm = provider
         case .needsSetup(let missing):
             llm = nil
-            if settings.summaryService != .mm2t { issues += missing }
+            if includesSummaries, settings.summaryService != .mm2t { issues += missing }
         }
 
         let models = catalog.localSpeakerModels()
         if models == nil { issues.append(.diarizationModelsMissing) }
 
         guard issues.isEmpty, let route, let models else { return .needsSetup(issues) }
-        return pipeline(models: models, routes: [route], llm: llm, vocabulary: settings.vocabulary)
+        return pipeline(models: models, routes: [route], llm: llm, vocabulary: settings.vocabulary,
+                        summaryInstructions: settings.activeSummaryTemplate.markdown)
     }
 
     func speakerSeparationPipeline() -> PipelineBuild {
@@ -153,20 +155,36 @@ public struct PipelineSetup: Sendable {
     }
 
     private func pipeline(models: LocalSpeakerModels, routes: [TranscriptionChain.Route], llm: (any LLMProvider)?,
-                          vocabulary: [String]) -> PipelineBuild {
+                          vocabulary: [String], summaryInstructions: String = "") -> PipelineBuild {
         .ready(MeetingProcessingPipeline(
             library: library, voiceprints: voiceprints,
             diarizer: models.diarizer, embedder: models.embedder,
             diarizationOrder: AppSettings.diarizationOrder,
             transcription: TranscriptionChain(routes), llm: llm,
-            thresholds: catalog.thresholds, vocabulary: vocabulary,
+            thresholds: catalog.thresholds, vocabulary: vocabulary, summaryInstructions: summaryInstructions,
             runsConcurrently: true, transcribesConcurrently: true, micCleaner: EchoRemover(),
+            recordingRecognition: { id, mic, remote, hints in
+                guard let chain = LiveTranscriber.recordingChain(TranscriptionChain(routes)),
+                      let rate = try? WAVFormat.read(mic, frames: 0..<1).sampleRate,
+                      rate == (try? WAVFormat.read(remote, frames: 0..<1).sampleRate) else { return nil }
+                let frames = try max(WAVFormat.frameCount(mic), WAVFormat.frameCount(remote))
+                if frames <= Int(LiveTranscriber.pieceSeconds) * rate {
+                    guard frames > 0, let provider = chain.routes.first?.provider as? HostedTranscription,
+                          !WAVFormat.isDigitalSilence(mic), !WAVFormat.isDigitalSilence(remote),
+                          try await provider.suppressesTrackBleed(for: id.description) else { return nil }
+                }
+                let scratch = mic.deletingLastPathComponent().appending(path: "asr-\(UUID().uuidString)")
+                let hosted = chain.routes.first?.provider is HostedTranscription
+                let reader = LiveTranscriber(mic: mic, remote: remote, chain: chain, hints: hints, scratch: scratch,
+                                             hostedMeeting: hosted ? id.description : nil, keepsPlayback: true)
+                return try await reader.recognizeSavedRecording()
+            },
             isSilentTrack: WAVFormat.isDigitalSilence))
     }
 
     func transcriptionRoute(_ settings: AppSettings, accountURL: URL?,
                             hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> TranscriptionChain.Route? {
-        let language = settings.transcriptionLanguage
+        let language = TranscriptionLanguage.auto
         func localRoute() -> TranscriptionChain.Route? {
             guard let model = settings.localSpeechModel,
                   let provider = catalog.localTranscription(model: model, language: language) else { return nil }
@@ -244,6 +262,7 @@ public struct PipelineSetup: Sendable {
 
     /// Text-only tasks need the selected LLM, independently of recording and speaker setup.
     public func buildLLM(_ settings: AppSettings, accountURL: URL? = nil) throws -> LLMBuild {
+        guard includesSummaries else { return .needsSetup([]) }
         let llm: (any LLMProvider)?
         switch settings.summaryService {
         case .claudeCLI, .codexCLI, .antigravityCLI:

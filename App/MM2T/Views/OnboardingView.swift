@@ -19,37 +19,32 @@ struct OnboardingView: View {
         var gone = false
     }
 
-    /// The indicator's top, the title's distance below it, and the buttons' distance from the bottom.
-    private static let indicatorTop: CGFloat = 28
-    private static let titleGap: CGFloat = 36
-    private static let footerBottom: CGFloat = 28
-
     var body: some View {
         let flow = app.onboarding
-        ZStack(alignment: .top) {
-            if ready {
-                ForEach(pages, id: \.self) { step in
-                    let leaving = outgoing?.step == step ? outgoing : nil
-                    StepPage(app: app, step: step, forward: leaving?.forward ?? flow.forward)
-                        .opacity(leaving?.gone == true ? 0 : 1)
-                        .offset(x: reduce || leaving?.gone != true ? 0 : leaving?.forward == true ? -16 : 16)
-                        .allowsHitTesting(leaving == nil)
-                        .accessibilityHidden(leaving != nil)
+        VStack(spacing: 0) {
+            StepIndicator(current: flow.step)
+                .padding(.top, 28)
+                .padding(.bottom, 36)
+            ZStack(alignment: .top) {
+                if ready {
+                    ForEach(pages, id: \.self) { step in
+                        let leaving = outgoing?.step == step ? outgoing : nil
+                        StepPage(app: app, step: step, forward: leaving?.forward ?? flow.forward)
+                            .opacity(leaving?.gone == true ? 0 : 1)
+                            .offset(x: reduce || leaving?.gone != true ? 0 : leaving?.forward == true ? -16 : 16)
+                            .allowsHitTesting(leaving == nil)
+                            .accessibilityHidden(leaving != nil)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            footer(flow)
+                .padding(.top, 24)
         }
-        .padding(.top, Self.indicatorTop + 6 + Self.titleGap)
-        .padding(.bottom, Self.footerBottom + 30 + 24)
-        .frame(width: 600, height: 580)
-        .overlay(alignment: .top) {
-            StepIndicator(current: flow.step).padding(.top, Self.indicatorTop)
-        }
-        .overlay(alignment: .bottom) { footer(flow) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Palette.text)
         .font(Typo.body)
-        // The window takes its size from this view; it stays this size on every screen.
-        .frame(width: 600, height: 580)
-        .background(Palette.window)
+        .modifier(OnboardingGlow())
         .dropdownLayer()
         .onAppear { app.setup.refresh() }
         // The last screen's fields write settings; what is still missing follows them.
@@ -73,26 +68,23 @@ struct OnboardingView: View {
 
     private func footer(_ flow: OnboardingFlow) -> some View {
         let primaryKind: PillButton.Kind = flow.step == .voice && !flow.canContinue ? .ghost : .primary
-        return HStack(spacing: 10) {
-            PillButton("Previous Step", icon: "chevron-left", minWidth: 112) { travel(flow.back) }
-                .disabled(!flow.canGoBack)
-            Group {
-                switch flow.primary {
-                case .continue: PillButton("Continue", kind: primaryKind, minWidth: 112, action: primary)
-                case .start: PillButton("Start Using mm2t", kind: primaryKind, minWidth: 112, action: primary)
+        return VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                PillButton("Previous Step", icon: "chevron-left", minWidth: 112) { travel(flow.back) }
+                    .disabled(!flow.canGoBack)
+                Group {
+                    switch flow.primary {
+                    case .continue: PillButton("Continue", kind: primaryKind, minWidth: 112, action: primary)
+                    case .start: PillButton("Start Using mm2t", kind: primaryKind, minWidth: 112, action: primary)
+                    }
                 }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!flow.canContinue)
+                .motion(Motion.touch, value: flow.canContinue)
+                .motion(Motion.touch, value: primaryKind == .primary)
             }
-            .keyboardShortcut(.defaultAction)
-            .disabled(!flow.canContinue)
-            .motion(Motion.touch, value: flow.canContinue)
-            .motion(Motion.touch, value: primaryKind == .primary)
-        }
-        .motion(Motion.select, value: flow.canGoBack)
-        .motion(Motion.select, value: flow.primary)
-        .padding(.bottom, Self.footerBottom)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) {
-            // Under the buttons, inside the bottom margin.
+            .motion(Motion.select, value: flow.canGoBack)
+            .motion(Motion.select, value: flow.primary)
             Group {
                 switch flow.note {
                 case .needsMicrophone:
@@ -111,10 +103,13 @@ struct OnboardingView: View {
             }
             .font(Typo.caption)
             .foregroundStyle(Palette.secondary)
-            .lineLimit(1)
-            .padding(.bottom, 8)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .transition(.opacity)
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
+        .fixedSize(horizontal: false, vertical: true)
         .motion(Motion.reveal, value: flow.note == nil)
     }
 
@@ -258,10 +253,10 @@ private struct StepPage: View {
             Group {
                 switch step {
                 case .usage: Text("How do you want to use mm2t?")
-                case .permissions: Text("Let mm2t hear your meetings.")
-                case .models: Text("Download the models this Mac needs.")
-                case .voice: Text("Teach mm2t your voice.")
-                case .services: Text("Connect your services.")
+                case .permissions: Text("Allow recording")
+                case .models: Text("Download the models this Mac needs")
+                case .voice: Text("Record your voice")
+                case .services: Text("Connect your services")
                 }
             }
             .font(Typo.title)
@@ -285,7 +280,7 @@ private struct StepPage: View {
                 .frame(width: 440)
             }
 
-            FadingScrollView(ground: Palette.window) {
+            FadingScrollView() {
                 VStack(alignment: .leading, spacing: 8) { rows }
                     .frame(width: 440)
                     .padding(.horizontal, Self.travel)
@@ -333,10 +328,10 @@ private struct UsageRows: View {
     let flow: OnboardingFlow
 
     var body: some View {
-        ChoiceRow(choice: .plan, icon: "sparkles", title: "Use an mm2t plan", detail: "Free, 250 minutes a month", flow: flow)
+        ChoiceRow(choice: .plan, icon: "cloud", title: "Use an mm2t plan", detail: "Free, 250 minutes a month", flow: flow)
             .arrives(2)
         ChoiceRow(choice: .ownKeys, icon: "key", title: "Use your own API keys",
-                  detail: "Choose your transcription and AI providers, billed to your accounts.", flow: flow)
+                  detail: "Billed by each provider", flow: flow)
             .arrives(3)
         ChoiceRow(choice: .ownServer, icon: "server", title: "Use your own servers",
                   detail: "Your transcription server and an OpenAI-compatible model", flow: flow)
@@ -599,7 +594,7 @@ private struct ServiceRows: View {
                 Text("Sign in to share meetings").font(Typo.bodyStrong)
                 if let user = account.user {
                     HStack(spacing: 8) {
-                        AccountAvatar(name: user.name, size: 28)
+                        AccountAvatar(name: user.name, avatarUrl: user.avatarUrl, size: 28)
                         Text(verbatim: user.name).font(Typo.bodyStrong).lineLimit(1)
                         Icon("check", size: 16).foregroundStyle(Palette.orange)
                     }

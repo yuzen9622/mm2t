@@ -46,6 +46,8 @@ public extension StreamingTranscriptionSession {
 
 /// Opens streaming sessions. Its text is for display only and never becomes the record.
 public protocol StreamingTranscriptionProvider: Sendable {
+    /// Loads an on-device model ahead of the first `open`, so captions start as soon as recording does.
+    func prepare() async throws
     /// Throws `.ineligible` to skip silently, `.unreachable` to try again later, or `.failed` to give up.
     func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession
     /// Releases recording-scoped resources or hands them to the saved meeting's transcription.
@@ -57,5 +59,6 @@ public enum StreamingTranscriptionAvailability: Error {
 }
 
 public extension StreamingTranscriptionProvider {
+    func prepare() async throws {}
     func stop(retainingLeaseFor meeting: MeetingID?) async {}
 }

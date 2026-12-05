@@ -69,7 +69,7 @@ ElevenLabs 如何保存與使用這些資料，依 [ElevenLabs 隱私權政策](
 
 ### OpenAI、Claude、Grok、DeepSeek 與 Qwen
 
-選為摘要與助理的供應商後，下節所列 LLM 任務需要的文字會直接傳送到所選服務。Claude 使用 Anthropic API，Qwen 使用你指定的 Alibaba Cloud Model Studio 工作空間。金鑰保存在 Mac 鑰匙圈，Grok 語音與文字服務共用同一把 xAI 金鑰。
+選為摘要與助理的供應商後，下節所列 LLM 任務需要的文字會直接傳送到所選服務。Claude 使用 Anthropic API，Qwen 使用 Alibaba Cloud Model Studio，新設定會連線至新加坡區域，既有工作空間沿用原端點。金鑰保存在 Mac 鑰匙圈，Grok 語音與文字服務共用同一把 xAI 金鑰。
 
 ### Google Gemini（雲端 LLM）
 

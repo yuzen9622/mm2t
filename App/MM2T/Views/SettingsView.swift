@@ -54,9 +54,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 /// One setting the search can find. A new setting is a case here, a place in its group's `rows`,
 /// and its view in `SettingsRowView`.
 enum SettingsRow: Hashable {
-    case transcriptionLanguage, liveCaptions, modelsServices
+    case liveCaptions, modelsServices
     case diarizationModel, translationEnabled, translationModel
-    case appLanguage, assistantMemory
+    case appLanguage, assistantMemory, summaryInstructions
     case dataStorage, hideFromCapture
     case recordShortcut, voiceCommandShortcut
     case promptApps, promptSites
@@ -67,19 +67,20 @@ enum SettingsRow: Hashable {
     /// The words the row shows, which a search matches along with its group's and section's names.
     var terms: [String] {
         switch self {
-        case .transcriptionLanguage: [String(localized: "Meeting language"), String(localized: "Auto-detect"), "中文", "English"]
         case .modelsServices:
-            [String(localized: "Post-meeting transcription"), String(localized: "Summaries and assistant"),
+            [String(localized: "Live transcription"), String(localized: "Live caption model"),
+             String(localized: "Post-meeting transcription"), String(localized: "Summaries and assistant"),
              String(localized: "Models"), String(localized: "Services"), String(localized: "Server URL"),
              String(localized: "Summary"),
              String(localized: "API key"), String(localized: "Token"), "OpenAI", "Scribe"]
                 + ModelService.allCases.map(\.title)
-        case .liveCaptions: [String(localized: "Live captions"), String(localized: "Live caption model")]
+        case .liveCaptions: [String(localized: "Live captions")]
         case .translationEnabled: [String(localized: "Enable translation")]
         case .translationModel: [String(localized: "Translate captions"), String(localized: "Translation model"),
                                  "Apple Translation", "Mozilla Firefox Translations", "Bergamot", "Tencent Hy-MT2"] + CaptionTarget.all.map(\.name)
-        case .diarizationModel: [String(localized: "Speaker separation model (about 230 MB) runs on this Mac.")]
+        case .diarizationModel: [String(localized: "Speaker separation model (about 230 MB)")]
         case .assistantMemory: [String(localized: "Personalized memory"), String(localized: "Conversation history"), String(localized: "Preference")]
+        case .summaryInstructions: [String(localized: "Summary format"), String(localized: "Summary style"), "Markdown"]
         case .appLanguage: [String(localized: "App language"), "English", "繁體中文"]
         case .dataStorage: [String(localized: "Data location and storage"), String(localized: "Recordings"), String(localized: "Download"), "Qwen3-ASR", "千問"]
         case .hideFromCapture: [String(localized: "Hide mm2t from screen sharing and screenshots")]
@@ -114,7 +115,8 @@ struct SettingsGroup: Identifiable {
             SettingsGroup(id: "models", section: .models, title: SettingsSection.models.title, rows: [.modelsServices]),
             SettingsGroup(id: "assistant", section: .assistant, title: String(localized: "Personalized memory"), rows: [.assistantMemory]),
             SettingsGroup(id: "transcription", section: .general, title: String(localized: "Transcription"),
-                          rows: [.transcriptionLanguage, .liveCaptions]),
+                          rows: [.liveCaptions]),
+            SettingsGroup(id: "summary", section: .general, title: String(localized: "Summary instructions"), rows: [.summaryInstructions]),
             SettingsGroup(id: "translation", section: .general, title: String(localized: "Translation"), rows: [.translationEnabled, .translationModel]),
             SettingsGroup(id: "diarization", section: .general, title: String(localized: "Speaker separation"),
                           rows: [.diarizationModel]),
@@ -232,12 +234,10 @@ struct SettingsDialog: View {
             }
             Spacer()
         }
-        .padding(12)
-        .frame(width: 208)
+        .padding(22)
+        .frame(width: 228)
         .frame(maxHeight: .infinity)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Palette.shadow.opacity(0.5), radius: 8, y: 2)
-        .padding(10)
+        .background(Palette.sidebar)
     }
 }
 
@@ -334,26 +334,13 @@ struct SettingsRowView: View {
             if let account = app.collabAccount { CollabAccountSettings(account: account) }
         case .assistantMemory:
             AssistantMemorySettings(preferences: app.assistantPreferences, conversations: app.assistantConversations)
-        case .transcriptionLanguage:
-            HStack {
-                Text("Meeting language")
-                Spacer()
-                Segmented(options: TranscriptionLanguage.allCases, selection: $store.settings.transcriptionLanguage) { language in
-                    switch language {
-                    case .auto: String(localized: "Auto-detect")
-                    case .chinese: "中文"
-                    case .english: "English"
-                    }
-                }
-            }
-            Text("Auto-detect uses the recording to identify the meeting language.")
-                .font(Typo.caption).foregroundStyle(Palette.secondary)
+        case .summaryInstructions: SummaryInstructionsRow(store: store)
         case .dataStorage: StorageSettings(app: app)
         case .modelsServices: EmptyView()
         case .translationEnabled: TranslationEnableRow(app: app)
         case .translationModel: CaptionTranslationRow(app: app)
         case .liveCaptions:
-            LiveCaptionsRow(app: app)
+            Toggle("Live captions", isOn: $store.settings.liveCaptions)
         case .diarizationModel:
             ModelDownloadView(setup: app.setup)
         case .appLanguage:
@@ -483,16 +470,6 @@ private struct LanguagePicker: View {
     }
 }
 
-private struct LiveCaptionsRow: View {
-    let app: AppController
-
-    var body: some View {
-        @Bindable var store = app.settings
-        Toggle("Live captions", isOn: $store.settings.liveCaptions)
-        SpeechModelPicker(app: app)
-    }
-}
-
 struct ModelDownloadView: View {
     let setup: SetupModel
 
@@ -510,7 +487,7 @@ struct ModelDownloadView: View {
             }
         case .notDownloaded, .failed:
             HStack {
-                Text("Speaker separation model (about 230 MB) runs on this Mac.")
+                Text("Speaker separation model (about 230 MB)")
                 Spacer()
                 PillButton("Download", icon: "download") { Task { await setup.downloadModels() } }
             }
@@ -565,7 +542,7 @@ struct SpeechModelPicker: View {
                 if let choice { setup.selectSpeechModel(choice, for: \.localCaptionModel) }
             }
         )
-        let options = setup.speechModelChoices.map { choice in
+        let options = setup.captionModelChoices.map { choice in
             let model = OfflineModel(choice)
             let mb = Int((Double(setup.offlineModelBytes(model)) / 1_000_000).rounded())
             return DropdownOption(id: Optional(choice), title: choice.name, detail: setup.offlineModels[model] == .downloaded ? nil : "\(mb) MB")
@@ -598,15 +575,7 @@ struct OfflineModelView: View {
             }
         }
         switch setup.offlineModels[model] ?? .notDownloaded {
-        case .downloaded:
-            if model == .breezeCoreML, setup.preparingCoreML {
-                HStack { ProgressView().controlSize(.small); Text("Preparing Breeze Core ML…") }
-            } else if model == .breezeCoreML, let error = setup.coreMLPreparationError {
-                HStack {
-                    Text(error)
-                    PillButton("Retry", icon: "refresh") { Task { await setup.prepareInstalledCoreML() } }
-                }
-            }
+        case .downloaded: EmptyView()
         case .downloading(let fraction):
             VStack(alignment: .leading, spacing: 8) {
                 Text("Downloading \(size)")
@@ -717,8 +686,8 @@ private struct ShortcutField: View {
             .padding(.horizontal, 14)
             .frame(minWidth: 96)
             .frame(height: 30)
-            .background(listening ? Palette.orangeSoft : hovering ? Palette.selected : Palette.tonal, in: Capsule())
-            .contentShape(Capsule())
+            .background(listening ? Palette.orangeSoft : hovering ? Palette.selected : Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(Pressable())
         .onHover { hovering = $0 }
@@ -768,5 +737,82 @@ private struct ShortcutField: View {
             98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
         ]
         return named[event.keyCode] ?? event.charactersIgnoringModifiers?.uppercased() ?? "?"
+    }
+}
+
+private struct SummaryInstructionsRow: View {
+    private enum Choice: Hashable {
+        case template(String)
+        case add
+    }
+
+    let store: SettingsStore
+    @State private var editing: SummaryTemplate?
+
+    var body: some View {
+        let active = store.settings.activeSummaryTemplate
+        let options = (SummaryTemplate.presets + store.settings.customSummaryTemplates).map {
+            DropdownOption(id: Choice.template($0.id), title: $0.name)
+        } + [DropdownOption(id: .add, title: String(localized: "Add custom instructions"), actionIcon: "plus")]
+
+        HStack {
+            Text("Summary format")
+            Spacer()
+            Dropdown(label: "Summary format", options: options, selection: Binding(get: { .template(active.id) }, set: { choice in
+                switch choice {
+                case .template(let id): store.settings.summaryTemplateID = id
+                case .add:
+                    editing = SummaryTemplate(name: "", markdown: String(localized: "## Context\nDescribe when to use this format.\n\n## Summary format\nList the sections in the order you want.\n\n## Summary style\nDescribe the tone, length, and level of detail."))
+                }
+            }))
+        }
+        .sheet(item: $editing) { template in
+            SummaryTemplateEditor(draft: template) { updated in
+                var settings = store.settings
+                if let index = settings.customSummaryTemplates.firstIndex(where: { $0.id == updated.id }) {
+                    settings.customSummaryTemplates[index] = updated
+                } else {
+                    settings.customSummaryTemplates.append(updated)
+                }
+                settings.summaryTemplateID = updated.id
+                store.settings = settings
+            }
+        }
+        if store.settings.customSummaryTemplates.contains(where: { $0.id == active.id }) {
+            PillButton("Edit", icon: "pencil") { editing = active }
+        }
+    }
+}
+
+private struct SummaryTemplateEditor: View {
+    @State var draft: SummaryTemplate
+    let save: (SummaryTemplate) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Summary instructions").font(Typo.heading)
+            FieldBox { TextField("Template name", text: $draft.name) }
+            FadingScrollView {
+                InlineMeetingDocument(markdown: draft.markdown, editable: true) { draft.markdown = $0 }
+                    .padding(16)
+            }
+            .card()
+            HStack {
+                Spacer()
+                PillButton("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                PillButton("Save", kind: .primary) {
+                    draft.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    save(draft)
+                    dismiss()
+                }.disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                           draft.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(24)
+        .frame(width: 520, height: 460)
+        .font(Typo.body)
+        .foregroundStyle(Palette.text)
+        .background(Palette.window)
     }
 }

@@ -12,6 +12,8 @@ struct LivePage: View {
     @State private var follow = AssistantFollowScroll()
     @Environment(\.controlActiveState) private var activeState
 
+    @Environment(\.headerLeadingInset) private var headerLeadingInset
+
     private var capture: CaptureController { app.capture }
     private var captions: LiveCaptions { app.capture.captions }
 
@@ -48,6 +50,7 @@ struct LivePage: View {
                 captionBody
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.window)
         .onChange(of: MainNavigation.shared.collaborationRequest) { selected = .shared }
         .onChange(of: showingCaptionsInKeyWindow, initial: true) {
@@ -75,14 +78,21 @@ struct LivePage: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            if isPaused {
-                Icon("player-pause-filled", size: 13).foregroundStyle(Palette.orange).accessibilityLabel("Paused")
-            } else {
-                RecordingDot()
+            switch capture.state {
+            case .starting:
+                Text("Starting…").font(Typo.heading)
+            case .stopping:
+                Text("Saving…").font(Typo.heading)
+            default:
+                if isPaused {
+                    Icon("player-pause-filled", size: 13).foregroundStyle(Palette.orange).accessibilityLabel("Paused")
+                } else {
+                    RecordingDot()
+                }
+                Text(Duration.seconds(capture.meters.elapsed), format: .time(pattern: .minuteSecond))
+                    .font(Typo.heading)
+                    .monospacedDigit()
             }
-            Text(Duration.seconds(capture.meters.elapsed), format: .time(pattern: .minuteSecond))
-                .font(Typo.heading)
-                .monospacedDigit()
             if let name = capture.state.target?.name {
                 Text(verbatim: name).font(Typo.body).foregroundStyle(Palette.secondary).lineLimit(1)
             }
@@ -96,6 +106,7 @@ struct LivePage: View {
             IconButton("Collapse to Capsule", icon: "arrows-diagonal-minimize-2", action: collapse)
         }
         .padding(.horizontal, 24)
+        .padding(.leading, headerLeadingInset)
         .frame(height: 60)
         .zIndex(1)
     }

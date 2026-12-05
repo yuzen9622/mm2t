@@ -22,7 +22,7 @@ func breezeStopToSavedTranscript() async throws {
     let seconds = Double(try WAVFormat.frameCount(remote)) / 16_000
     let live = LiveTranscriber(mic: root.appending(path: "mic-prefix.wav"), remote: root.appending(path: "remote-prefix.wav"),
         chain: TranscriptionChain([.init(.local, provider)]), hints: [], scratch: run.appending(path: "pieces"),
-        pieceSeconds: LiveTranscriber.breezePieceSeconds)
+        pieceSeconds: 4)
     let clock = ContinuousClock()
     let started = clock.now
     await live.advance()

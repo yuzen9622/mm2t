@@ -270,8 +270,9 @@ public final class CaptureController {
 
     /// Manual recording uses the saved meeting type. `title` names a recording with no detected call.
     public func startNow(title: String) async {
-        if recordingMode() == .inPerson {
-            await startManually(RecordingTarget(bundleID: nil, name: title, platform: nil, mode: .inPerson))
+        let mode = recordingMode()
+        if mode != .online {
+            await startManually(RecordingTarget(bundleID: nil, name: title, platform: nil, mode: mode))
             return
         }
         // A declined call still on the mic is the meeting the user changed their mind about; it is
@@ -307,22 +308,26 @@ public final class CaptureController {
     // MARK: Recording
 
     private func begin(_ target: RecordingTarget) async {
-        switch permissions.microphone {
-        case .notDetermined:
-            state = .awaitingMicrophone(target)
-            guard await permissions.requestMicrophone() else {
+        let captureMicrophone = target.mode != .systemOnly
+        if captureMicrophone {
+            switch permissions.microphone {
+            case .notDetermined:
+                state = .awaitingMicrophone(target)
+                guard await permissions.requestMicrophone() else {
+                    state = .failed(.microphoneDenied)
+                    return
+                }
+            case .denied:
                 state = .failed(.microphoneDenied)
                 return
+            case .granted, .unknown:
+                break
             }
-        case .denied:
-            state = .failed(.microphoneDenied)
-            return
-        case .granted, .unknown:
-            break
         }
         state = .starting(target)
         let systemAudio: SystemAudioCapture
         if target.mode == .inPerson { systemAudio = .off }
+        else if target.mode == .systemOnly { systemAudio = .allOutput }
         else if let id = target.bundleID { systemAudio = .app(id) }
         else { systemAudio = .automatic(ignoring: Set(rules().apps.filter { !$0.prompts }.map(\.key))) }
         let recordingID = MeetingID()
@@ -330,7 +335,7 @@ public final class CaptureController {
             systemAudio: systemAudio,
             directory: recordingsDirectory.appending(path: recordingID.description),
             title: target.name,
-            platform: target.platform)
+            platform: target.platform, captureMicrophone: captureMicrophone)
         do {
             let session = try await recorder.start(configuration)
             self.session = session

@@ -31,6 +31,8 @@ public actor LiveRecordingProcessor {
     public let pipeline: MeetingProcessingPipeline?
     nonisolated var checkpointPipeline: MeetingProcessingPipeline? { checkpointsEnabled ? pipeline : nil }
     private let checkpointsEnabled: Bool
+    private let originalMic: URL?
+    private let recordingMicEmbedder: (any SpeakerEmbedder)?
     private let session: any StreamingDiarizationSession
     private let scratch: URL
     private let configurationIsCurrent: @MainActor @Sendable () -> Bool
@@ -58,10 +60,12 @@ public actor LiveRecordingProcessor {
     private var diarizedSeconds: TimeInterval = 0
 
     public init(pipeline: MeetingProcessingPipeline?, session: any StreamingDiarizationSession, scratch: URL,
-                checkpointsEnabled: Bool = true,
+                checkpointsEnabled: Bool = true, originalMic: URL? = nil,
                 configurationIsCurrent: @escaping @MainActor @Sendable () -> Bool = { true }) {
         self.pipeline = pipeline
         self.checkpointsEnabled = checkpointsEnabled
+        self.originalMic = originalMic
+        self.recordingMicEmbedder = originalMic == nil ? nil : (pipeline?.embedder as? any RecordingVoiceprintFactory)?.makeRecordingEmbedder()
         self.session = session
         self.scratch = scratch
         self.configurationIsCurrent = configurationIsCurrent
@@ -127,7 +131,8 @@ public actor LiveRecordingProcessor {
             warmTask = Task {
                 defer { warmTask = nil }
                 do {
-                    _ = try await session.snapshot(tracks: audioURLs, final: false)
+                    let snapshot = try await session.snapshot(tracks: audioURLs, final: false)
+                    try await warmMic(snapshot)
                 } catch {
                     Self.logger.debug("event=voiceprint_warm_failed")
                 }
@@ -137,6 +142,12 @@ public actor LiveRecordingProcessor {
         if let mic = processed[.me], let remote = processed[.remote] {
             diarizedSeconds = max(diarizedSeconds, min(mic, remote))
         }
+    }
+
+    private func warmMic(_ snapshot: StreamingDiarizationSnapshot) async throws {
+        guard !checkpointsStopped, let originalMic, let recordingMicEmbedder,
+              let mic = snapshot.diarizations[.me] else { return }
+        try await pipeline?.warmMicVoiceprints(mic, energy: micEnergy.energy, audio: originalMic, using: recordingMicEmbedder)
     }
 
     public func checkpoint(_ transcription: Transcription, manifest: RecordingManifest) async {
@@ -163,6 +174,8 @@ public actor LiveRecordingProcessor {
         }
         do {
             let snapshot = try await session.snapshot(tracks: audioURLs, final: false)
+            guard await canCheckpoint() else { checkpointInProgress = false; return }
+            try? await warmMic(snapshot)
             guard await canCheckpoint() else { checkpointInProgress = false; return }
             let processed = min(snapshot.processedSeconds[.me] ?? 0, snapshot.processedSeconds[.remote] ?? 0)
             diarizedSeconds = max(diarizedSeconds, processed)
@@ -262,7 +275,7 @@ public actor LiveRecordingProcessor {
     /// Returns false when the ordinary full-audio separation must run instead.
     public func attach(_ transcription: Transcription, to id: MeetingID) async throws -> Bool {
         guard let pipeline, !failed, let finalSnapshot else { return false }
-        try await pipeline.attachRecording(transcription, diarizations: finalSnapshot.diarizations, echo: echo, to: id, micEnergy: micEnergy.energy)
+        try await pipeline.attachRecording(transcription, diarizations: finalSnapshot.diarizations, echo: echo, to: id, micEnergy: micEnergy.energy, recordingMicEmbedder: recordingMicEmbedder)
         return true
     }
 

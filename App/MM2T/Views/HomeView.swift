@@ -421,8 +421,8 @@ private struct SourcesButton: View {
             .padding(.leading, 6)
             .padding(.trailing, 12)
             .frame(height: 30)
-            .background(hovering ? Palette.selected : Palette.tonal, in: Capsule())
-            .contentShape(Capsule())
+            .background(hovering ? Palette.selected : Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(Pressable())
         .onHover { hovering = $0 }
@@ -539,7 +539,7 @@ private struct TodoCard: View {
             ], selection: $mine)
         } content: {
             if shown.isEmpty {
-                Hint(text: mine ? "No personal to-dos" : "Action items from your meetings' summaries collect here.")
+                Hint(text: mine ? "No personal to-dos" : "No to-dos in meeting summaries yet")
             } else {
                 List(shown) { todo in
                     HomeTodoRow(todo: todo, pinned: model.status.marks[todo.key]?.contains(.pinned) == true,
@@ -574,7 +574,7 @@ private struct HomeTodoRow: View {
                     Text(todo.text).strikethrough(todo.isDone)
                         .foregroundStyle(todo.isDone ? Palette.muted : Palette.text)
                         .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    if pinned { Image(systemName: "pin.fill").font(.caption) }
+                    if pinned { Icon("pin-filled", size: 13).foregroundStyle(Palette.secondary) }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(Pressable())
             Button(action: open) {
@@ -596,7 +596,7 @@ private struct MeetingsCard: View {
     let revealed: Bool
 
     var body: some View {
-        DashCard(title: "Your meetings", icon: "sparkles") {
+        DashCard(title: "Meeting statistics", icon: "chart-bar") {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     Figure(value: Double(revealed ? stats.meetings : 0), label: "Meetings recorded")

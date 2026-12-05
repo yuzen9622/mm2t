@@ -96,7 +96,31 @@ public struct ServerConnectionDraft {
 }
 
 public enum RecordingMode: String, Codable, Sendable, CaseIterable {
-    case online, inPerson
+    case online, inPerson, systemOnly
+}
+
+public struct SummaryTemplate: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public var name: String
+    public var markdown: String
+
+    public init(id: String = UUID().uuidString, name: String, markdown: String) {
+        self.id = id
+        self.name = name
+        self.markdown = markdown
+    }
+
+    public static var presets: [Self] {
+        [
+            Self(id: "automatic", name: String(localized: "Automatic"), markdown: ""),
+            Self(id: "keyPoints", name: String(localized: "Key points"),
+                 markdown: "Write a short Markdown bullet list, with one sentence per point. Lead with the most important outcome. Combine repeated points."),
+            Self(id: "byTopic", name: String(localized: "By topic"),
+                 markdown: "Give each topic a descriptive Markdown heading. Under it, summarize the views discussed, any conclusion reached, and questions still open."),
+            Self(id: "decisionsAndActions", name: String(localized: "Decisions and action items"),
+                 markdown: "Use separate Markdown sections for confirmed decisions and agreed action items. List each task with its owner and deadline when stated. If either section has no entries, say so briefly.")
+        ]
+    }
 }
 
 /// Everything the user configures except secrets, which live only in the Keychain.
@@ -107,6 +131,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var transcriptionService: TranscriptionService = .local
     public var summaryService: SummaryService = .mm2t
+    public var summaryTemplateID = "automatic"
+    public var customSummaryTemplates: [SummaryTemplate] = []
+    public var activeSummaryTemplate: SummaryTemplate {
+        customSummaryTemplates.first { $0.id == summaryTemplateID }
+            ?? SummaryTemplate.presets.first { $0.id == summaryTemplateID } ?? SummaryTemplate.presets[0]
+    }
     public var selfHostedURL: URL?
     /// Every term, in the order added. Sent to speech recognition as hints and to the cleanup as a glossary.
     public private(set) var vocabulary: [String] = []
@@ -150,7 +180,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var localCaptionModel: LocalSpeechModel? {
         get { speechModels.captions }
-        set { speechModels.captions = newValue }
+        set { speechModels.captions = newValue?.isBreeze == true ? .nemotron : newValue }
     }
     public var localSpeechModel: LocalSpeechModel? {
         get { speechModels.transcript }
@@ -161,8 +191,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         captionSourceOrder.insert(.local, at: 0)
     }
 
-    public var effectiveCaptionModel: LocalSpeechModel? { localCaptionModel ?? localSpeechModel }
-    public var transcriptionLanguage: TranscriptionLanguage = .auto
+    public var effectiveCaptionModel: LocalSpeechModel? {
+        if let localCaptionModel { return localCaptionModel }
+        guard localSpeechModel?.isBreeze == true else { return localSpeechModel }
+        return LocalSpeechModel.nemotron.isSupported(on: .current) ? .nemotron : .whisperCPU
+    }
     public var hasCompletedOnboarding = false
     /// Story 21: mm2t's windows stay out of screen shares, recordings and screenshots unless the
     /// user turns this off.
@@ -193,6 +226,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Missing keys take their defaults, so a settings blob written by an older build still loads.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        summaryTemplateID = try c.decodeIfPresent(String.self, forKey: .summaryTemplateID) ?? "automatic"
+        customSummaryTemplates = try c.decodeIfPresent([SummaryTemplate].self, forKey: .customSummaryTemplates) ?? []
         let defaults = AppSettings()
         let legacy = try decoder.container(keyedBy: LegacyKeys.self)
         let oldOrder = try legacy.decodeIfPresent([TranscriptionSource].self, forKey: .transcriptionOrder)
@@ -224,22 +259,24 @@ public struct AppSettings: Codable, Equatable, Sendable {
         }
         if let choices = try c.decodeIfPresent(SpeechModels.self, forKey: .speechModels) {
             speechModels = choices
+            localCaptionModel = choices.captions
         } else {
             let chose = try legacy.decodeIfPresent(Bool.self, forKey: .hasChosenSpeechModel)
             if chose != false {
                 let transcript = try legacy.decodeIfPresent(LocalSpeechModel.self, forKey: .localSpeechModel)
                 let caption = try legacy.decodeIfPresent(LocalSpeechModel.self, forKey: .localCaptionModel)
                 let oldLocal = transcript == nil && caption == nil && chose == nil && oldOrder?.contains(.local) == true
-                localSpeechModel = transcript ?? (oldLocal ? .breezeCoreML : nil)
-                localCaptionModel = caption
-                // With the shared flag, choosing one model also exposed the other field's MLX default.
-                if chose == true, effectiveCaptionModel != localSpeechModel, decoder.userInfo[Self.installedMLX] as? Bool == false {
+                localSpeechModel = transcript ?? (oldLocal ? .breeze : nil)
+                speechModels.captions = caption
+                // With the shared flag, choosing one model also exposed the other field's Breeze default.
+                let oldTranscript = try legacy.decodeIfPresent(String.self, forKey: .localSpeechModel)
+                if chose == true, ((caption ?? transcript) != localSpeechModel || oldTranscript == "breezeCoreML"), decoder.userInfo[Self.installedBreeze] as? Bool == false {
                     if localCaptionModel == .breeze { localCaptionModel = nil }
-                    if localSpeechModel == .breeze { localSpeechModel = nil }
+                    if localSpeechModel == .breeze, oldTranscript != "breezeCoreML" { localSpeechModel = nil }
                 }
+                localCaptionModel = speechModels.captions
             }
         }
-        transcriptionLanguage = try c.decodeIfPresent(TranscriptionLanguage.self, forKey: .transcriptionLanguage) ?? defaults.transcriptionLanguage
         hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
         hidesFromScreenCapture = try c.decodeIfPresent(Bool.self, forKey: .hidesFromScreenCapture) ?? defaults.hidesFromScreenCapture
         recordingMode = try c.decodeIfPresent(RecordingMode.self, forKey: .recordingMode) ?? .online
@@ -258,7 +295,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         detectionRules = try c.decodeIfPresent(DetectionRules.self, forKey: .detectionRules) ?? defaults.detectionRules
     }
 
-    fileprivate static let installedMLX = CodingUserInfoKey(rawValue: "mm2t.installedMLX")!
+    fileprivate static let installedBreeze = CodingUserInfoKey(rawValue: "mm2t.installedBreeze")!
     private enum LegacyKeys: CodingKey {
         case transcriptionOrder, llmLocation, cloudLLM
         case hasChosenSpeechModel, localSpeechModel, localCaptionModel
@@ -266,9 +303,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case transcriptionService, selfHostedURL, vocabulary, learnedVocabulary, dismissedVocabulary
+        case summaryTemplateID, customSummaryTemplates
         case summaryService, hasCompletedOnboarding, hidesFromScreenCapture
         case captionService, azureSpeechResource, qwenWorkspaceHost
-        case openAIBaseURL, openAIModel, transcriptionLanguage, speechModels, recordShortcut, voiceCommandShortcut
+        case openAIBaseURL, openAIModel, speechModels, recordShortcut, voiceCommandShortcut
         case detectionRules
         case recordingMode
         case liveCaptions, captionSourceOrder, captionBarOffsets, captionEngine, captionTranslation, translationEnabled
@@ -416,11 +454,11 @@ public final class SettingsStore {
     @ObservationIgnored private var nativeSelections: [WritableKeyPath<AppSettings, LocalSpeechModel?>: LocalSpeechModel] = [:]
     public let machine: MachineProfile
 
-    public init(defaults: UserDefaults = .standard, machine: MachineProfile = .current, installedMLX: Bool? = nil) {
+    public init(defaults: UserDefaults = .standard, machine: MachineProfile = .current, installedBreeze: Bool? = nil) {
         self.defaults = defaults
         self.machine = machine
         let decoder = JSONDecoder()
-        if machine.isAppleSilicon { decoder.userInfo[AppSettings.installedMLX] = installedMLX }
+        if machine.isAppleSilicon { decoder.userInfo[AppSettings.installedBreeze] = installedBreeze }
         let stored = defaults.data(forKey: Self.key).flatMap { try? decoder.decode(AppSettings.self, from: $0) }
         var compatible = stored ?? AppSettings()
         if stored == nil, defaults.object(forKey: Self.key) != nil {

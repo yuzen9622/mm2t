@@ -44,6 +44,19 @@ private actor EchoSpeakerSession: StreamingDiarizationSession {
 }
 
 @MainActor @Suite struct LiveEchoAlignmentTests {
+    @Test func speechBoundaryRequiresAFullPauseOnBothTracks() {
+        let rate = 16_000
+        let frame = rate / 20
+        let quiet = Array(repeating: Int16(0), count: frame)
+        let speech = Array(repeating: Int16(4_000), count: frame)
+        let mic = speech + Array(repeating: quiet, count: 10).flatMap { $0 }
+        // The other person keeps talking during the microphone's first five quiet frames.
+        let remote = Array(repeating: speech, count: 5).flatMap { $0 } + Array(repeating: quiet, count: 6).flatMap { $0 }
+        #expect(QuietCut.firstPause(mic: mic, remote: remote, rate: rate) == 8 * frame)
+        #expect(QuietCut.firstPause(mic: mic, remote: Array(remote.dropLast()), rate: rate) == nil)
+        #expect(QuietCut.firstPause(mic: mic, remote: Array(repeating: 4_000, count: mic.count), rate: rate) == nil)
+    }
+
     @Test func quietCutsKeepEveryNonfinalPieceOnTheGlobalEchoGrid() async throws {
         let rate = 16_000, grid = Int(EchoCanceller.profileFrame * 16_000)
         let total = 30 * rate + 137

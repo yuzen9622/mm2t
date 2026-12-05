@@ -207,7 +207,7 @@ enum Fixture {
         {"candidates":[{"content":{"role":"model","parts":[\(thoughtPart){"text":\(text)}]},
           "finishReason":"\(finishReason)","index":0}],
          "usageMetadata":{"promptTokenCount":812,"candidatesTokenCount":95,"totalTokenCount":907},
-         "modelVersion":"gemini-3.8-flash","responseId":"resp_1"}
+         "modelVersion":"gemini-4-hydrogen","responseId":"resp_1"}
         """
     }
 

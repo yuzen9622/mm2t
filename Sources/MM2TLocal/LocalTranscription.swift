@@ -15,12 +15,17 @@ public struct LocalTranscriptionModel: Sendable {
         self.snapshot = snapshot
     }
 
-    public static func breezeMLX(in models: URL) -> LocalTranscriptionModel {
+    /// Breeze-ASR-25 in whisper.cpp's 8-bit format, with the Silero model that finds speech.
+    public static func breezeGGML(in models: URL) -> LocalTranscriptionModel {
         LocalTranscriptionModel(snapshot: ModelSnapshot(
-            directory: models.appending(path: "transcription/breeze-asr-25-mlx-fp16"),
-            sources: [HubFiles(repo: "schsu/breeze-asr-25-mlx", revision: "6e48985d562fcf19e80daf8bebf84fb994fb3cc7",
-                               paths: ["config.json", "weights.safetensors"])],
-            approximateBytes: 3_082_909_657))
+            directory: models.appending(path: "transcription/breeze-asr-25-ggml-q8_0"),
+            sources: [
+                HubFiles(repo: "shdennlin/breeze-asr-25-ggml", revision: "36c726093efe1760d1dd39c3cfe8b6a7282437d1",
+                         paths: [WhisperCpp.breezeModelFile]),
+                HubFiles(repo: "ggml-org/whisper-vad", revision: "9ffd54a1e1ee413ddf265af9913beaf518d1639b",
+                         paths: [WhisperCpp.vadModelFile]),
+            ],
+            approximateBytes: 1_657_014_789))
     }
 
     /// MediaTek's Breeze-ASR-25 (Whisper large-v2 fine-tuned on Taiwanese Mandarin and Mandarin-English
@@ -105,7 +110,7 @@ extension LocalTranscription: ProgressiveClipTranscriber {
     }
 
     /// Linear interpolation; recordings are already at Whisper's 16 kHz, so this is normally a pass-through.
-    static func resampled(_ samples: [Float], from rate: Int, to target: Int) -> [Float] {
+    package static func resampled(_ samples: [Float], from rate: Int, to target: Int) -> [Float] {
         guard rate != target, rate > 0, samples.count > 1 else { return samples }
         let step = Double(rate) / Double(target)
         let count = Int(Double(samples.count) / step)

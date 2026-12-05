@@ -29,7 +29,7 @@ import Testing
         #expect(meeting.platform == .googleMeet)
 
         var hover = NotchHover.outside
-        hover.pointerChanged(inside: true)
+        hover.pointerChanged(inside: true, alreadyOpen: true)
         #expect(hover == .inside)
         await world.capture.startPrompted()
         #expect(world.capture.state.isCapturing)
@@ -40,7 +40,18 @@ import Testing
         #expect(world.capture.state.isCapturing)
         hover.pointerChanged(inside: false)
         hover.pointerChanged(inside: true)
+        #expect(hover == .pending)
+        hover.dwellCompleted()
         #expect(hover == .inside)
+    }
+
+    @Test func crossingTheRestingIslandDoesNotOpenIt() {
+        var hover = NotchHover.outside
+        hover.pointerChanged(inside: true)
+        #expect(hover == .pending)
+        hover.pointerChanged(inside: false)
+        hover.dwellCompleted()
+        #expect(hover == .outside)
     }
 
     @Test func aDismissedMeetingDoesNotPromptAgainUntilItHasReallyEnded() async throws {
@@ -189,6 +200,38 @@ import Testing
         #expect(target.bundleID == nil && !target.isBrowser)
         let configuration = try #require(world.recorder.last?.configuration)
         #expect(configuration.systemAudio == .automatic(ignoring: ["us.zoom.xos"]) && configuration.title == "錄音")
+    }
+
+    @Test func importingAudioCreatesAMeetingAndQueuesItWithoutChangingRecordingMode() async throws {
+        let world = try World()
+        world.app.settings.settings.recordingMode = .inPerson
+        let source = world.root.appending(path: "Interview.wav")
+        let writer = try WAVWriter(url: source, sampleRate: 16_000)
+        writer.appendPCM([Int16](repeating: 8_000, count: 16_000))
+        try writer.close()
+
+        let id = try await world.app.importRecording(source)
+        let meeting = try await world.library.meeting(id)
+        #expect(meeting.metadata.title == "Interview")
+        #expect(meeting.metadata.duration == 1)
+        #expect(world.queue.jobs[id] != nil)
+        #expect(world.app.settings.settings.recordingMode == .inPerson)
+        #expect(world.recorder.sessions.get.isEmpty)
+        #expect(try WAVFormat.frameCount(source) == 16_000)
+    }
+
+    @Test func systemRecordingCapturesAllOutputWithMicrophoneDenied() async throws {
+        let world = try World()
+        world.permissions.mic.set(.denied)
+        world.app.settings.settings.recordingMode = .systemOnly
+        await world.capture.handle(Signals.zoom())
+        await world.capture.startNow(title: "系統錄音")
+        let configuration = try #require(world.recorder.last?.configuration)
+        #expect(configuration.systemAudio == .allOutput)
+        #expect(!configuration.captureMicrophone)
+        #expect(world.permissions.micRequests.get == 0)
+        await world.capture.handle(Signals.quiet)
+        #expect(world.capture.state.isCapturing)
     }
 
     @Test func inPersonRecordingIgnoresADetectedCallAndKeepsRecordingWhenItEnds() async throws {

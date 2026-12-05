@@ -33,7 +33,7 @@ class Engine(Protocol):
     device: str
 
     def transcribe(
-        self, audio: BinaryIO, language: Optional[str], vocabulary: list[str]
+        self, audio: BinaryIO, language: Optional[str], vocabulary: list[str], previous_text: Optional[str] = None
     ) -> Transcript: ...
 
 
@@ -63,7 +63,7 @@ class FasterWhisperEngine:
         self._model = BatchedInferencePipeline(model) if batch_size > 1 else model
 
     def transcribe(
-        self, audio: BinaryIO, language: Optional[str], vocabulary: list[str]
+        self, audio: BinaryIO, language: Optional[str], vocabulary: list[str], previous_text: Optional[str] = None
     ) -> Transcript:
         import av
         from faster_whisper import decode_audio
@@ -82,7 +82,7 @@ class FasterWhisperEngine:
             language=language,
             word_timestamps=True,
             hotwords=", ".join(vocabulary) or None,
-            initial_prompt="以下是繁體中文的逐字稿，包含正確的標點符號，例如：逗號、句號、問號？以及驚嘆號！",
+            initial_prompt=previous_text or "以下是繁體中文的逐字稿，包含正確的標點符號，例如：逗號、句號、問號？以及驚嘆號！",
             **batching,
         )
         return Transcript(

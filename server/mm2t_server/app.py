@@ -84,13 +84,14 @@ def create_app(engine: Engine, token: Optional[str], max_upload_bytes: int) -> F
         file: UploadFile = File(...),
         language: Optional[str] = Form(None),
         vocabulary: Optional[str] = Form(None),
+        previous_text: Optional[str] = Form(None, max_length=4096),
     ):
         if file.size is not None and file.size > max_upload_bytes:
             raise ApiError(413, "payload_too_large", too_large)
         lang = _parse_language(language)
         vocab = _parse_vocabulary(vocabulary)
         try:
-            return engine.transcribe(file.file, lang, vocab)
+            return engine.transcribe(file.file, lang, vocab, previous_text)
         except InvalidAudio as e:
             raise ApiError(400, "invalid_audio", f"could not decode audio: {e}")
         except Exception as e:

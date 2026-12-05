@@ -381,7 +381,7 @@ package enum LLMPrompts {
         ])))])
     }
 
-    static func summarySchema(_ speakers: [SpeakerID]) -> JSON {
+    static func summarySchema(_ speakers: [SpeakerID], formatted: Bool = false) -> JSON {
         .object([
             ("title", .string),
             ("headline", .string),
@@ -393,7 +393,7 @@ package enum LLMPrompts {
                 ("dueDate", .dict([("type", .list([.text("string"), .text("null")]))])),
                 ("sources", cappedSources),
             ]))),
-        ])
+        ] + (formatted ? [("formattedMarkdown", .string)] : []))
     }
 
     static var summaryUpdateSchema: JSON {

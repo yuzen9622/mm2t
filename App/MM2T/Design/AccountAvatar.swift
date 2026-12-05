@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AccountAvatar: View {
     let name: String?
+    var avatarUrl: String? = nil
     let size: CGFloat
 
     private var initials: String {
@@ -21,6 +22,18 @@ struct AccountAvatar: View {
                     Text(verbatim: initials)
                         .font(Typo.captionStrong(size: size * 0.4))
                         .foregroundStyle(Palette.orange)
+                }
+            }
+            .overlay {
+                if let avatarUrl, let url = URL(string: avatarUrl), url.scheme == "https" {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        }
+                    }
+                    .id(url)
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
                 }
             }
             .accessibilityHidden(true)

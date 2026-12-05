@@ -148,6 +148,33 @@ import Testing
         #expect(request.previousText == nil)
     }
 
+    private struct ColdModel: StreamingTranscriptionProvider {
+        let ready = Gate<Bool>()
+        let session = FakeStreamingSession()
+
+        func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
+            _ = await ready.wait()
+            return session
+        }
+    }
+
+    @Test func coldLocalModelReceivesOpeningSpeechBeforeNewAudio() async {
+        let model = ColdModel()
+        let chain = StreamingTranscriptionChain([.init(.local, model)])
+        let stream = CaptionStream(provider: chain, languageCode: nil, hints: [], captions: LiveCaptions())
+        let (audio, input) = AsyncStream<[Float]>.makeStream()
+        await stream.start(audio: audio, sampleRate: 100)
+        let opening = (0..<1608).map { Float($0) / 1608 }
+        await stream.feed(opening)
+        await model.ready.open(true)
+        #expect(await eventually { model.session.sent.get.flatMap { $0 } == opening })
+        let tail = Array(repeating: Float(-0.25), count: 25)
+        input.yield(tail)
+        #expect(await eventually { model.session.sent.get.flatMap { $0 } == opening + tail })
+        await stream.stop()
+        input.finish()
+    }
+
     @Test func audioLeavesInChunksOfAtMostAQuarterSecond() async throws {
         let harness = await Harness()
         #expect(await eventually { harness.captions.status == .live })
@@ -222,10 +249,10 @@ import Testing
         var settings = world.app.settings.settings
         settings.transcriptionService = .mm2t
         settings.initializeCaptionSources(for: .mm2t)
-        settings.localCaptionModel = .breeze
+        settings.localCaptionModel = .nemotron
         settings.liveCaptions = true
         world.app.settings.settings = settings
-        world.catalog.offlineDownloaded[.transcription]!.set(true)
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         #expect(await eventually { world.capture.captions.status == .live })
         #expect(world.catalog.localStreaming.sessions.get.count == 1)
@@ -236,7 +263,7 @@ import Testing
     @Test func withNoTranscriptionSourceSetUpCaptionsOpenNothing() async throws {
         let world = try World(keys: false)
         world.app.settings.settings.liveCaptions = true
-        world.app.settings.settings.localCaptionModel = .breeze
+        world.app.settings.settings.localCaptionModel = .nemotron
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         try await Task.sleep(for: .milliseconds(20))
         #expect(world.catalog.streaming.requests.get.isEmpty)
@@ -307,9 +334,9 @@ import Testing
         let world = try World()
         world.app.settings.settings = try JSONDecoder().decode(AppSettings.self, from:
             Data(#"{"transcriptionOrder":["selfHosted","cloud","local"],"liveCaptions":true}"#.utf8))
-        world.app.settings.settings.localCaptionModel = .breeze
+        world.app.settings.settings.localCaptionModel = .nemotron
         world.app.settings.settings.selfHostedURL = URL(string: "http://gpu.tailnet:8123")
-        world.catalog.offlineDownloaded[.transcription]!.set(true)
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         #expect(await eventually { world.capture.captions.status == .live })
         #expect(world.catalog.selfHostedURLs.get.contains(URL(string: "http://gpu.tailnet:8123")!))
@@ -322,9 +349,9 @@ import Testing
         let world = try World()
         world.app.settings.settings = try JSONDecoder().decode(AppSettings.self, from:
             Data(#"{"transcriptionOrder":["selfHosted","cloud","local"],"liveCaptions":true}"#.utf8))
-        world.app.settings.settings.localCaptionModel = .breeze
+        world.app.settings.settings.localCaptionModel = .nemotron
         world.app.settings.settings.selfHostedURL = URL(string: "http://gpu.tailnet:8123")
-        world.catalog.offlineDownloaded[.transcription]!.set(true)
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
         world.catalog.selfHostedStreaming.openFailures.set([.unreachable("offline")])
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         #expect(await eventually { world.capture.captions.status == .live })
@@ -337,7 +364,7 @@ import Testing
         let world = try World(keys: false)
         world.app.settings.settings.liveCaptions = true
         world.app.settings.settings.localSpeechModel = .breeze
-        world.catalog.offlineDownloaded[.transcription]!.set(true)
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         #expect(await eventually { world.capture.captions.status == .live })
         #expect(world.catalog.localStreaming.sessions.get.count == 1)

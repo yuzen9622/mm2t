@@ -24,6 +24,53 @@ public enum QuietCut {
         return bestStart + window / 2
     }
 
+    /// First sustained pause shared by both tracks, searched on the echo timeline's 50 ms grid.
+    public static func firstPause(mic: [Int16], remote: [Int16], rate: Int) -> Int? {
+        let frame = max(1, rate / 20)
+        let window = 6 * frame
+        let count = min(mic.count, remote.count)
+        guard count >= window else { return nil }
+        let threshold = Double(33 * 33 * window)
+        for start in stride(from: 0, through: count - window, by: frame) {
+            func quiet(_ samples: [Int16]) -> Bool {
+                var energy = 0.0
+                for sample in samples[start..<start + window] {
+                    energy += Double(sample) * Double(sample)
+                    if energy >= threshold { return false }
+                }
+                return true
+            }
+            if quiet(mic), quiet(remote) { return start + window / 2 }
+        }
+        return nil
+    }
+
+    /// Detect a shared drop in speech energy above the digital-silence floor, e.g. with a fan
+    /// in the room. Each track has its own reference level and must stay quiet for 300 ms.
+    public static func pauseAboveNoiseFloor(mic: [Int16], remote: [Int16], rate: Int) -> Int? {
+        let frame = max(1, rate / 20)
+        let count = min(mic.count, remote.count) / frame
+        guard count >= 6 else { return nil }
+        func levels(_ samples: [Int16]) -> [Double] {
+            (0..<count).map { index in
+                let start = index * frame
+                return samples[start..<(start + frame)].reduce(0.0) { $0 + Double($1) * Double($1) } / Double(frame)
+            }
+        }
+        let left = levels(mic), right = levels(remote)
+        func threshold(_ energies: [Double]) -> Double {
+            // At least 18 dB below the louder frames, with a -40 dBFS ceiling.
+            min(328 * 328, max(33 * 33, energies.sorted()[count * 9 / 10] / 64))
+        }
+        let leftLimit = threshold(left), rightLimit = threshold(right)
+        var quietFrames = 0
+        for i in 0..<count {
+            quietFrames = left[i] < leftLimit && right[i] < rightLimit ? quietFrames + 1 : 0
+            if quietFrames == 6 { return (i - 2) * frame }
+        }
+        return nil
+    }
+
     /// Whether a stretch holds nothing worth sending to speech recognition: a track nobody played
     /// into is exact zeros, and a muted one is close to it.
     public static func isSilent(_ samples: [Int16]) -> Bool {

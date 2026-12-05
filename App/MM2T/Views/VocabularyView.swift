@@ -39,12 +39,6 @@ struct VocabularyView: View {
                         .labelsHidden()
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Palette.secondary)
-                        .frame(width: 28, height: 28)
-                        .help("When you save a transcript correction, mm2t automatically adds the names and terms you corrected to your vocabulary.")
-                        .accessibilityLabel("When you save a transcript correction, mm2t automatically adds the names and terms you corrected to your vocabulary.")
                 }
                 selectionBar
             }
@@ -107,8 +101,7 @@ struct VocabularyView: View {
                 if selected.count == terms.count { selected.removeAll() }
                 else { selected = Set(terms) }
             } label: {
-                Image(systemName: selected.isEmpty ? "square" : selected.count == terms.count ? "checkmark.square.fill" : "minus.square.fill")
-                    .font(.system(size: 17))
+                Icon(selected.isEmpty ? "square" : selected.count == terms.count ? "square-check-filled" : "square-minus", size: 18)
                     .foregroundStyle(selected.isEmpty ? Palette.secondary : Palette.orange)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
@@ -158,8 +151,7 @@ private struct VocabularyTile: View {
         HStack(spacing: 2) {
             Button(action: toggle) {
                 HStack(spacing: 8) {
-                    Image(systemName: selected ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 15))
+                    Icon(selected ? "square-check-filled" : "square", size: 16)
                         .foregroundStyle(selected ? Palette.orange : Palette.muted)
                     Text(verbatim: term)
                         .font(Typo.bodyStrong)
@@ -175,9 +167,8 @@ private struct VocabularyTile: View {
             .help(Text(verbatim: term))
             .accessibilityLabel(Text(verbatim: term))
             .accessibilityValue(selected ? Text("Selected") : Text("Not selected"))
-            Image(systemName: learned ? "sparkles" : "text.cursor")
-                .font(.system(size: 11))
-                .foregroundStyle(learned ? Palette.orange.opacity(0.75) : Palette.muted)
+            Icon(learned ? "pencil-check" : "keyboard", size: 14)
+                .foregroundStyle(Palette.muted)
                 .frame(width: 14)
                 .help(Text(source))
                 .accessibilityLabel(source)

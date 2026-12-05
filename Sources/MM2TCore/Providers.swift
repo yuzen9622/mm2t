@@ -365,6 +365,11 @@ public protocol SpeakerEmbedder: Sendable {
         -> (kept: [ClusterID: [Embedding]], brief: [ClusterID: [Embedding]])
 }
 
+/// A recording owns this embedder for its original microphone track, including after the file moves.
+public protocol RecordingVoiceprintFactory: SpeakerEmbedder {
+    func makeRecordingEmbedder() -> any SpeakerEmbedder
+}
+
 extension SpeakerEmbedder {
     public func voiceprints(track: URL, segments: [Diarization.Segment], includingBrief: Bool) async throws
         -> (kept: [ClusterID: [Embedding]], brief: [ClusterID: [Embedding]]) {
@@ -468,7 +473,9 @@ public struct TranscriptionContext: Sendable, Hashable {
     public let meeting: String
     public let track: Track
     public let recordingOffset: Int?
-    public init(meeting: String, track: Track, recordingOffset: Int? = nil) {
+    public let previousText: String?
+    public init(meeting: String, track: Track, recordingOffset: Int? = nil, previousText: String? = nil) {
+        self.previousText = previousText
         self.recordingOffset = recordingOffset
         self.meeting = meeting
         self.track = track
@@ -531,8 +538,11 @@ public struct SummaryRequest: Hashable, Sendable {
     public let meetingStartedAt: Date?
     public let timeZoneIdentifier: String
 
+    public let instructions: String
+
     public init(transcript: LLMTranscript, prioritized: [LLMUtterance], meetingStartedAt: Date? = nil,
-                timeZoneIdentifier: String = TimeZone.current.identifier) {
+                timeZoneIdentifier: String = TimeZone.current.identifier, instructions: String = "") {
+        self.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         self.transcript = transcript
         self.prioritized = prioritized
         self.meetingStartedAt = meetingStartedAt

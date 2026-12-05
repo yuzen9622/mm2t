@@ -67,7 +67,7 @@ struct SearchSnippet: View {
         if part.matched {
             let height = resolved.measure(in: CGSize(width: .infinity, height: size.height)).height
             let rect = CGRect(x: x, y: (size.height - height) / 2, width: width, height: height)
-            context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(Palette.orangeSoft))
+            context.fill(Path(roundedRect: rect, cornerRadius: Radius.tag), with: .color(Palette.orangeSoft))
         }
         context.draw(resolved, at: CGPoint(x: x, y: size.height / 2), anchor: .leading)
     }

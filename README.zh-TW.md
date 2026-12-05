@@ -116,7 +116,7 @@ https://github.com/user-attachments/assets/9b72ccfb-d3c0-4535-afa1-5475223d5fee
 | Free | 登入後有免費的雲端轉錄分鐘數，可用於會後逐字稿。摘要、提問與改寫使用 AI 請求額度。即時字幕可使用已安裝的本機模型。 |
 | Standard／Pro | 除了雲端轉錄與 AI 功能，也支援 mm2t 雲端即時字幕與主持協作房間。 |
 
-在 App 內的帳號頁可查看本期用量、額度上限與重設日期。若要離線轉錄，可在 Apple Silicon 選用 Breeze MLX，在 Intel Mac 選用 Whisper（CPU）。
+在 App 內的帳號頁可查看本期用量、額度上限與重設日期。若要離線轉錄，可在 Apple Silicon 選用 Breeze-ASR-25，在 Intel Mac 選用 Whisper（CPU）。
 
 使用自備金鑰時，點進 **轉錄** 或 **摘要**，從下拉選單選擇供應商，輸入 API 金鑰後按 **儲存**。金鑰儲存在 macOS 鑰匙圈，用量由所選供應商向你的帳戶計費。
 
@@ -125,7 +125,7 @@ https://github.com/user-attachments/assets/9b72ccfb-d3c0-4535-afa1-5475223d5fee
 | 會後轉錄、即時字幕 | ElevenLabs、Grok、Soniox、Microsoft Azure Speech |
 | 摘要與助理 | Gemini、OpenAI、Claude、Grok、DeepSeek、Qwen |
 
-Azure Speech 另需填入資源名稱，Qwen 另需填入 Model Studio 工作空間主機名稱。Grok 的語音與文字功能共用同一把 xAI 金鑰。
+Azure Speech 另需填入資源名稱。Qwen 3.7 Plus 使用 Model Studio 新加坡區域的 API 金鑰，DeepSeek V4.1 Flash 使用 DeepSeek API 金鑰。Grok 的語音與文字功能共用同一把 xAI 金鑰。
 
 即時字幕可在 **設定 → 一般 → 即時字幕服務** 獨立設定。選擇 **自動** 可沿用既有的來源順序，選擇 **本機** 可指定 Mac 上的語音模型，選擇 **雲端服務** 後可從下拉選單指定字幕供應商。
 

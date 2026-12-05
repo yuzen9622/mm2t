@@ -246,9 +246,6 @@ public final class SetupModel {
     public private(set) var translationModels: ModelDownloadState = .notDownloaded
     public let suitability: OfflineSuitability
     public private(set) var issues: [SetupIssue] = []
-    public private(set) var preparingCoreML = false
-    public private(set) var coreMLPreparationError: String?
-    @ObservationIgnored private let prepareCoreML: @MainActor () async throws -> Void
     public let fields: [CredentialField]
     /// What the speaker model and the translation models each download from nothing.
     public var speakerModelBytes: Int64 { installer.downloadBytes }
@@ -314,7 +311,6 @@ public final class SetupModel {
         validator: any KeyValidating,
         settings: SettingsStore,
         runningBrowsers: @escaping @MainActor () -> [String],
-        prepareCoreML: @escaping @MainActor () async throws -> Void = {},
         hostedChecks: @escaping @MainActor () -> [HostedPlanJob: KeyValidation] = { [:] },
         checkSetup: @escaping @MainActor () -> [SetupIssue]
     ) {
@@ -327,7 +323,6 @@ public final class SetupModel {
         self.translationInstaller = translationInstaller
         self.suitability = suitability
         self.runningBrowsers = runningBrowsers
-        self.prepareCoreML = prepareCoreML
         self.validator = validator
         self.hostedChecks = hostedChecks
         self.checkSetup = checkSetup
@@ -428,10 +423,12 @@ public final class SetupModel {
         }
     }
 
+    public var captionModelChoices: [LocalSpeechModel] { speechModelChoices.filter { !$0.isBreeze } }
+
     /// Each use keeps its selection; both selectors share the same installer.
     @discardableResult
     public func selectSpeechModel(_ choice: LocalSpeechModel, for field: WritableKeyPath<AppSettings, LocalSpeechModel?>) -> Task<Void, Never> {
-        guard choice.isSupported(on: settings.machine) else { return Task {} }
+        guard choice.isSupported(on: settings.machine), field != \.localCaptionModel || !choice.isBreeze else { return Task {} }
         settings.chooseSpeechModel(choice, for: field)
         recheck()
         return Task { await downloadOfflineModel(OfflineModel(choice)) }
@@ -450,7 +447,6 @@ public final class SetupModel {
         guard let installer = offlineInstallers[model] else { return }
         if installer.isDownloaded {
             offlineModels[model] = .downloaded
-            if model == .breezeCoreML { await prepareInstalledCoreML() }
             return
         }
         offlineModels[model] = .downloading(0)
@@ -461,20 +457,10 @@ public final class SetupModel {
                 }
             }
             offlineModels[model] = .downloaded
-            if model == .breezeCoreML { await prepareInstalledCoreML() }
         } catch {
             offlineModels[model] = .failed(String(describing: error))
         }
         updateIssues()
-    }
-
-    public func prepareInstalledCoreML() async {
-        guard !preparingCoreML else { return }
-        preparingCoreML = true
-        coreMLPreparationError = nil
-        defer { preparingCoreML = false }
-        do { try await prepareCoreML() }
-        catch { coreMLPreparationError = error.localizedDescription }
     }
 
     public func refreshTranslation() {

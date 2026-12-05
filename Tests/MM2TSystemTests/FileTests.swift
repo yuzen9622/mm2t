@@ -5,6 +5,25 @@ import Testing
 @testable import MM2TSystem
 
 @Suite struct WAVFileTests {
+    @Test func importedRecordingResamplesAudioAndKeepsAnAlignedSilentMic() throws {
+        let directory = try temporaryDirectory()
+        let source = directory.appending(path: "Interview.wav")
+        let writer = try WAVWriter(url: source, sampleRate: 48_000)
+        writer.appendPCM([Int16](repeating: 8_000, count: 72_000))
+        try writer.close()
+        let recording = try RecordingImport.decode(source, in: directory)
+        let remote = try WAVFormat.read(recording.remoteTrack)
+        let mic = try WAVFormat.read(recording.micTrack)
+        #expect(remote.sampleRate == 16_000)
+        #expect(remote.samples.count == 24_000)
+        #expect(remote.samples[12_000] > 7_900)
+        #expect(mic.samples.count == remote.samples.count)
+        #expect(mic.samples.allSatisfy { $0 == 0 })
+        #expect(recording.metadata.duration == 1.5)
+        #expect(recording.metadata.title == "Interview")
+        #expect(try WAVFormat.frameCount(source) == 72_000)
+    }
+
     @Test func roundTripsSamplesWithClipping() throws {
         let url = try temporaryDirectory().appending(path: "a.wav")
         let writer = try WAVWriter(url: url, sampleRate: 16_000)

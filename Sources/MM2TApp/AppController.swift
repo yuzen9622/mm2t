@@ -136,7 +136,7 @@ public final class AppController {
         now: @escaping () -> Date = Date.init,
         endCountdown: Duration = CaptureController.endCountdown,
         recordingTitle: String = "Recording", collabConfiguration: CollabConfiguration? = nil,
-        collabSession: URLSession = .shared
+        includesSummaries: Bool = true, collabSession: URLSession = .shared
     ) throws {
         let folders = try MeetingFolders(file: paths.root.appending(path: "folders.json"))
         self.folders = folders
@@ -144,7 +144,7 @@ public final class AppController {
         assistantConversations = AssistantConversations(directory: paths.assistantConversations)
         assistantPreferences = AssistantPreferences(file: paths.assistantPreferences)
         self.recordingTitle = recordingTitle
-        let settings = SettingsStore(defaults: defaults, machine: machine, installedMLX: offlineInstallers[.transcription]?.isDownloaded)
+        let settings = SettingsStore(defaults: defaults, machine: machine, installedBreeze: offlineInstallers[.transcription]?.isDownloaded)
         let library = MeetingLibrary(root: paths.meetings)
         let voiceprints = try VoiceprintStore(fileURL: paths.voiceprints)
         let account = collabConfiguration.map {
@@ -154,7 +154,7 @@ public final class AppController {
         collabAccount = account
         let accountURL = collabConfiguration?.apiURL
         let pipelineSetup = PipelineSetup(library: library, voiceprints: voiceprints, credentials: credentials, catalog: catalog,
-                                          account: account?.service)
+                                          account: account?.service, includesSummaries: includesSummaries)
         migrateVoiceprints = { progress in
             guard let models = catalog.localSpeakerModels() else { return }
             let migration = VoiceprintMigration(library: library, voiceprints: voiceprints, embedder: models.embedder)
@@ -233,7 +233,7 @@ public final class AppController {
                 if let factory = diarizer as? any StreamingDiarizerFactory,
                    let session = try? await factory.makeStreamingSession() {
                     processing = LiveRecordingProcessor(pipeline: pipeline, session: session,
-                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: current.summaryService != .mm2t,
+                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: current.summaryService != .mm2t, originalMic: mic,
                         configurationIsCurrent: configurationIsCurrent)
                 } else { processing = nil }
                 let names = await voiceprints.spokenNames()
@@ -263,7 +263,7 @@ public final class AppController {
                 let names = await voiceprints.spokenNames()
                 return CaptionStream(
                     provider: provider,
-                    languageCode: current.transcriptionLanguage.code,
+                    languageCode: nil,
                     hints: names + current.vocabulary.filter { !names.contains($0) }, captions: captions,
                     retainHostedLease: { settings.settings.transcriptionService == .mm2t })
             },
@@ -272,6 +272,10 @@ public final class AppController {
                 guard let live else { return queue.enqueue(.process, on: id) }
                 let prepared = live.processing
                 return queue.enqueue(.process, on: id, using: prepared?.checkpointPipeline, finalize: {
+                    // Once capture releases its audio activity, finalizing the recording is still user-initiated work.
+                    let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                                        reason: "Finalize the recorded meeting")
+                    defer { ProcessInfo.processInfo.endActivity(activity) }
                     guard let meeting = try? await library.meeting(id),
                           let transcription = await live.finish(mic: library.audioURL(meeting, track: .me),
                                                                 remote: library.audioURL(meeting, track: .remote)),
@@ -287,12 +291,6 @@ public final class AppController {
             suitability: OfflineSuitability(machine), credentials: credentials,
             validator: validator ?? LiveKeyValidator(account: account?.service),
             settings: settings, runningBrowsers: runningBrowsers,
-            prepareCoreML: {
-                guard let engine = catalog.localTranscription(model: .breezeCoreML, language: .auto) as? any ClipTranscriber else {
-                    throw ProviderError(.localTranscription, .modelUnavailable)
-                }
-                try await engine.prepare()
-            },
             hostedChecks: { pipelineSetup.hostedChecks(settings.settings, accountURL: accountURL) },
             checkSetup: {
                 switch (try? pipelineSetup.build(settings.settings, accountURL: accountURL)) {
@@ -368,20 +366,20 @@ public final class AppController {
         defaults: UserDefaults = .standard, credentials: any CredentialStoring = KeychainCredentialStore(),
         signedInPage: String = "mm2t", calendars: [any CalendarSource]? = nil, recordingTitle: String = "Recording",
         recorder: any Recorder = LiveRecorder(), permissions: any PermissionsProviding = LivePermissions(),
-        shareWidget: Bool = true, machine: MachineProfile = .current
+        shareWidget: Bool = true, machine: MachineProfile = .current, includesSummaries: Bool = true
     ) throws -> AppController {
         let paths = AppPaths.standard(defaults: defaults)
         let openBrowser: @Sendable (URL) async -> Void = { url in await MainActor.run { _ = NSWorkspace.shared.open(url) } }
         let info = { (key: String) in OAuthClientID.resolve(Bundle.main.object(forInfoDictionaryKey: key)) }
         let models = DiarizationModels(directory: paths.models)
-        let transcription = LocalTranscriptionModel.breezeMLX(in: paths.models)
+        let transcription = LocalTranscriptionModel.breezeGGML(in: paths.models)
         let translation = TranslationModels.mozilla(in: paths.models)
         return try AppController(
             paths: paths, defaults: defaults, credentials: credentials,
             catalog: LiveProviderCatalog(models: models, transcriptionModel: transcription,
                                          translationModels: translation, machine: machine),
             recorder: recorder, permissions: permissions,
-            installer: models, offlineInstallers: [.qwenASR: QwenASRFiles(in: paths.models), .whisperCPU: LocalSpeechModel.whisperCPU.snapshot(in: paths.models), .transcription: transcription.snapshot, .breezeCoreML: LocalSpeechModel.breezeCoreML.snapshot(in: paths.models),
+            installer: models, offlineInstallers: [.qwenASR: QwenASRFiles(in: paths.models), .whisperCPU: LocalSpeechModel.whisperCPU.snapshot(in: paths.models), .transcription: transcription.snapshot,
                 .parakeet: LocalSpeechModel.parakeet.snapshot(in: paths.models), .nemotron: LocalSpeechModel.nemotron.snapshot(in: paths.models)],
             translationInstaller: { engine, target in
                 switch engine {
@@ -402,19 +400,20 @@ public final class AppController {
                 return BrowserScripting.scriptableBrowsers.filter(running.contains).sorted()
             },
             widgetFile: shareWidget ? WidgetLink.snapshotFile() : nil,
-            recordingTitle: recordingTitle, collabConfiguration: CollabConfiguration.live())
+            recordingTitle: recordingTitle, collabConfiguration: CollabConfiguration.live(), includesSummaries: includesSummaries)
     }
 
-    public var shouldPrepareBreeze: Bool {
+    /// The on-device caption model to keep loaded, so captions start with the recording instead of after a model load.
+    public var captionModelToPrepare: LocalSpeechModel? {
         let selected = settings.settings
-        return selected.liveCaptions && selected.captionService.mode != .cloud && selected.effectiveCaptionModel == .breeze
-            && setup.offlineModels[.transcription] == .downloaded
+        guard selected.liveCaptions, selected.captionService.mode != .cloud, let model = selected.effectiveCaptionModel,
+              setup.offlineModels[OfflineModel(model)] == .downloaded else { return nil }
+        return model
     }
 
-    public func preparePreferredBreeze() async {
-        guard shouldPrepareBreeze, let breeze = pipelineSetup.catalog.localTranscription(model: .breeze,
-            language: settings.settings.transcriptionLanguage) as? any ClipTranscriber else { return }
-        try? await breeze.prepare()
+    public func prepareCaptionModel() async {
+        guard let model = captionModelToPrepare else { return }
+        try? await pipelineSetup.catalog.localStreamingTranscription(model: model, alongsideBreeze: false)?.prepare()
     }
 
     /// Imports recordings a crash left behind, then starts watching for meetings.
@@ -422,9 +421,7 @@ public final class AppController {
         await cloudSync?.start()
         collabAccount?.observeSignIn()
         Task(priority: .utility) {
-            if settings.settings.liveCaptions, settings.settings.captionService.mode != .cloud, settings.settings.effectiveCaptionModel == .breezeCoreML,
-               setup.offlineModels[.breezeCoreML] == .downloaded { await setup.prepareInstalledCoreML() }
-            await preparePreferredBreeze()
+            await prepareCaptionModel()
         }
         // Indexing reads every meeting; the rest of launch does not wait for it.
         Task { [searchSync] in await searchSync.start() }
@@ -544,6 +541,28 @@ public final class AppController {
     /// Leaves setup the user opened again without finishing it; unfinished setup stays.
     public func closeSetup() {
         onboarding.close()
+    }
+
+    public func importRecording(_ source: URL) async throws -> MeetingID {
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let directory = paths.root.appending(path: "Imports").appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recording = try await Task.detached(priority: .userInitiated) {
+            try RecordingImport.decode(source, in: directory)
+        }.value
+        let id = MeetingID()
+        do {
+            _ = try await library.create(recording, id: id)
+        } catch {
+            // A failed create may have moved a track before writing meeting.json.
+            try? FileManager.default.removeItem(at: paths.meetings.appending(path: id.description))
+            throw error
+        }
+        _ = queue.enqueue(.process, on: id)
+        await meetings.reload()
+        return id
     }
 
     public func processRecovered(_ id: MeetingID) async {
