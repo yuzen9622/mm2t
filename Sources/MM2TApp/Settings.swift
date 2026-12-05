@@ -166,7 +166,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         guard localSpeechModel?.isBreeze == true else { return localSpeechModel }
         return LocalSpeechModel.nemotron.isSupported(on: .current) ? .nemotron : .whisperCPU
     }
-    public var transcriptionLanguage: TranscriptionLanguage = .auto
     public var hasCompletedOnboarding = false
     /// Story 21: mm2t's windows stay out of screen shares, recordings and screenshots unless the
     /// user turns this off.
@@ -246,7 +245,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 localCaptionModel = speechModels.captions
             }
         }
-        transcriptionLanguage = try c.decodeIfPresent(TranscriptionLanguage.self, forKey: .transcriptionLanguage) ?? defaults.transcriptionLanguage
         hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
         hidesFromScreenCapture = try c.decodeIfPresent(Bool.self, forKey: .hidesFromScreenCapture) ?? defaults.hidesFromScreenCapture
         recordingMode = try c.decodeIfPresent(RecordingMode.self, forKey: .recordingMode) ?? .online
@@ -275,7 +273,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case transcriptionService, selfHostedURL, vocabulary, learnedVocabulary, dismissedVocabulary
         case summaryService, hasCompletedOnboarding, hidesFromScreenCapture
         case captionService, azureSpeechResource, qwenWorkspaceHost
-        case openAIBaseURL, openAIModel, transcriptionLanguage, speechModels, recordShortcut, voiceCommandShortcut
+        case openAIBaseURL, openAIModel, speechModels, recordShortcut, voiceCommandShortcut
         case detectionRules
         case recordingMode
         case liveCaptions, captionSourceOrder, captionBarOffsets, captionEngine, captionTranslation, translationEnabled

@@ -9,16 +9,6 @@ public enum CaptionEngine: String, Codable, CaseIterable, Sendable {
     }
 }
 
-extension TranscriptionLanguage {
-    public var fixedCaptionSource: CaptionLanguage? {
-        switch self {
-        case .auto: nil
-        case .english: .english
-        case .chinese: .traditionalChinese
-        }
-    }
-}
-
 extension CaptionTarget {
     /// Keep existing identifiers for Firefox languages. Other targets persist by language code.
     public init?(languageCode: String) {

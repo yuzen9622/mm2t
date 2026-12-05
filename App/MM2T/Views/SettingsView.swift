@@ -54,7 +54,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 /// One setting the search can find. A new setting is a case here, a place in its group's `rows`,
 /// and its view in `SettingsRowView`.
 enum SettingsRow: Hashable {
-    case transcriptionLanguage, liveCaptions, modelsServices
+    case liveCaptions, modelsServices
     case diarizationModel, translationEnabled, translationModel
     case appLanguage, assistantMemory
     case dataStorage, hideFromCapture
@@ -67,14 +67,14 @@ enum SettingsRow: Hashable {
     /// The words the row shows, which a search matches along with its group's and section's names.
     var terms: [String] {
         switch self {
-        case .transcriptionLanguage: [String(localized: "Meeting language"), String(localized: "Auto-detect"), "中文", "English"]
         case .modelsServices:
-            [String(localized: "Post-meeting transcription"), String(localized: "Summaries and assistant"),
+            [String(localized: "Live transcription"), String(localized: "Live caption model"),
+             String(localized: "Post-meeting transcription"), String(localized: "Summaries and assistant"),
              String(localized: "Models"), String(localized: "Services"), String(localized: "Server URL"),
              String(localized: "Summary"),
              String(localized: "API key"), String(localized: "Token"), "OpenAI", "Scribe"]
                 + ModelService.allCases.map(\.title)
-        case .liveCaptions: [String(localized: "Live captions"), String(localized: "Live caption model")]
+        case .liveCaptions: [String(localized: "Live captions")]
         case .translationEnabled: [String(localized: "Enable translation")]
         case .translationModel: [String(localized: "Translate captions"), String(localized: "Translation model"),
                                  "Apple Translation", "Mozilla Firefox Translations", "Bergamot", "Tencent Hy-MT2"] + CaptionTarget.all.map(\.name)
@@ -114,7 +114,7 @@ struct SettingsGroup: Identifiable {
             SettingsGroup(id: "models", section: .models, title: SettingsSection.models.title, rows: [.modelsServices]),
             SettingsGroup(id: "assistant", section: .assistant, title: String(localized: "Personalized memory"), rows: [.assistantMemory]),
             SettingsGroup(id: "transcription", section: .general, title: String(localized: "Transcription"),
-                          rows: [.transcriptionLanguage, .liveCaptions]),
+                          rows: [.liveCaptions]),
             SettingsGroup(id: "translation", section: .general, title: String(localized: "Translation"), rows: [.translationEnabled, .translationModel]),
             SettingsGroup(id: "diarization", section: .general, title: String(localized: "Speaker separation"),
                           rows: [.diarizationModel]),
@@ -332,24 +332,12 @@ struct SettingsRowView: View {
             if let account = app.collabAccount { CollabAccountSettings(account: account) }
         case .assistantMemory:
             AssistantMemorySettings(preferences: app.assistantPreferences, conversations: app.assistantConversations)
-        case .transcriptionLanguage:
-            HStack {
-                Text("Meeting language")
-                Spacer()
-                Segmented(options: TranscriptionLanguage.allCases, selection: $store.settings.transcriptionLanguage) { language in
-                    switch language {
-                    case .auto: String(localized: "Auto-detect")
-                    case .chinese: "中文"
-                    case .english: "English"
-                    }
-                }
-            }
         case .dataStorage: StorageSettings(app: app)
         case .modelsServices: EmptyView()
         case .translationEnabled: TranslationEnableRow(app: app)
         case .translationModel: CaptionTranslationRow(app: app)
         case .liveCaptions:
-            LiveCaptionsRow(app: app)
+            Toggle("Live captions", isOn: $store.settings.liveCaptions)
         case .diarizationModel:
             ModelDownloadView(setup: app.setup)
         case .appLanguage:
@@ -476,16 +464,6 @@ private struct LanguagePicker: View {
             }
         }
         .onChange(of: choice) { _, language in LiveLanguage.shared.apply(language) }
-    }
-}
-
-private struct LiveCaptionsRow: View {
-    let app: AppController
-
-    var body: some View {
-        @Bindable var store = app.settings
-        Toggle("Live captions", isOn: $store.settings.liveCaptions)
-        SpeechModelPicker(app: app)
     }
 }
 

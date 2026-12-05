@@ -263,7 +263,7 @@ public final class AppController {
                 let names = await voiceprints.spokenNames()
                 return CaptionStream(
                     provider: provider,
-                    languageCode: current.transcriptionLanguage.code,
+                    languageCode: nil,
                     hints: names + current.vocabulary.filter { !names.contains($0) }, captions: captions,
                     retainHostedLease: { settings.settings.transcriptionService == .mm2t })
             },

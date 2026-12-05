@@ -1114,16 +1114,6 @@
         }
       }
     },
-    "Auto-detect" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動偵測"
-          }
-        }
-      }
-    },
     "Automation" : {
       "localizations" : {
         "zh-Hant" : {
@@ -2832,6 +2822,16 @@
         }
       }
     },
+    "Live transcription" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時轉錄"
+          }
+        }
+      }
+    },
     "Loading your calendar…" : {
       "localizations" : {
         "zh-Hant" : {
@@ -2948,16 +2948,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "會議已結束"
-          }
-        }
-      }
-    },
-    "Meeting language" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會議語言"
           }
         }
       }

@@ -73,12 +73,13 @@ private enum ServiceGroup: CaseIterable, Identifiable {
 
 struct ModelsServicesPage: View {
     let app: AppController
+    @State private var pendingCaptionService: CaptionService?
     @State private var editor: ServiceGroup?
     @State private var selectedProvider: ModelService?
     @State private var modelCache: ModelList?
     @State private var listingFailed = false
 
-    private enum Job: Hashable { case transcription, summaries }
+    private enum Job: Hashable { case captions, transcription, summaries }
     private struct ModelList {
         let endpoint: URL
         let models: [String]
@@ -91,7 +92,20 @@ struct ModelsServicesPage: View {
     }
 
     var body: some View {
-        if let editor {
+        if let pendingCaptionService, let service = pendingCaptionService.connection {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    IconButton("Back", icon: "chevron-left") { self.pendingCaptionService = nil }
+                    Text(verbatim: service.title).font(Typo.heading)
+                }
+                ServiceEditor(app: app, service: service, onKeySaved: {
+                    if configured(service) {
+                        app.settings.settings.captionService = pendingCaptionService
+                        self.pendingCaptionService = nil
+                    }
+                }).card()
+            }
+        } else if let editor {
             detail(editor)
         } else {
             overview
@@ -129,6 +143,10 @@ struct ModelsServicesPage: View {
             }
             Panel(title: "Models") {
                 VStack(spacing: 0) {
+                    jobRow(.captions, title: "Live transcription", icon: "microphone", choice: settings.captionService == .cloud ? String(localized: "Choose a provider") : String(localized: "Choose a model"))
+                    if settings.captionService.mode != .cloud, let model = settings.effectiveCaptionModel {
+                        OfflineModelView(model: OfflineModel(model), setup: app.setup)
+                    }
                     jobRow(.transcription, title: "Post-meeting transcription", icon: "microphone", choice: transcriptionLabel)
                     if settings.transcriptionService == .qwenASR { OfflineModelView(model: .qwenASR, setup: app.setup) }
                     jobRow(.summaries, title: "Summaries and assistant", icon: "file-text", choice: summaryLabel)
@@ -198,6 +216,8 @@ struct ModelsServicesPage: View {
         case model(String)
         case local(LocalTranscriptChoice?)
         case cloud(TranscriptionService)
+        case captionService(CaptionService)
+        case captionModel(LocalSpeechModel?)
         case cli(ModelService)
     }
 
@@ -216,6 +236,21 @@ struct ModelsServicesPage: View {
     }
 
     private func modelOptions(_ job: Job) -> [DropdownOption<ModelChoice>] {
+        if job == .captions {
+            let local = app.setup.captionModelChoices.enumerated().map { index, model in
+                DropdownOption(id: ModelChoice.captionModel(model), title: model.name,
+                               trailing: LocalTranscriptChoice.speech(model).availability(in: app),
+                               sectionHeading: index == 0 ? String(localized: "Local") : nil)
+            }
+            let providers = CaptionService.allCases.compactMap { source in
+                source.connection.map { (source, $0) }
+            }
+            let cloud = providers.enumerated().map { index, provider in
+                DropdownOption(id: ModelChoice.captionService(provider.0), title: provider.1.title,
+                               sectionHeading: index == 0 ? String(localized: "Cloud") : nil)
+            }
+            return [.init(id: .captionService(.automatic), title: String(localized: "Automatic"))] + local + cloud
+        }
         if job == .transcription {
             let local = LocalTranscriptChoice.choices(app.setup).enumerated().map { index, choice in
                 DropdownOption(id: ModelChoice.local(choice), title: choice.title, trailing: choice.availability(in: app),
@@ -243,6 +278,9 @@ struct ModelsServicesPage: View {
     }
 
     private func currentChoice(_ job: Job) -> ModelChoice {
+        if job == .captions {
+            return settings.captionService == .local ? .captionModel(settings.effectiveCaptionModel) : .captionService(settings.captionService)
+        }
         if job == .transcription {
             switch settings.transcriptionService {
             case .mm2t: return .group(.plan)
@@ -261,6 +299,16 @@ struct ModelsServicesPage: View {
 
     private func select(_ choice: ModelChoice, for job: Job) {
         switch choice {
+        case .captionModel(let model):
+            guard let model else { return }
+            app.settings.settings.captionService = .local
+            app.setup.selectSpeechModel(model, for: \.localCaptionModel)
+        case .captionService(let source):
+            if let service = source.connection, !configured(service) {
+                pendingCaptionService = source
+            } else {
+                app.settings.settings.captionService = source
+            }
         case .cli(let provider):
             selectedProvider = provider
             editor = .summary

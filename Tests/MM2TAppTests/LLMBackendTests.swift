@@ -61,7 +61,7 @@ import Testing
         #expect(world.validator.requests.get.last == .openAICompatible(baseURL: url, apiKey: "sk-local", model: "qwen3"))
     }
 
-    @Test func theTranscriptionLanguageReachesEverySource() throws {
+    @Test func transcriptionUsesAutoDetection() throws {
         let world = try World()
         world.catalog.offlineDownloaded[.transcription]!.set(true)
         world.catalog.languagesUsed.set([])
@@ -77,15 +77,16 @@ import Testing
             $0.localSpeechModel = .breeze
             $0.transcriptionService = .server
             $0.selfHostedURL = url
-            $0.transcriptionLanguage = .english
         }
-        #expect(world.catalog.languagesUsed.get == [.english])
+        #expect(world.catalog.languagesUsed.get == [.auto])
     }
 
-    @Test func settingsFromAnOlderBuildDefaultToAutoDetectAndGemini() throws {
-        let old = #"{"transcriptionOrder":["cloud"],"llmLocation":"cloud"}"#
+    @Test func olderSettingsIgnoreTheSavedMeetingLanguageAndDefaultToGemini() throws {
+        let old = #"{"transcriptionOrder":["cloud"],"llmLocation":"cloud","transcriptionLanguage":"english"}"#
         let settings = try JSONDecoder().decode(AppSettings.self, from: Data(old.utf8))
-        #expect(settings.transcriptionLanguage == .auto)
+        let saved = try JSONEncoder().encode(settings)
+        let fields = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        #expect(fields["transcriptionLanguage"] == nil)
         #expect(settings.summaryService == .gemini)
         #expect(settings.openAIBaseURL == nil && settings.openAIModel.isEmpty)
         #expect(TranscriptionLanguage.auto.code == nil && TranscriptionLanguage.chinese.code == "zh" && TranscriptionLanguage.english.code == "en")

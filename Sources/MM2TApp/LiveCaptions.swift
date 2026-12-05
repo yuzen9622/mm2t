@@ -161,10 +161,9 @@ public final class LiveCaptions {
         defer { if revision == translationRevision { preparingTranslation = false } }
         guard wantsTranslation, let target else { return }
         let engine = settings.captionEngine
-        let source = engine == .apple ? settings.transcriptionLanguage.fixedCaptionSource : nil
-        guard let translator = await catalog.captionTranslator(for: target, engine: engine, source: source),
+        guard let translator = await catalog.captionTranslator(for: target, engine: engine, source: nil),
               revision == translationRevision, !Task.isCancelled else { return }
-        translate(with: translator, to: target, engine: engine, source: source)
+        translate(with: translator, to: target, engine: engine)
         translation?.partialChanged()
     }
 

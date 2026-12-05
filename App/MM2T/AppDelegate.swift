@@ -48,7 +48,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 settings.liveCaptions = true
                 settings.captionTranslation = .off
-                settings.transcriptionLanguage = .auto
                 SettingsStore(defaults: defaults).settings = settings
             }
             #endif

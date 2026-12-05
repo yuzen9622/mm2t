@@ -183,7 +183,7 @@ public struct PipelineSetup: Sendable {
 
     func transcriptionRoute(_ settings: AppSettings, accountURL: URL?,
                             hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> TranscriptionChain.Route? {
-        let language = settings.transcriptionLanguage
+        let language = TranscriptionLanguage.auto
         func localRoute() -> TranscriptionChain.Route? {
             guard let model = settings.localSpeechModel,
                   let provider = catalog.localTranscription(model: model, language: language) else { return nil }
