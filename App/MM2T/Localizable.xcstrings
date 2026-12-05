@@ -171,26 +171,6 @@
         }
       }
     },
-    "Selected for transcription" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已選為會後轉錄模型"
-          }
-        }
-      }
-    },
-    "Use for transcription" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用於會後轉錄"
-          }
-        }
-      }
-    },
     "Check login" : {
       "localizations" : {
         "zh-Hant" : {
@@ -3042,16 +3022,6 @@
         }
       }
     },
-    "Meeting type" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會議類型"
-          }
-        }
-      }
-    },
     "Meetings" : {
       "localizations" : {
         "zh-Hant" : {
@@ -3979,16 +3949,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在準備錄音⋯"
-          }
-        }
-      }
-    },
-    "Preparing Breeze Core ML…" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在準備 Breeze Core ML⋯"
           }
         }
       }
