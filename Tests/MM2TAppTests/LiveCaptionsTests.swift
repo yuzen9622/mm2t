@@ -148,6 +148,33 @@ import Testing
         #expect(request.previousText == nil)
     }
 
+    private struct ColdModel: StreamingTranscriptionProvider {
+        let ready = Gate<Bool>()
+        let session = FakeStreamingSession()
+
+        func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
+            _ = await ready.wait()
+            return session
+        }
+    }
+
+    @Test func coldLocalModelReceivesOpeningSpeechBeforeNewAudio() async {
+        let model = ColdModel()
+        let chain = StreamingTranscriptionChain([.init(.local, model)])
+        let stream = CaptionStream(provider: chain, languageCode: nil, hints: [], captions: LiveCaptions())
+        let (audio, input) = AsyncStream<[Float]>.makeStream()
+        await stream.start(audio: audio, sampleRate: 100)
+        let opening = (0..<1608).map { Float($0) / 1608 }
+        await stream.feed(opening)
+        await model.ready.open(true)
+        #expect(await eventually { model.session.sent.get.flatMap { $0 } == opening })
+        let tail = Array(repeating: Float(-0.25), count: 25)
+        input.yield(tail)
+        #expect(await eventually { model.session.sent.get.flatMap { $0 } == opening + tail })
+        await stream.stop()
+        input.finish()
+    }
+
     @Test func audioLeavesInChunksOfAtMostAQuarterSecond() async throws {
         let harness = await Harness()
         #expect(await eventually { harness.captions.status == .live })
