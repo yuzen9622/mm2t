@@ -19,6 +19,7 @@ public struct MeetingProcessingPipeline: Sendable {
     public let transcription: TranscriptionChain
     public let llm: (any LLMProvider)?
     public let thresholds: MatchThresholds
+    private let summaryInstructions: String
     public let vocabulary: [String]
     /// Whether name inference and the three generated views run at once. Hosted LLMs can do so
     /// even when speech recognition has a local fallback; an on-device LLM stays serial.
@@ -44,6 +45,7 @@ public struct MeetingProcessingPipeline: Sendable {
         llm: (any LLMProvider)?,
         thresholds: MatchThresholds,
         vocabulary: [String],
+        summaryInstructions: String = "",
         runsConcurrently: Bool = false,
         transcribesConcurrently: Bool? = nil,
         micCleaner: (any MicCleaner)? = nil,
@@ -63,6 +65,7 @@ public struct MeetingProcessingPipeline: Sendable {
         self.transcription = transcription
         self.llm = llm
         self.thresholds = thresholds
+        self.summaryInstructions = summaryInstructions
         self.vocabulary = vocabulary
     }
 
@@ -135,7 +138,7 @@ public struct MeetingProcessingPipeline: Sendable {
     public func withLLM(_ provider: any LLMProvider) -> MeetingProcessingPipeline {
         MeetingProcessingPipeline(library: library, voiceprints: voiceprints, diarizer: diarizer, embedder: embedder,
             diarizationOrder: diarizationOrder, transcription: transcription, llm: provider, thresholds: thresholds,
-            vocabulary: vocabulary, runsConcurrently: runsConcurrently, transcribesConcurrently: transcribesConcurrently,
+            vocabulary: vocabulary, summaryInstructions: summaryInstructions, runsConcurrently: runsConcurrently, transcribesConcurrently: transcribesConcurrently,
             micCleaner: micCleaner, recordingRecognition: recordingRecognition, isSilentTrack: isSilentTrack)
     }
 
@@ -396,7 +399,8 @@ public struct MeetingProcessingPipeline: Sendable {
                 transcript: transcript,
                 prioritized: transcript.utterances.filter(\.isHighlighted),
                 meetingStartedAt: meeting.metadata.startedAt,
-                timeZoneIdentifier: meeting.metadata.timeZoneIdentifier ?? TimeZone.current.identifier))
+                timeZoneIdentifier: meeting.metadata.timeZoneIdentifier ?? TimeZone.current.identifier,
+                instructions: summaryInstructions))
             let localizedSummary = language == .traditionalChinese ? summary.inTraditionalChinese : summary
             meeting.outputs.summary = localizedSummary
             meeting.outputs.isStale = false

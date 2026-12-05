@@ -56,7 +56,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 enum SettingsRow: Hashable {
     case liveCaptions, modelsServices
     case diarizationModel, translationEnabled, translationModel
-    case appLanguage, assistantMemory
+    case appLanguage, assistantMemory, summaryInstructions
     case dataStorage, hideFromCapture
     case recordShortcut, voiceCommandShortcut
     case promptApps, promptSites
@@ -80,6 +80,7 @@ enum SettingsRow: Hashable {
                                  "Apple Translation", "Mozilla Firefox Translations", "Bergamot", "Tencent Hy-MT2"] + CaptionTarget.all.map(\.name)
         case .diarizationModel: [String(localized: "Speaker separation model (about 230 MB)")]
         case .assistantMemory: [String(localized: "Personalized memory"), String(localized: "Conversation history"), String(localized: "Preference")]
+        case .summaryInstructions: [String(localized: "Summary format"), String(localized: "Summary style"), "Markdown"]
         case .appLanguage: [String(localized: "App language"), "English", "繁體中文"]
         case .dataStorage: [String(localized: "Data location and storage"), String(localized: "Recordings"), String(localized: "Download"), "Qwen3-ASR", "千問"]
         case .hideFromCapture: [String(localized: "Hide mm2t from screen sharing and screenshots")]
@@ -115,6 +116,7 @@ struct SettingsGroup: Identifiable {
             SettingsGroup(id: "assistant", section: .assistant, title: String(localized: "Personalized memory"), rows: [.assistantMemory]),
             SettingsGroup(id: "transcription", section: .general, title: String(localized: "Transcription"),
                           rows: [.liveCaptions]),
+            SettingsGroup(id: "summary", section: .general, title: String(localized: "Summary instructions"), rows: [.summaryInstructions]),
             SettingsGroup(id: "translation", section: .general, title: String(localized: "Translation"), rows: [.translationEnabled, .translationModel]),
             SettingsGroup(id: "diarization", section: .general, title: String(localized: "Speaker separation"),
                           rows: [.diarizationModel]),
@@ -332,6 +334,7 @@ struct SettingsRowView: View {
             if let account = app.collabAccount { CollabAccountSettings(account: account) }
         case .assistantMemory:
             AssistantMemorySettings(preferences: app.assistantPreferences, conversations: app.assistantConversations)
+        case .summaryInstructions: SummaryInstructionsRow(store: store)
         case .dataStorage: StorageSettings(app: app)
         case .modelsServices: EmptyView()
         case .translationEnabled: TranslationEnableRow(app: app)
@@ -734,5 +737,82 @@ private struct ShortcutField: View {
             98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
         ]
         return named[event.keyCode] ?? event.charactersIgnoringModifiers?.uppercased() ?? "?"
+    }
+}
+
+private struct SummaryInstructionsRow: View {
+    private enum Choice: Hashable {
+        case template(String)
+        case add
+    }
+
+    let store: SettingsStore
+    @State private var editing: SummaryTemplate?
+
+    var body: some View {
+        let active = store.settings.activeSummaryTemplate
+        let options = (SummaryTemplate.presets + store.settings.customSummaryTemplates).map {
+            DropdownOption(id: Choice.template($0.id), title: $0.name)
+        } + [DropdownOption(id: .add, title: String(localized: "Add custom instructions"), actionIcon: "plus")]
+
+        HStack {
+            Text("Summary format")
+            Spacer()
+            Dropdown(label: "Summary format", options: options, selection: Binding(get: { .template(active.id) }, set: { choice in
+                switch choice {
+                case .template(let id): store.settings.summaryTemplateID = id
+                case .add:
+                    editing = SummaryTemplate(name: "", markdown: String(localized: "## Context\nDescribe when to use this format.\n\n## Summary format\nList the sections in the order you want.\n\n## Summary style\nDescribe the tone, length, and level of detail."))
+                }
+            }))
+        }
+        .sheet(item: $editing) { template in
+            SummaryTemplateEditor(draft: template) { updated in
+                var settings = store.settings
+                if let index = settings.customSummaryTemplates.firstIndex(where: { $0.id == updated.id }) {
+                    settings.customSummaryTemplates[index] = updated
+                } else {
+                    settings.customSummaryTemplates.append(updated)
+                }
+                settings.summaryTemplateID = updated.id
+                store.settings = settings
+            }
+        }
+        if store.settings.customSummaryTemplates.contains(where: { $0.id == active.id }) {
+            PillButton("Edit", icon: "pencil") { editing = active }
+        }
+    }
+}
+
+private struct SummaryTemplateEditor: View {
+    @State var draft: SummaryTemplate
+    let save: (SummaryTemplate) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Summary instructions").font(Typo.heading)
+            FieldBox { TextField("Template name", text: $draft.name) }
+            FadingScrollView {
+                InlineMeetingDocument(markdown: draft.markdown, editable: true) { draft.markdown = $0 }
+                    .padding(16)
+            }
+            .card()
+            HStack {
+                Spacer()
+                PillButton("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                PillButton("Save", kind: .primary) {
+                    draft.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    save(draft)
+                    dismiss()
+                }.disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                           draft.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(24)
+        .frame(width: 520, height: 460)
+        .font(Typo.body)
+        .foregroundStyle(Palette.text)
+        .background(Palette.window)
     }
 }

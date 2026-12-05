@@ -18,6 +18,25 @@ import Testing
                               timeZoneIdentifier: "Asia/Taipei")
     }
 
+    @Test func changingSummaryInstructionsReplacesTheDocumentAndKeepsActions() async throws {
+        let server = StubServer { request in
+            let body = request.geminiInput.contains("## Risks")
+                ? ###"{"formattedMarkdown":"## Risks\n- Delay","decisions":[],"discussionPoints":[],"actionItems":[{"text":"Check deadline","owner":"r1","dueDate":null,"sources":["u1"]}]}"###
+                : #"{"decisions":[],"discussionPoints":[],"actionItems":[]}"#
+            return .status(200, Fixture.gemini(body))
+        }
+        let llm = GeminiLLM(apiKey: "test", session: server.session).forRecording()
+        let automatic = request(raw)
+        let custom = SummaryRequest(transcript: automatic.transcript, prioritized: [], instructions: "## Risks")
+        #expect(try await llm.summarize(automatic).formattedMarkdown == nil)
+        let result = try await llm.summarize(custom)
+        #expect(result.formattedMarkdown == "## Risks\n- Delay")
+        #expect(result.actionItems.first?.sources == [UtteranceID("u1")])
+        #expect(try await llm.summarize(custom) == result)
+        #expect(try await llm.summarize(automatic).formattedMarkdown == nil)
+        #expect(!server.requests.contains { $0.geminiSystem.contains("只輸出異動") })
+    }
+
     @Test func newlyCompletedNormalizationUpdatesAnOtherwiseIdenticalSummaryRequest() async throws {
         let clean = self.clean, early = self.early, delta = self.delta
         let server = StubServer { request in

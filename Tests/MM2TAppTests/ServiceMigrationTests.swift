@@ -3,6 +3,16 @@ import Testing
 @testable import MM2TApp
 
 @Suite struct ServiceMigrationTests {
+    @Test func summaryTemplatesSurviveSettingsRoundTripAndDefaultToAutomatic() throws {
+        var settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        #expect(settings.activeSummaryTemplate.markdown.isEmpty)
+        let template = SummaryTemplate(name: "Review", markdown: "## Risks\nUse bullets.")
+        settings.customSummaryTemplates = [template]
+        settings.summaryTemplateID = template.id
+        let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        #expect(saved.activeSummaryTemplate == template)
+    }
+
     @Test func recordingModeDefaultsToOnlineRoundTripsAndDoesNotAffectProcessing() throws {
         let online = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
         #expect(online.recordingMode == .online)

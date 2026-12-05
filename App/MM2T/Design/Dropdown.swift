@@ -12,6 +12,7 @@ struct DropdownOption<ID: Hashable>: Identifiable {
     var trailing: String?
     var enabled = true
     var sectionHeading: String?
+    var actionIcon: String?
 
     static func listHeight(_ options: [Self]) -> CGFloat {
         CGFloat(options.count * 30 + options.filter { $0.sectionHeading != nil }.count * 24 + 12)
@@ -197,9 +198,9 @@ private struct DropdownList<ID: Hashable>: View {
                 }
                 Button { choose(option.id) } label: {
                     HStack(spacing: 0) {
-                        Icon("check", size: 14)
-                            .foregroundStyle(Palette.orange)
-                            .opacity(option.id == selection ? 1 : 0)
+                        Icon(option.actionIcon ?? "check", size: 14)
+                            .foregroundStyle(option.actionIcon == nil ? Palette.orange : Palette.secondary)
+                            .opacity(option.actionIcon != nil || option.id == selection ? 1 : 0)
                         Spacer().frame(width: 8)
                         if reservesLeading {
                             Text(verbatim: option.leading ?? "").frame(width: 20, alignment: .leading)

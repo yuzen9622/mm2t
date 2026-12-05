@@ -145,7 +145,8 @@ public struct PipelineSetup: Sendable {
         if models == nil { issues.append(.diarizationModelsMissing) }
 
         guard issues.isEmpty, let route, let models else { return .needsSetup(issues) }
-        return pipeline(models: models, routes: [route], llm: llm, vocabulary: settings.vocabulary)
+        return pipeline(models: models, routes: [route], llm: llm, vocabulary: settings.vocabulary,
+                        summaryInstructions: settings.activeSummaryTemplate.markdown)
     }
 
     func speakerSeparationPipeline() -> PipelineBuild {
@@ -154,13 +155,13 @@ public struct PipelineSetup: Sendable {
     }
 
     private func pipeline(models: LocalSpeakerModels, routes: [TranscriptionChain.Route], llm: (any LLMProvider)?,
-                          vocabulary: [String]) -> PipelineBuild {
+                          vocabulary: [String], summaryInstructions: String = "") -> PipelineBuild {
         .ready(MeetingProcessingPipeline(
             library: library, voiceprints: voiceprints,
             diarizer: models.diarizer, embedder: models.embedder,
             diarizationOrder: AppSettings.diarizationOrder,
             transcription: TranscriptionChain(routes), llm: llm,
-            thresholds: catalog.thresholds, vocabulary: vocabulary,
+            thresholds: catalog.thresholds, vocabulary: vocabulary, summaryInstructions: summaryInstructions,
             runsConcurrently: true, transcribesConcurrently: true, micCleaner: EchoRemover(),
             recordingRecognition: { id, mic, remote, hints in
                 guard let chain = LiveTranscriber.recordingChain(TranscriptionChain(routes)),

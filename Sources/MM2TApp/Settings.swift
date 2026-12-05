@@ -99,6 +99,30 @@ public enum RecordingMode: String, Codable, Sendable, CaseIterable {
     case online, inPerson, systemOnly
 }
 
+public struct SummaryTemplate: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public var name: String
+    public var markdown: String
+
+    public init(id: String = UUID().uuidString, name: String, markdown: String) {
+        self.id = id
+        self.name = name
+        self.markdown = markdown
+    }
+
+    public static var presets: [Self] {
+        [
+            Self(id: "automatic", name: String(localized: "Automatic"), markdown: ""),
+            Self(id: "keyPoints", name: String(localized: "Key points"),
+                 markdown: "Write a short Markdown bullet list, with one sentence per point. Lead with the most important outcome. Combine repeated points."),
+            Self(id: "byTopic", name: String(localized: "By topic"),
+                 markdown: "Give each topic a descriptive Markdown heading. Under it, summarize the views discussed, any conclusion reached, and questions still open."),
+            Self(id: "decisionsAndActions", name: String(localized: "Decisions and action items"),
+                 markdown: "Use separate Markdown sections for confirmed decisions and agreed action items. List each task with its owner and deadline when stated. If either section has no entries, say so briefly.")
+        ]
+    }
+}
+
 /// Everything the user configures except secrets, which live only in the Keychain.
 public struct AppSettings: Codable, Equatable, Sendable {
     /// Speakers are always told apart on this Mac. Settings saved by an older build may still hold a
@@ -107,6 +131,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var transcriptionService: TranscriptionService = .local
     public var summaryService: SummaryService = .mm2t
+    public var summaryTemplateID = "automatic"
+    public var customSummaryTemplates: [SummaryTemplate] = []
+    public var activeSummaryTemplate: SummaryTemplate {
+        customSummaryTemplates.first { $0.id == summaryTemplateID }
+            ?? SummaryTemplate.presets.first { $0.id == summaryTemplateID } ?? SummaryTemplate.presets[0]
+    }
     public var selfHostedURL: URL?
     /// Every term, in the order added. Sent to speech recognition as hints and to the cleanup as a glossary.
     public private(set) var vocabulary: [String] = []
@@ -196,6 +226,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Missing keys take their defaults, so a settings blob written by an older build still loads.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        summaryTemplateID = try c.decodeIfPresent(String.self, forKey: .summaryTemplateID) ?? "automatic"
+        customSummaryTemplates = try c.decodeIfPresent([SummaryTemplate].self, forKey: .customSummaryTemplates) ?? []
         let defaults = AppSettings()
         let legacy = try decoder.container(keyedBy: LegacyKeys.self)
         let oldOrder = try legacy.decodeIfPresent([TranscriptionSource].self, forKey: .transcriptionOrder)
@@ -271,6 +303,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case transcriptionService, selfHostedURL, vocabulary, learnedVocabulary, dismissedVocabulary
+        case summaryTemplateID, customSummaryTemplates
         case summaryService, hasCompletedOnboarding, hidesFromScreenCapture
         case captionService, azureSpeechResource, qwenWorkspaceHost
         case openAIBaseURL, openAIModel, speechModels, recordShortcut, voiceCommandShortcut

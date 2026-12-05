@@ -188,6 +188,7 @@ public struct MeetingPresentation: Sendable {
     /// The same editable source feeds the document page, Markdown download and Word layout.
     public func documentMarkdown(_ kind: MeetingDocumentKind, actionItems: [SourcedRow]? = nil, completed: Set<String> = []) -> String {
         if let edited = meeting.editedMarkdown(kind) { return edited }
+        if kind == .summary, let markdown = meeting.outputs.summary?.formattedMarkdown { return substitute(markdown) }
         var out = ExportText(format: .markdown)
         out.heading(1, labels.viewTitle(kind.view))
         out.line(meeting.metadata.title)
@@ -221,6 +222,9 @@ public struct MeetingPresentation: Sendable {
         if let kind = view.document, format == .markdown { return documentMarkdown(kind) }
         if let kind = view.document, let edited = meeting.editedMarkdown(kind) {
             return MeetingMarkdown.attributed(edited).string
+        }
+        if view == .summary, let markdown = meeting.outputs.summary?.formattedMarkdown {
+            return MeetingMarkdown.attributed(substitute(markdown)).string
         }
         let headings = includeTranslation ? translationHeadings(view) : [:]
         func bilingual(_ id: String, _ original: String) -> String {

@@ -538,8 +538,11 @@ public struct SummaryRequest: Hashable, Sendable {
     public let meetingStartedAt: Date?
     public let timeZoneIdentifier: String
 
+    public let instructions: String
+
     public init(transcript: LLMTranscript, prioritized: [LLMUtterance], meetingStartedAt: Date? = nil,
-                timeZoneIdentifier: String = TimeZone.current.identifier) {
+                timeZoneIdentifier: String = TimeZone.current.identifier, instructions: String = "") {
+        self.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         self.transcript = transcript
         self.prioritized = prioritized
         self.meetingStartedAt = meetingStartedAt

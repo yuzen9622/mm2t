@@ -551,7 +551,7 @@ package struct LLMTasks: Sendable {
             return previous.summary
         }
         let summary: Summary
-        if let previous = ticket.previous, previous.canExtend(to: request) {
+        if let previous = ticket.previous, request.instructions.isEmpty, previous.request.instructions.isEmpty, previous.canExtend(to: request) {
             do {
                 let delta = try await whole(
                     SummaryDelta.self,
@@ -582,13 +582,20 @@ package struct LLMTasks: Sendable {
             let title: String?
             let decisions: [Point]
             let discussionPoints: [Point]
+            let formattedMarkdown: String?
             let actionItems: [SummaryDelta.Action]
         }
         let speakers = Self.speakers(in: utterances)
+        let formatted = !request.instructions.isEmpty
+        let guidance = formatted ? "\n另以 formattedMarkdown 提供完整的 Markdown 摘要，依照使用者指定的章節、順序與風格撰寫，不加程式碼圍欄。僅使用逐字稿支持的事實。其他 JSON 欄位維持既有規格。" : ""
+        let instructions = formatted ? "\n\n使用者的摘要格式與風格指示：\n" + request.instructions : ""
         let output = try await whole(
-            Output.self, system: LLMPrompts.system(LLMPrompts.summarize, language: request.transcript.outputLanguage),
-            input: LLMPrompts.summaryRequest(request, normalization: normalization),
-            schema: LLMPrompts.summarySchema(speakers), validate: { output in
+            Output.self, system: LLMPrompts.system(LLMPrompts.summarize + guidance, language: request.transcript.outputLanguage),
+            input: LLMPrompts.summaryRequest(request, normalization: normalization) + instructions,
+            schema: LLMPrompts.summarySchema(speakers, formatted: formatted), validate: { output in
+                if formatted, output.formattedMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                    throw ProviderError(service, .malformedResponse)
+                }
                 for action in output.actionItems where action.dueDate != nil {
                     guard ActionDeadline.parse(action.dueDate, timeZoneIdentifier: request.timeZoneIdentifier) != nil else {
                         throw ProviderError(service, .malformedResponse)
@@ -604,6 +611,7 @@ package struct LLMTasks: Sendable {
         return Summary(
             headline: headline?.isEmpty == false ? headline : nil,
             title: title?.isEmpty == false && title?.contains("{{") == false ? title : nil,
+            formattedMarkdown: formatted ? output.formattedMarkdown : nil,
             decisions: sourced(output.decisions),
             discussionPoints: sourced(output.discussionPoints),
             actionItems: output.actionItems.map { item in

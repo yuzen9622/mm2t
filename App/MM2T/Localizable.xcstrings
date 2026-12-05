@@ -1,6 +1,96 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Key points" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重點條列"
+          }
+        }
+      }
+    },
+    "By topic" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "議題整理"
+          }
+        }
+      }
+    },
+    "Decisions and action items" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "決議與待辦"
+          }
+        }
+      }
+    },
+    "Summary format" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要格式"
+          }
+        }
+      }
+    },
+    "Summary style" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要風格"
+          }
+        }
+      }
+    },
+    "Summary instructions" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要指示"
+          }
+        }
+      }
+    },
+    "Add custom instructions" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增自訂指示"
+          }
+        }
+      }
+    },
+    "Template name" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範本名稱"
+          }
+        }
+      }
+    },
+    "## Context\nDescribe when to use this format.\n\n## Summary format\nList the sections in the order you want.\n\n## Summary style\nDescribe the tone, length, and level of detail." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "## 使用情境\n說明這份範本適合哪類會議。\n\n## 摘要格式\n依照想要的順序列出章節。\n\n## 摘要風格\n指定語氣、篇幅與詳略程度。"
+          }
+        }
+      }
+    },
     "The %@ account has reached its usage limit." : {
       "localizations" : {
         "zh-Hant" : {
