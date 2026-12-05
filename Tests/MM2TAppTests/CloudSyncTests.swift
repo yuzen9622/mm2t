@@ -80,7 +80,7 @@ import zlib
                                  access: { [weak self] in self?.access }, names: { [weak self] in self?.names ?? [:] }, me: { "本人" },
                                  busy: { [weak self] in self?.busyIDs.contains($0) == true },
                                  remove: { [library] in try await library.deleteCloudDocument($0, replacing: $1) },
-                                 refresh: { [weak self] in self?.reloads += 1 }, now: { [weak self] in self?.clock ?? Date() })
+                                 refresh: { [weak self] in self?.reloads += 1 }, debounceDelay: nil, now: { [weak self] in self?.clock ?? Date() })
         }
 
         func run() async { sync.trigger(); await sync.waitForIdle() }

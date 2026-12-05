@@ -142,6 +142,7 @@ extension CollabService: CloudSyncHTTP {}
     private let failed: (MeetingID) -> Bool
     private let remove: (MeetingID, Date) async throws -> Bool
     private let refresh: () async -> Void
+    private let debounceDelay: Duration?
     private let now: () -> Date
     private var state: State
     private var accountGeneration = 0
@@ -157,7 +158,7 @@ extension CollabService: CloudSyncHTTP {}
          access: @escaping () -> Access?, names: @escaping () async -> [PersonID: String], me: @escaping () -> String,
          busy: @escaping (MeetingID) -> Bool, failed: @escaping (MeetingID) -> Bool = { _ in false },
          remove: @escaping (MeetingID, Date) async throws -> Bool,
-         refresh: @escaping () async -> Void, now: @escaping () -> Date = { Date() }) throws {
+         refresh: @escaping () async -> Void, debounceDelay: Duration? = .seconds(3), now: @escaping () -> Date = { Date() }) throws {
         self.http = http
         self.file = file
         self.library = library
@@ -170,6 +171,7 @@ extension CollabService: CloudSyncHTTP {}
         self.failed = failed
         self.remove = remove
         self.refresh = refresh
+        self.debounceDelay = debounceDelay
         self.now = now
         state = State()
         if FileManager.default.fileExists(atPath: file.path) {
@@ -316,8 +318,9 @@ extension CollabService: CloudSyncHTTP {}
         guard access()?.owner == state.owner, state.owner != nil else { return }
         if run != nil { followUp = true; return }
         debounce?.cancel()
+        guard let debounceDelay else { return }
         debounce = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await Task.sleep(for: debounceDelay) } catch { return }
             self?.debounce = nil
             self?.trigger()
         }
