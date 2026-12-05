@@ -2532,6 +2532,56 @@
         }
       }
     },
+    "Recording options" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音選項"
+          }
+        }
+      }
+    },
+    "System recording" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系統錄音"
+          }
+        }
+      }
+    },
+    "Upload recording" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上傳錄音"
+          }
+        }
+      }
+    },
+    "Importing recording…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在匯入錄音⋯"
+          }
+        }
+      }
+    },
+    "Couldn’t import recording" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法匯入錄音"
+          }
+        }
+      }
+    },
     "In-person meeting" : {
       "localizations" : {
         "zh-Hant" : {

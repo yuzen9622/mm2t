@@ -1,6 +1,7 @@
 import MM2TApp
 import MM2TCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum SidebarItem: Hashable, CaseIterable {
     case home
@@ -113,6 +114,9 @@ enum ContentColumn {
 
 struct MainWindow: View {
     let app: AppController
+    @State private var choosingRecording = false
+    @State private var importingRecording = false
+    @State private var importError: String?
     @State private var foldersExpanded = true
     @State private var filingDrag = FilingDragState()
     @State private var addingFolder = false
@@ -345,6 +349,24 @@ struct MainWindow: View {
             }
             .overlay { settings(isOpen: navigation.settingsOpen) }
         }
+        .fileImporter(isPresented: $choosingRecording, allowedContentTypes: [.audio]) { result in
+            Task {
+                do {
+                    let url = try result.get()
+                    importingRecording = true
+                    defer { importingRecording = false }
+                    let id = try await app.importRecording(url)
+                    show(.meetings, meeting: id)
+                } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError {
+                    return
+                } catch {
+                    importError = error.localizedDescription
+                }
+            }
+        }
+        .alert("Couldn’t import recording", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("OK") { importError = nil }
+        } message: { Text(verbatim: importError ?? "") }
         .disabled(navigation.searchOpen)
         .accessibilityHidden(navigation.searchOpen)
         .overlay {
@@ -391,7 +413,7 @@ struct MainWindow: View {
 
             RecordButton(capture: app.capture, mode: Binding(
                 get: { app.settings.settings.recordingMode },
-                set: { app.settings.settings.recordingMode = $0 }), action: recordOrOpenLive)
+                set: { app.settings.settings.recordingMode = $0 }), importing: importingRecording, upload: { choosingRecording = true }, action: recordOrOpenLive)
                 .padding(.bottom, 18)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -926,11 +948,27 @@ struct EmptyState: View {
     }
 }
 
-/// Starts a recording from anywhere in the main window; while one runs it says so instead.
-/// While one runs it opens the live page.
+private extension RecordingMode {
+    var icon: String {
+        switch self {
+        case .online: "video"
+        case .inPerson: "users"
+        case .systemOnly: "wave-sine"
+        }
+    }
+}
+
+/// Starts a recording or opens the current live page.
 private struct RecordButton: View {
+    private enum Choice: Hashable {
+        case record(RecordingMode)
+        case upload
+    }
+
     let capture: CaptureController
     @Binding var mode: RecordingMode
+    let importing: Bool
+    let upload: () -> Void
     let action: () -> Void
     @State private var hovering = false
 
@@ -940,7 +978,7 @@ private struct RecordButton: View {
             Button(action: action) {
                 HStack(spacing: 8) {
                     if idle {
-                        Icon(mode == .online ? "video" : "users", size: 16)
+                        Icon(mode.icon, size: 16)
                     } else {
                         Circle().fill(.white).frame(width: 7, height: 7)
                     }
@@ -962,10 +1000,17 @@ private struct RecordButton: View {
                     .frame(width: 1)
                     .padding(.vertical, 9)
                     .accessibilityHidden(true)
-                Dropdown(label: "Meeting type", options: [
-                    DropdownOption(id: .online, title: String(localized: "Online meeting")),
-                    DropdownOption(id: .inPerson, title: String(localized: "In-person meeting")),
-                ], selection: $mode, trigger: .recordingChevron)
+                Dropdown(label: "Recording options", options: [
+                    DropdownOption(id: Choice.record(.online), title: String(localized: "Online meeting")),
+                    DropdownOption(id: .record(.inPerson), title: String(localized: "In-person meeting")),
+                    DropdownOption(id: .record(.systemOnly), title: String(localized: "System recording")),
+                    DropdownOption(id: .upload, title: importing ? String(localized: "Importing recording…") : String(localized: "Upload recording"), enabled: !importing),
+                ], selection: Binding(get: { .record(mode) }, set: { choice in
+                    switch choice {
+                    case .record(let next): mode = next
+                    case .upload: upload()
+                    }
+                }), trigger: .recordingChevron)
             }
         }
         .frame(height: 38)
@@ -1008,7 +1053,7 @@ private struct CompactRecordButton: View {
 
     var body: some View {
         let recording = capture.state.isCapturing
-        IconButton(recording ? "Recording" : "Start Recording", icon: mode == .online ? "video" : "users",
+        IconButton(recording ? "Recording" : "Start Recording", icon: mode.icon,
                    isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
     }

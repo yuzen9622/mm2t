@@ -543,6 +543,28 @@ public final class AppController {
         onboarding.close()
     }
 
+    public func importRecording(_ source: URL) async throws -> MeetingID {
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let directory = paths.root.appending(path: "Imports").appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recording = try await Task.detached(priority: .userInitiated) {
+            try RecordingImport.decode(source, in: directory)
+        }.value
+        let id = MeetingID()
+        do {
+            _ = try await library.create(recording, id: id)
+        } catch {
+            // A failed create may have moved a track before writing meeting.json.
+            try? FileManager.default.removeItem(at: paths.meetings.appending(path: id.description))
+            throw error
+        }
+        _ = queue.enqueue(.process, on: id)
+        await meetings.reload()
+        return id
+    }
+
     public func processRecovered(_ id: MeetingID) async {
         recovered.removeAll { $0 == id }
         await queue.run(.process, on: id)

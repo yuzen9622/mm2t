@@ -96,7 +96,7 @@ public struct ServerConnectionDraft {
 }
 
 public enum RecordingMode: String, Codable, Sendable, CaseIterable {
-    case online, inPerson
+    case online, inPerson, systemOnly
 }
 
 /// Everything the user configures except secrets, which live only in the Keychain.
