@@ -347,3 +347,112 @@ private final class RejectedFields: @unchecked Sendable {
     var names: Set<String> { lock.withLock { rejected } }
     func insert(_ names: [String]) { lock.withLock { rejected.formUnion(names) } }
 }
+
+extension OpenAICompatibleLLM: WholeMeetingGenerator {
+    public var wholeMeetingGenerator: (any WholeMeetingGenerator)? { hosted == nil ? nil : self }
+
+    public func generateMeeting(summary: SummaryRequest, names: NameInferenceRequest) async throws -> GeneratedMeeting {
+        let transcript = summary.transcript
+        let speakers = Set(transcript.utterances.map(\.speaker)).sorted { $0.rawValue < $1.rawValue }
+        let formatted = !summary.instructions.isEmpty
+        let schema = JSON.object([
+            ("summary", LLMPrompts.summarySchema(speakers, formatted: formatted)),
+            ("people", LLMPrompts.digestSchema(speakers)),
+            ("names", LLMPrompts.nameSchema(speakers)),
+            ("edits", .array(of: .object([("source", .string), ("text", .string)])))
+        ])
+        let system = LLMPrompts.system(LLMPrompts.summarize + """
+
+        同時整理每位發言者的重點和有明確依據的姓名推測。edits 僅列出需要修正的發言，
+        source 是原始發言 ID，text 是該句完整修訂文字，保留原本語言、事實與語意。未列出的發言會按原順序保留。
+        先確保摘要與個人重點完整，清稿優先修正影響理解的辨識錯誤。使用者有指定格式時，以 formattedMarkdown 呈現。
+        """, language: transcript.outputLanguage)
+        // Highlights are already marked inline. Include each utterance exactly once.
+        let request = SummaryRequest(transcript: transcript, prioritized: [], meetingStartedAt: summary.meetingStartedAt,
+                                     timeZoneIdentifier: summary.timeZoneIdentifier, instructions: summary.instructions)
+        let input = LLMPrompts.summaryRequest(request)
+            + "\n詞彙表：" + transcript.glossary.joined(separator: "、")
+            + "\n可推測姓名的說話者：" + names.unnamedSpeakers.map(\.rawValue).joined(separator: "、")
+            + "\n已知姓名：" + names.knownNames.map { "\($0.key.rawValue)=\($0.value)" }.sorted().joined(separator: "、")
+            + "\n摘要格式：" + summary.instructions
+        var auto = self
+        auto.purpose = .auto
+        // The hosted endpoint accepts JSON mode and forwards the schema in the instructions.
+        let prompt = system + "\nJSON Schema:\n" + schema.serialized()
+        func submit() async throws -> HTTPResponse {
+            try await auto.send(system: prompt, input: input, format: #"{"type":"json_object"}"#)
+        }
+        var response = try await submit()
+        // A refused request produced no completion. Keep the job pending while its slot is unavailable.
+        for _ in 0..<2 {
+            guard let delay = response.hostedRetryDelay, delay <= 60 else { break }
+            try await Task.sleep(for: .seconds(delay))
+            response = try await submit()
+        }
+        guard response.status == 200 else { throw ProviderError(service, failure(response)) }
+        let content: String
+        do {
+            content = try Self.messageText(response.body, service: service)
+        } catch is OutputTruncated {
+            throw ProviderError(service, .meetingTooLong)
+        }
+        guard let result = try? JSONDecoder().decode(WholeMeetingReply.self, from: Data(content.utf8)) else {
+            throw ProviderError(service, .malformedResponse)
+        }
+        return try result.outputs(for: summary, speakers: Set(speakers))
+    }
+}
+
+private struct WholeMeetingReply: Decodable {
+    struct Outline: Decodable {
+        let headline, title: String
+        let formattedMarkdown: String?
+        let decisions, discussionPoints: [SourcedText]
+        let actionItems: [SummaryDelta.Action]
+    }
+    struct People: Decodable { let digests: [PersonDigest] }
+    struct Names: Decodable {
+        struct Guess: Decodable { let speaker: SpeakerID; let name, reason: String }
+        let guesses: [Guess]
+    }
+    struct Edit: Decodable { let source: UtteranceID; let text: String }
+    let summary: Outline
+    let people: People
+    let names: Names
+    let edits: [Edit]
+
+    func outputs(for request: SummaryRequest, speakers: Set<SpeakerID>) throws -> GeneratedMeeting {
+        let lines = request.transcript.utterances
+        let ids = Set(lines.map(\.id))
+        let malformed = ProviderError(.mm2tPlan, .malformedResponse)
+        guard !summary.headline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              request.instructions.isEmpty || summary.formattedMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { throw malformed }
+        var replacements: [UtteranceID: String] = [:]
+        for edit in edits {
+            let text = edit.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard ids.contains(edit.source), !text.isEmpty, replacements.updateValue(text, forKey: edit.source) == nil else { throw malformed }
+        }
+        let cleaned = CleanedTranscript(paragraphs: lines.map {
+            .init(speaker: $0.speaker, text: replacements[$0.id] ?? $0.text, sources: [$0.id])
+        })
+        func cited(_ points: [SourcedText]) -> [SourcedText] {
+            points.map { SourcedText(text: $0.text, sources: $0.sources.filter(ids.contains)) }
+        }
+        let digests = try people.digests.map { digest in
+            guard speakers.contains(digest.speaker) else { throw malformed }
+            return PersonDigest(speaker: digest.speaker, points: cited(digest.points))
+        }
+        let actions = try summary.actionItems.map { action in
+            let due = ActionDeadline.parse(action.dueDate, timeZoneIdentifier: request.timeZoneIdentifier)
+            guard action.dueDate == nil || due != nil else { throw malformed }
+            return Summary.ActionItem(text: action.text, owner: action.owner.map(SpeakerID.init).flatMap { speakers.contains($0) ? $0 : nil },
+                                      sources: action.sources.map(UtteranceID.init).filter(ids.contains), due: due)
+        }
+        let title = summary.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return GeneratedMeeting(names: names.guesses.map { NameGuess(speaker: $0.speaker, name: $0.name, reason: $0.reason) },
+                                cleaned: cleaned, digests: digests,
+                                summary: Summary(headline: summary.headline, title: title.isEmpty || title.contains("{{") ? nil : title,
+                                    formattedMarkdown: request.instructions.isEmpty ? nil : summary.formattedMarkdown,
+                                    decisions: cited(summary.decisions), discussionPoints: cited(summary.discussionPoints), actionItems: actions))
+    }
+}

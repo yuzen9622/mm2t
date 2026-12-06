@@ -558,7 +558,26 @@ public struct SummaryRequest: Hashable, Sendable {
     }
 }
 
+public protocol WholeMeetingGenerator: Sendable {
+    func generateMeeting(summary: SummaryRequest, names: NameInferenceRequest) async throws -> GeneratedMeeting
+}
+
+public struct GeneratedMeeting: Sendable {
+    public let names: [NameGuess]
+    public let cleaned: CleanedTranscript
+    public let digests: [PersonDigest]
+    public let summary: Summary
+
+    public init(names: [NameGuess], cleaned: CleanedTranscript, digests: [PersonDigest], summary: Summary) {
+        self.names = names
+        self.cleaned = cleaned
+        self.digests = digests
+        self.summary = summary
+    }
+}
+
 public protocol LLMProvider: Sendable {
+    var wholeMeetingGenerator: (any WholeMeetingGenerator)? { get }
     /// Pins completed background context once for a group of concurrently generated outputs.
     func forGeneration() async -> any LLMProvider
     func generateText(system: String, input: String) async throws -> String
@@ -582,6 +601,7 @@ extension LLMProvider {
 }
 
 public extension LLMProvider {
+    var wholeMeetingGenerator: (any WholeMeetingGenerator)? { nil }
     func forGeneration() async -> any LLMProvider { self }
     func vocabularyCorrections(from old: String, to new: String) async throws -> [VocabularyCorrection] { [] }
 }

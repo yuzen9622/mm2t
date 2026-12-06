@@ -151,6 +151,8 @@ public struct MeetingProcessingPipeline: Sendable {
         progress: @Sendable (ProcessingStep) -> Void = { _ in }
     ) async throws -> Meeting {
         var meeting = try await library.meeting(id)
+        let retryingFailure: Bool
+        if case .failed = meeting.status { retryingFailure = true } else { retryingFailure = false }
         if resumeDeferredAI {
             guard llm != nil, let deferred = meeting.deferredAIStep else { return meeting }
             meeting.status = .pending(next: max(deferred, meeting.status.resumeStep ?? deferred))
@@ -184,6 +186,19 @@ public struct MeetingProcessingPipeline: Sendable {
                 }
                 let language = generationLanguage ?? outputLanguage()
                 generationLanguage = language
+                if let generator = llm.wholeMeetingGenerator {
+                    progress(.summarize)
+                    do {
+                        try await generateWhole(using: generator, from: step, on: &meeting, language: language, preservingEdits: retryingFailure)
+                        meeting.deferredAIStep = nil
+                        meeting.status = .completed
+                    } catch {
+                        if Task.isCancelled { throw CancellationError() }
+                        meeting.status = .failed(step: step, reason: String(describing: error))
+                    }
+                    try await library.save(meeting)
+                    return meeting
+                }
                 if runsConcurrently {
                     // One label for the group: the summary is the part the user is waiting for.
                     progress(.summarize)
@@ -208,6 +223,45 @@ public struct MeetingProcessingPipeline: Sendable {
             try await library.save(meeting)
         }
         return meeting
+    }
+
+    private func generateWhole(using generator: any WholeMeetingGenerator, from first: ProcessingStep,
+                               on meeting: inout Meeting, language: MeetingOutputLanguage, preservingEdits: Bool) async throws {
+        var transcript = llmTranscript(meeting, language: language)
+        let vocabularyNames = await voiceprints.spokenNames()
+        transcript.glossary = vocabularyNames + vocabulary.filter { !vocabularyNames.contains($0) }
+        let people = await voiceprints.names()
+        let known = meeting.speakers.reduce(into: [SpeakerID: String]()) { result, speaker in
+            result[speaker.id] = speaker.person.flatMap { people[$0] }
+        }
+        let speaking = Set(transcript.utterances.map(\.speaker))
+        let unnamed = meeting.speakers.filter { $0.person == nil && speaking.contains($0.id) }.map(\.id)
+        let request = SummaryRequest(transcript: transcript, prioritized: transcript.utterances.filter(\.isHighlighted),
+                                     meetingStartedAt: meeting.metadata.startedAt,
+                                     timeZoneIdentifier: meeting.metadata.timeZoneIdentifier ?? TimeZone.current.identifier,
+                                     instructions: summaryInstructions)
+        let result = try await generator.generateMeeting(summary: request, names: .init(transcript: transcript, unnamedSpeakers: unnamed, knownNames: known))
+        try Task.checkCancellation()
+        if first <= .inferNames {
+            let retained = meeting.suggestions.items.filter { if case .voiceprint = $0.source { return true }; return false }
+            let inferred = result.names.filter { unnamed.contains($0.speaker) && Self.isSpoken($0.name, in: transcript) }
+            meeting.suggestions = NameSuggestions(items: retained + inferred.map {
+                NameSuggestion(speaker: $0.speaker, source: .inferred(name: TraditionalChinese.convert($0.name), reason: TraditionalChinese.convert($0.reason)))
+            })
+        }
+        if first <= .cleanTranscript {
+            meeting.outputs.cleaned = result.cleaned
+            meeting.joinCleanedFragments()
+        }
+        if first <= .digestPerPerson {
+            meeting.outputs.digests = language == .traditionalChinese ? result.digests.map(\.inTraditionalChinese) : result.digests
+            if !preservingEdits { meeting.perPersonMarkdown = nil }
+        }
+        let summary = language == .traditionalChinese ? result.summary.inTraditionalChinese : result.summary
+        meeting.outputs.summary = summary
+        if !preservingEdits { meeting.summaryMarkdown = nil }
+        meeting.outputs.isStale = false
+        if let title = summary.title, !meeting.metadata.isTitleEdited { meeting.metadata.title = title }
     }
 
     /// Runs `first` and every step after it at once. None of them reads another's result, so the
