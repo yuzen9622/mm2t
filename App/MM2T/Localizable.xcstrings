@@ -271,12 +271,22 @@
         }
       }
     },
-    "Check login" : {
+    "CLI usage limit reached." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "檢查登入狀態"
+            "value" : "CLI 帳號已達使用額度上限。"
+          }
+        }
+      }
+    },
+    "Check availability" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查摘要可用性"
           }
         }
       }
@@ -291,12 +301,12 @@
         }
       }
     },
-    "Signed in" : {
+    "Ready to summarize" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已登入"
+            "value" : "可產生摘要"
           }
         }
       }
@@ -311,12 +321,12 @@
         }
       }
     },
-    "Could not verify CLI login." : {
+    "Could not verify CLI summary availability." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法確認 CLI 登入狀態。"
+            "value" : "無法確認 CLI 可產生摘要。"
           }
         }
       }

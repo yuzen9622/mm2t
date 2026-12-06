@@ -33,9 +33,20 @@ public enum AssistantCLI: String, Sendable {
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    public enum Status { case missing, signedIn, signedOut, unavailable }
+    public enum Status { case missing, signedIn, signedOut, quotaExceeded, unavailable }
 
     public func status() async -> Status {
+        let login = await loginStatus()
+        guard login == .signedIn else { return login }
+        do {
+            let summary = try await CLILanguageModel(self).summarize(.availabilityCheck)
+            let points = summary.decisions + summary.discussionPoints
+            return points.contains { !$0.text.isEmpty && !$0.sources.isEmpty } ? .signedIn : .unavailable
+        } catch CLIError.quota { return .quotaExceeded }
+        catch { return .unavailable }
+    }
+
+    private func loginStatus() async -> Status {
         guard executable != nil else { return .missing }
         let arguments: [String] = switch self {
         case .claudeCLI: ["auth", "status", "--json"]
@@ -59,7 +70,7 @@ public enum AssistantCLI: String, Sendable {
     fileprivate func answer(_ prompt: String, schema: String? = nil) async throws -> String {
         var arguments: [String] = switch self {
         case .claudeCLI: ["-p", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", schema == nil ? "text" : "json"]
-        case .codexCLI: ["exec", "--ignore-user-config", "--disable", "shell_tool", "--ephemeral", "--sandbox", "read-only", "--skip-git-repo-check", "-"]
+        case .codexCLI: ["exec", "--ignore-user-config", "--disable", "shell_tool", "--ephemeral", "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "answer.txt", "-"]
         case .antigravityCLI: ["--sandbox", "--settings", #"{"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","execute_url(*)"]}}"#, "--disable-slash-commands", "--print-timeout", "270s", "--input-format", "stream-json", "--output-format", "stream-json"]
         }
         if let schema {
@@ -76,6 +87,12 @@ public enum AssistantCLI: String, Sendable {
         }
         let (code, output, errors) = try await run(arguments, input: input, schema: schema, timeout: 300)
         let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        if self == .claudeCLI, let body = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+           body["is_error"] as? Bool == true {
+            let reason = (body["result"] as? String ?? "").lowercased()
+            if reason.contains("limit") || reason.contains("quota") { throw CLIError.quota(title) }
+            throw CLIError.failed(title)
+        }
         if code != 0, errors.contains("RESOURCE_EXHAUSTED") { throw CLIError.quota(title) }
         guard code == 0, !text.isEmpty else { throw CLIError.failed(title) }
         if self == .claudeCLI, schema != nil {
@@ -93,7 +110,14 @@ public enum AssistantCLI: String, Sendable {
                 guard let event = try? JSONDecoder().decode(Event.self, from: Data(line.utf8)),
                       event.event == "result", let result = event.result else { continue }
                 if result.error?.contains("quota") == true { throw CLIError.quota(title) }
-                guard result.status == "SUCCESS", let answer = result.response, !answer.isEmpty else { throw CLIError.failed(title) }
+                guard result.status == "SUCCESS" else { throw CLIError.failed(title) }
+                if schema != nil,
+                   let envelope = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                   let payload = envelope["result"] as? [String: Any], let structured = payload["structured_output"],
+                   JSONSerialization.isValidJSONObject(structured) {
+                    return String(decoding: try JSONSerialization.data(withJSONObject: structured), as: UTF8.self)
+                }
+                guard let answer = result.response, !answer.isEmpty else { throw CLIError.failed(title) }
                 return answer
             }
             throw CLIError.failed(title)
@@ -141,7 +165,13 @@ public enum AssistantCLI: String, Sendable {
             try handle.seek(toOffset: 0)
             return String(decoding: try handle.readToEnd() ?? Data(), as: UTF8.self)
         }
-        return try (process.terminationStatus, read(handles[1]), read(handles[2]))
+        let output: String
+        if self == .codexCLI, process.terminationStatus == 0, arguments.first == "exec" {
+            output = try String(contentsOf: directory.appending(component: "answer.txt"), encoding: .utf8)
+        } else {
+            output = try read(handles[1])
+        }
+        return try (process.terminationStatus, output, read(handles[2]))
     }
 }
 

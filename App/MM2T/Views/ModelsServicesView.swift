@@ -28,7 +28,7 @@ extension ModelService {
 
     var setupAction: LocalizedStringKey {
         switch self {
-        case .claudeCLI, .codexCLI, .antigravityCLI: "Check login"
+        case .claudeCLI, .codexCLI, .antigravityCLI: "Check availability"
         case .local: "Choose a model"
         case .qwenASR: "Download"
         case .mm2t: "Sign in"

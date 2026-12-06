@@ -320,15 +320,16 @@ private struct CLILoginRow: View {
                 switch status {
                 case nil: ProgressView().controlSize(.small)
                 case .missing: Text("CLI not installed")
-                case .signedIn: Text("Signed in")
+                case .signedIn: Text("Ready to summarize")
                 case .signedOut: Text("Sign in through the CLI, then check again.")
-                case .unavailable: Text("Could not verify CLI login.")
+                case .quotaExceeded: Text("CLI usage limit reached.")
+                case .unavailable: Text("Could not verify CLI summary availability.")
                 }
                 Spacer()
-                PillButton("Check login") { revision += 1 }
+                PillButton("Check availability") { revision += 1 }
             }
         }
-        .task(id: revision) {
+        .task(id: "\(cli.rawValue)-\(revision)") {
             status = nil
             let checked = await cli.status()
             guard !Task.isCancelled else { return }

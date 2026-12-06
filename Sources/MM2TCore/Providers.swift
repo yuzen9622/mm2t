@@ -532,6 +532,14 @@ public struct NameGuess: Hashable, Sendable {
 }
 
 public struct SummaryRequest: Hashable, Sendable {
+    /// Exercises structured summary generation without sending a user's meeting during setup.
+    package static var availabilityCheck: Self {
+        let decision = LLMUtterance(id: UtteranceID("u1"), speaker: SpeakerID("r1"),
+                                    range: TimeRange(start: 0, end: 1),
+                                    text: "We decided to launch Project Apricot on Thursday.", isHighlighted: true)
+        return Self(transcript: LLMTranscript(utterances: [decision], outputLanguage: .english), prioritized: [decision])
+    }
+
     public let transcript: LLMTranscript
     /// Highlighted utterances, listed first so the summary covers them.
     public let prioritized: [LLMUtterance]
