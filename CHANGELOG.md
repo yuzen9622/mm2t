@@ -6,6 +6,24 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-06
+
+### Added
+
+- 首次設定與模型設定現在會顯示模型下載速度。
+- 在會議列表選擇「分享紀錄」時，可將摘要或依人彙整匯出為 Word、Markdown，逐字稿另支援純文字與 SRT 字幕。
+
+### Changed
+
+- 使用 mm2t 方案處理會議時，現在會在同一次請求中產生摘要、逐字稿修訂、各講者重點與姓名建議。長會議有更多輸出空間，並會檢查最後發言交付的待辦。
+- **Swift 套件升級指引**：自訂 `ModelInstalling` 實作請將 `download(progress:)` 改為 `download(received:progress:)`，每次收到資料時透過 `received` 回報該批位元組數。透過協定呼叫下載時可傳入 `received: { _ in }` 略過速度統計。比對 `ModelDownloadState.downloading` 時，以 `.downloading(let fraction, _)` 讀取原本的進度，或綁定第二個值取得每秒位元組數。
+
+### Fixed
+
+- 設定 CLI 摘要服務時，會用範例逐字稿確認它能回傳可用的結構化摘要。
+- 會議處理中斷時，若已有儲存的摘要，會在錯誤提示中說明仍可查看。
+- 修正選單列 App 的自動更新提示可能被其他視窗遮住的問題。
+
 ## [1.3.0] - 2026-12-06
 
 ### Added
@@ -291,7 +309,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/yuzen9622/mm2t/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/yuzen9622/mm2t/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/yuzen9622/mm2t/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/yuzen9622/mm2t/compare/v1.1.0...v1.2.0

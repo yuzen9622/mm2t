@@ -171,8 +171,8 @@ public struct OpenAICompatibleLLM: LLMProvider, StructuredGenerator {
         ])
     }
 
-    private func send(system: String, input: String, format: String) async throws -> HTTPResponse {
-        var fields = chatFields(system: system, input: input, format: format)
+    private func send(system: String, input: String, format: String, maxOutput: Int = 8192) async throws -> HTTPResponse {
+        var fields = chatFields(system: system, input: input, format: format, maxOutput: maxOutput)
         var response = try await perform(completionRequest(Self.object(fields), timeout: timeout))
         // Optional extensions are not universal. Remove only explicitly rejected fields,
         // at most once each; never retry authentication, rate limits or server failures.
@@ -186,7 +186,7 @@ public struct OpenAICompatibleLLM: LLMProvider, StructuredGenerator {
 
     /// One request shape for structured and streamed text, so hosted OpenAI and local servers get the
     /// same negotiation. `format` nil streams plain text.
-    private func chatFields(system: String, input: String, format: String?) -> [(String, String)] {
+    private func chatFields(system: String, input: String, format: String?, maxOutput: Int = 8192) -> [(String, String)] {
         var fields: [(String, String)] = [
             ("model", JSON.text(model).serialized()),
             ("messages", JSON.list([Self.message("system", system), Self.message("user", input)]).serialized()),
@@ -204,7 +204,7 @@ public struct OpenAICompatibleLLM: LLMProvider, StructuredGenerator {
             // Bound runaway generation, including hidden reasoning. Truncation is already
             // handled by LLMTasks, which splits cleaned-transcript chunks when possible.
             // OpenAI's reasoning models reject the older `max_tokens`.
-            ("max_completion_tokens", "8192"),
+            ("max_completion_tokens", String(maxOutput)),
             // llama.cpp uses a separate thinking budget; effort alone may be ignored by
             // the template. Keep the total cap larger so the final answer has room.
             ("reasoning_effort", #""low""#),
@@ -374,13 +374,15 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
             + "\n詞彙表：" + transcript.glossary.joined(separator: "、")
             + "\n可推測姓名的說話者：" + names.unnamedSpeakers.map(\.rawValue).joined(separator: "、")
             + "\n已知姓名：" + names.knownNames.map { "\($0.key.rawValue)=\($0.value)" }.sorted().joined(separator: "、")
-            + "\n摘要格式：" + summary.instructions
+            + (summary.instructions.isEmpty ? "" : "\n摘要格式：" + summary.instructions)
+            + "\n以上為完整逐字稿。請依指定 JSON 結構產生結果。逐一檢查各議題與最後發言中明確交付的工作，"
+            + "即使只提到一次也要列入 summary.actionItems，保留交付物名稱、期限與發言 ID。同樣的討論可合併，個別決議和承諾不可省略。"
         var auto = self
         auto.purpose = .auto
         // The hosted endpoint accepts JSON mode and forwards the schema in the instructions.
         let prompt = system + "\nJSON Schema:\n" + schema.serialized()
         func submit() async throws -> HTTPResponse {
-            try await auto.send(system: prompt, input: input, format: #"{"type":"json_object"}"#)
+            try await auto.send(system: prompt, input: input, format: #"{"type":"json_object"}"#, maxOutput: 65_536)
         }
         var response = try await submit()
         // A refused request produced no completion. Keep the job pending while its slot is unavailable.

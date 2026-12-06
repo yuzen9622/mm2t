@@ -398,19 +398,17 @@ import Testing
             let resumed = try await world.library.meeting(meeting.id)
             #expect(resumed.outputs.summary?.headline == "Summary with the rotated token")
             #expect(resumed.deferredAIStep == nil)
-            #expect(RecordingTokenProbe.summaryRequests.get.allSatisfy {
-                $0.value(forHTTPHeaderField: "X-MM2T-Purpose") == "auto"
-            })
         } else {
             #expect(meeting.status == .completed)
             #expect(meeting.outputs.summary?.headline == "Summary with the rotated token")
-            #expect(requests.count >= 3)
-            let group = try #require(requests.first?.value(forHTTPHeaderField: "X-MM2T-Request"))
-            #expect(UUID(uuidString: group) != nil)
-            #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "X-MM2T-Request") == group })
-            #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer new-token" })
-            #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "X-MM2T-Purpose") == "auto" })
         }
+        let completedRequests = RecordingTokenProbe.summaryRequests.get
+        #expect(completedRequests.count == 1)
+        let request = try #require(completedRequests.first)
+        let group = try #require(request.value(forHTTPHeaderField: "X-MM2T-Request"))
+        #expect(UUID(uuidString: group) != nil)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer new-token")
+        #expect(request.value(forHTTPHeaderField: "X-MM2T-Purpose") == "auto")
     }
 
     @Test func speakersAreToldApartOnThisMacEvenWhenOldSettingsPreferredTheServicesLabels() async throws {
@@ -594,7 +592,7 @@ private final class RecordingTokenProbe: URLProtocol, @unchecked Sendable {
             Self.summaryRequests.update { $0.append(request) }
             if request.value(forHTTPHeaderField: "Authorization") == "Bearer new-token" {
                 status = 200
-                body = #"{"choices":[{"message":{"content":"{\"guesses\":[],\"paragraphs\":[],\"digests\":[],\"headline\":\"Summary with the rotated token\",\"decisions\":[],\"discussionPoints\":[],\"actionItems\":[]}"},"finish_reason":"stop"}]}"#
+                body = #"{"choices":[{"message":{"content":"{\"names\":{\"guesses\":[]},\"edits\":[],\"people\":{\"digests\":[]},\"summary\":{\"title\":\"Token rotation\",\"headline\":\"Summary with the rotated token\",\"decisions\":[],\"discussionPoints\":[],\"actionItems\":[]}}"},"finish_reason":"stop"}]}"#
             } else {
                 status = 401
                 body = "{}"
