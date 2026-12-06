@@ -2,10 +2,25 @@ import Foundation
 import Sparkle
 import SwiftUI
 
-/// Sparkle reads SUFeedURL and SUPublicEDKey from Info.plist and checks once a day after the user agrees.
+// A menu-bar app can otherwise leave Sparkle's scheduled update window behind other apps.
+private final class UpdateReminder: NSObject, SPUStandardUserDriverDelegate {
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
+        immediateFocus
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        if !handleShowingUpdate {
+            Task { @MainActor in Updates.controller.checkForUpdates(nil) }
+        }
+    }
+}
+
 @MainActor
 enum Updates {
-    static let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+    private static let reminder = UpdateReminder()
+    static let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: reminder)
 
     /// Builds from source keep the placeholder key, and Sparkle would greet them with an error alert,
     /// so they run without updates.

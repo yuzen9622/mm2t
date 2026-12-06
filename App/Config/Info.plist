@@ -54,6 +54,8 @@
 	<string>mm2t adds a meeting’s to-dos to a “mm2t” list in Reminders when you ask, and marks them done in both places. Your reminders never leave this Mac.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>mm2t reads the address of your browser’s current tab to tell whether you’re in a Google Meet, Teams, Zoom, or Webex meeting on the web.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/yuzen9622/mm2t/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
