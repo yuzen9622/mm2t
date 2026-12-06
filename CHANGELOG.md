@@ -6,9 +6,17 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
 ### Changed
 
 - 聲紋辨識改用 ERes2NetV2，在 Mac 的 CPU 上執行。已安裝說話者模型的使用者更新後，App 首次開啟會自動下載約 71 MB 的新模型，再從保留的錄音重建聲紋，並保留已命名的人物。若來源錄音已刪除，對應的舊聲紋會移除。
+- 會議檢視與匯出選單現在優先列出摘要。
+
+### Fixed
+
+- 修正首次設定的底部按鈕遭視窗裁切、背景光暈干擾按鈕文字的問題。
+- 修正產生的會議文字夾帶來源引用標記的問題。
 
 ## [1.4.0] - 2026-12-06
 
@@ -313,7 +321,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/yuzen9622/mm2t/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/yuzen9622/mm2t/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/yuzen9622/mm2t/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/yuzen9622/mm2t/compare/v1.2.0...v1.2.1
