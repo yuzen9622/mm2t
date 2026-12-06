@@ -110,11 +110,18 @@ public struct TranslationModels: Sendable {
         configuration: URLSessionConfiguration = .default,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {
+        try await download(configuration: configuration, received: { _ in }, progress: progress)
+    }
+
+    public func download(
+        configuration: URLSessionConfiguration, received: @escaping @Sendable (Int64) -> Void,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
         if isDownloaded { return progress(1) }
         do {
             let missing = directions.filter { !isInstalled($0) }
             let total = max(missing.flatMap(\.files).reduce(0) { $0 + $1.compressedSize }, 1)
-            let counter = ByteCounter { progress(min(Double($0) / Double(total), 0.999)) }
+            let counter = ByteCounter(received: received) { progress(min(Double($0) / Double(total), 0.999)) }
             for direction in missing {
                 let folder = directory.appending(path: direction.folder)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

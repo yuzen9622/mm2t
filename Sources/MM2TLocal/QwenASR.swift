@@ -25,11 +25,11 @@ public struct QwenASRFiles: Sendable {
                       approximateBytes: 2_520_744_608)
     }
 
-    public func download(progress: @escaping @Sendable (Double) -> Void) async throws {
+    public func download(received: @escaping @Sendable (Int64) -> Void = { _ in }, progress: @escaping @Sendable (Double) -> Void) async throws {
         if installed { return progress(1) }
         // Recover when a user removed one GGUF after a completed download.
         if snapshot.isDownloaded { try FileManager.default.removeItem(at: folder.appending(component: ModelSnapshot.markerName)) }
-        try await snapshot.download(configuration: .default, progress: progress)
+        try await snapshot.download(configuration: .default, received: received, progress: progress)
     }
 }
 

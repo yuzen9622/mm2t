@@ -170,6 +170,13 @@ public final class OnboardingFlow {
         progressParts.contains { if case .downloading = $0.state { true } else { false } }
     }
 
+    public var downloadRate: Double {
+        progressParts.reduce(0) { sum, part in
+            if case .downloading(_, let rate) = part.state { return sum + rate }
+            return sum
+        }
+    }
+
     /// Every required download, weighted by size, from 0 to 1.
     public var modelProgress: Double {
         let parts = progressParts
@@ -187,7 +194,7 @@ public final class OnboardingFlow {
     public static func fraction(_ state: ModelDownloadState) -> Double {
         switch state {
         case .downloaded: 1
-        case .downloading(let fraction): fraction
+        case .downloading(let fraction, _): fraction
         case .notDownloaded, .failed: 0
         }
     }

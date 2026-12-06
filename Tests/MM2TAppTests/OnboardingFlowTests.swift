@@ -237,6 +237,8 @@ import Testing
         #expect(flow.primary == .start)
         #expect(!flow.canContinue)
         #expect(flow.note == .finishingDownloads(0.5))
+        try await Task.sleep(for: .milliseconds(1100))
+        #expect(flow.downloadRate > 0)
 
         await speakers.open(true)
         #expect(await eventually { setup.models == .downloaded })

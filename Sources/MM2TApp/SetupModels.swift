@@ -208,9 +208,55 @@ public final class CredentialField: Identifiable {
     }
 }
 
+private final class TransferMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes: Int64 = 0
+
+    func add(_ count: Int64) { lock.withLock { bytes += count } }
+
+    func takeBytes() -> Int64 {
+        lock.withLock {
+            defer { bytes = 0 }
+            return bytes
+        }
+    }
+}
+
+@MainActor
+private final class DownloadSample {
+    var rate: Double = 0
+    var fraction: Double = 0
+    var active = true
+}
+
+@MainActor
+private func trackDownload(_ installer: any ModelInstalling, update: @escaping @MainActor (ModelDownloadState) -> Void) async throws {
+    let meter = TransferMeter()
+    let sample = DownloadSample()
+    let sampling = Task {
+        var previous = ProcessInfo.processInfo.systemUptime
+        while !Task.isCancelled {
+            try await Task.sleep(for: .seconds(1))
+            guard sample.active else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            sample.rate = Double(meter.takeBytes()) / (now - previous)
+            previous = now
+            update(.downloading(sample.fraction, bytesPerSecond: sample.rate))
+        }
+    }
+    defer { sample.active = false; sampling.cancel() }
+    try await installer.download(received: meter.add) { value in
+        Task { @MainActor in
+            guard sample.active else { return }
+            sample.fraction = value
+            update(.downloading(value, bytesPerSecond: sample.rate))
+        }
+    }
+}
+
 public enum ModelDownloadState: Equatable, Sendable {
     case notDownloaded
-    case downloading(Double)
+    case downloading(Double, bytesPerSecond: Double = 0)
     case downloaded
     case failed(String)
 }
@@ -387,11 +433,7 @@ public final class SetupModel {
         if case .downloading = models { return }
         models = .downloading(0)
         do {
-            try await installer.download { [weak self] fraction in
-                Task { @MainActor in
-                    if case .downloading = self?.models { self?.models = .downloading(fraction) }
-                }
-            }
+            try await trackDownload(installer) { self.models = $0 }
             models = .downloaded
         } catch {
             models = .failed(String(describing: error))
@@ -451,11 +493,7 @@ public final class SetupModel {
         }
         offlineModels[model] = .downloading(0)
         do {
-            try await installer.download { [weak self] fraction in
-                Task { @MainActor in
-                    if case .downloading = self?.offlineModels[model] { self?.offlineModels[model] = .downloading(fraction) }
-                }
-            }
+            try await trackDownload(installer) { self.offlineModels[model] = $0 }
             offlineModels[model] = .downloaded
         } catch {
             offlineModels[model] = .failed(String(describing: error))
@@ -507,12 +545,9 @@ public final class SetupModel {
             await predecessor?.value
             do {
                 if !installer.isDownloaded {
-                    try await installer.download { [weak self] fraction in
-                        Task { @MainActor in
-                            guard let self, case .downloading = self.downloadStates[key] else { return }
-                            self.downloadStates[key] = .downloading(fraction)
-                            if self.downloadKey == key { self.translationModels = .downloading(fraction) }
-                        }
+                    try await trackDownload(installer) { state in
+                        self.downloadStates[key] = state
+                        if self.downloadKey == key { self.translationModels = state }
                     }
                 }
                 downloadStates[key] = nil

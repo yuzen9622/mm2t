@@ -135,7 +135,8 @@ struct CaptionTranslationRow: View {
     @ViewBuilder private var modelDownload: some View {
         let state = setupMeeting.flatMap { _ in choice.target }.map { app.setup.translationModelState(engine: engine, target: $0) }
         switch state ?? app.setup.translationModels {
-        case .downloading(let fraction):
+        case .downloading(let fraction, let rate):
+            DownloadRateLabel(rate: rate)
             Text("Downloading translation model… \(Int(fraction * 100))%")
                 .font(Typo.caption).foregroundStyle(Palette.muted).monospacedDigit()
         case .failed:

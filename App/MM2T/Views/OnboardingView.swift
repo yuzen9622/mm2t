@@ -90,7 +90,10 @@ struct OnboardingView: View {
                 case .needsMicrophone:
                     Text("Allow microphone access to continue.")
                 case .finishingDownloads(let fraction):
-                    Text("Finishing model downloads… \(Int(fraction * 100))%").monospacedDigit()
+                    HStack {
+                        Text("Finishing model downloads… \(Int(fraction * 100))%").monospacedDigit()
+                        DownloadRateLabel(rate: flow.downloadRate)
+                    }
                 case .downloadFailed:
                     Text("A model couldn't download. Go back to retry it.")
                 case .modelsNotDownloaded:
@@ -464,6 +467,7 @@ private struct ModelRow: View {
             }
             .transition(.opacity)
         case .downloading, .notDownloaded:
+            if case .downloading(_, let rate) = state { DownloadRateLabel(rate: rate) }
             Text(OnboardingFlow.fraction(state), format: .percent.precision(.fractionLength(0)))
                 .font(Typo.caption)
                 .foregroundStyle(Palette.secondary)
@@ -533,7 +537,8 @@ struct VoiceEnrollmentView: View {
                     switch models {
                     case .downloaded:
                         EmptyView()
-                    case .downloading(let fraction):
+                    case .downloading(let fraction, let rate):
+                        DownloadRateLabel(rate: rate)
                         Text("Waiting for the speaker model… \(Int(fraction * 100))%")
                             .font(Typo.caption).foregroundStyle(Palette.secondary).monospacedDigit().lineLimit(1)
                     case .notDownloaded, .failed:

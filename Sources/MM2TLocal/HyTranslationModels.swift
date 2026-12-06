@@ -16,7 +16,7 @@ public struct HyTranslationModels: Sendable {
         (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(downloadBytes)
     }
 
-    public func download(progress: @escaping @Sendable (Double) -> Void) async throws {
+    public func download(received: @escaping @Sendable (Int64) -> Void = { _ in }, progress: @escaping @Sendable (Double) -> Void) async throws {
         if isDownloaded { return progress(1) }
         let fm = FileManager.default
         let directory = file.deletingLastPathComponent()
@@ -27,7 +27,7 @@ public struct HyTranslationModels: Sendable {
         }
         defer { try? fm.removeItem(at: staging) }
         let url = URL(string: "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/\(Self.revision)/\(Self.filename)")!
-        let counter = ByteCounter { progress(min(0.999, Double($0) / Double(downloadBytes))) }
+        let counter = ByteCounter(received: received) { progress(min(0.999, Double($0) / Double(downloadBytes))) }
         try await StreamedFile.fetch(url, offset: 0, to: staging, configuration: .ephemeral, counter: counter)
         guard try staging.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(downloadBytes),
               try TranslationModels.sha256(of: staging) == Self.sha256 else {

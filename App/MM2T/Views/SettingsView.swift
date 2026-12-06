@@ -480,9 +480,10 @@ struct ModelDownloadView: View {
                 Icon("circle-check", size: 16).foregroundStyle(Palette.success)
                 Text("Speaker separation model installed")
             }
-        case .downloading(let fraction):
+        case .downloading(let fraction, let rate):
             VStack(alignment: .leading, spacing: 8) {
                 Text("Downloading speaker separation model (about 230 MB)")
+                DownloadRateLabel(rate: rate)
                 ProgressLine(fraction: fraction)
             }
         case .notDownloaded, .failed:
@@ -576,9 +577,10 @@ struct OfflineModelView: View {
         }
         switch setup.offlineModels[model] ?? .notDownloaded {
         case .downloaded: EmptyView()
-        case .downloading(let fraction):
+        case .downloading(let fraction, let rate):
             VStack(alignment: .leading, spacing: 8) {
                 Text("Downloading \(size)")
+                DownloadRateLabel(rate: rate)
                 ProgressLine(fraction: fraction)
             }
         case .notDownloaded:
@@ -814,5 +816,16 @@ private struct SummaryTemplateEditor: View {
         .font(Typo.body)
         .foregroundStyle(Palette.text)
         .background(Palette.window)
+    }
+}
+
+struct DownloadRateLabel: View {
+    let rate: Double
+
+    var body: some View {
+        let megabytes = rate >= 1_000_000
+        let value = rate / (megabytes ? 1_000_000 : 1_000)
+        Text(verbatim: value.formatted(.number.precision(.fractionLength(1))) + (megabytes ? " MB/s" : " kB/s"))
+            .font(Typo.caption).monospacedDigit().foregroundStyle(Palette.secondary)
     }
 }

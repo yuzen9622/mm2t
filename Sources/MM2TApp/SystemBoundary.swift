@@ -67,7 +67,7 @@ public protocol ModelInstalling: Sendable {
     var isDownloaded: Bool { get }
     /// What a download from nothing fetches, for the setup screen's total.
     var downloadBytes: Int64 { get }
-    func download(progress: @escaping @Sendable (Double) -> Void) async throws
+    func download(received: @escaping @Sendable (Int64) -> Void, progress: @escaping @Sendable (Double) -> Void) async throws
     /// Some of it is on disk and an update needs the rest, which the app then fetches on its own.
     var needsCompleting: Bool { get }
 }
@@ -81,8 +81,8 @@ extension DiarizationModels: ModelInstalling {}
 extension HyTranslationModels: ModelInstalling {}
 
 extension TranslationModels: ModelInstalling {
-    public func download(progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await download(configuration: .default, progress: progress)
+    public func download(received: @escaping @Sendable (Int64) -> Void, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await download(configuration: .default, received: received, progress: progress)
     }
 }
 
@@ -94,8 +94,8 @@ extension QwenASRFiles: ModelInstalling {
 extension ModelSnapshot: ModelInstalling {
     public var downloadBytes: Int64 { approximateBytes }
 
-    public func download(progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await download(configuration: .default, progress: progress)
+    public func download(received: @escaping @Sendable (Int64) -> Void, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await download(configuration: .default, received: received, progress: progress)
     }
 }
 

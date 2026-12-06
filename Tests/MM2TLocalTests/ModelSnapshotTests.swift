@@ -57,7 +57,9 @@ import Testing
         try half.write(to: weights.appendingPathExtension("part"))
 
         let hub = FakeHub(files: files)
-        try await model.download(configuration: hub.configuration)
+        let networkBytes = Fractions()
+        try await model.download(configuration: hub.configuration, received: { networkBytes.append(Double($0)) }, progress: { _ in })
+        #expect(networkBytes.values.reduce(0, +) == 200_002)
         #expect(model.isDownloaded)
         #expect(try Data(contentsOf: weights) == files["TextDecoder.mlmodelc/weights/weight.bin"])
         #expect(hub.requests.contains { $0.path.hasSuffix("weight.bin") && $0.range == "bytes=100000-" })

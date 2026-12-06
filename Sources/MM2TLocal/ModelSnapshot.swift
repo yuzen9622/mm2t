@@ -64,6 +64,13 @@ public struct ModelSnapshot: Sendable {
         configuration: URLSessionConfiguration = .default,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {
+        try await download(configuration: configuration, received: { _ in }, progress: progress)
+    }
+
+    public func download(
+        configuration: URLSessionConfiguration, received: @escaping @Sendable (Int64) -> Void,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
         if isDownloaded { return progress(1) }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -74,7 +81,7 @@ public struct ModelSnapshot: Sendable {
                 plan += try await listing(source, session: session).map { (source, $0) }
             }
             let total = max(plan.reduce(0) { $0 + $1.entry.size }, 1)
-            let counter = ByteCounter { progress(min(Double($0) / Double(total), 0.999)) }
+            let counter = ByteCounter(received: received) { progress(min(Double($0) / Double(total), 0.999)) }
             for (source, entry) in plan {
                 let destination = directory.appending(path: entry.path)
                 if fileSize(destination) == entry.size {
@@ -166,7 +173,12 @@ final class ByteCounter: @unchecked Sendable {
     private var bytes: Int64 = 0
     private let report: @Sendable (Int64) -> Void
 
-    init(report: @escaping @Sendable (Int64) -> Void) { self.report = report }
+    let received: @Sendable (Int64) -> Void
+
+    init(received: @escaping @Sendable (Int64) -> Void, report: @escaping @Sendable (Int64) -> Void) {
+        self.received = received
+        self.report = report
+    }
 
     func add(_ count: Int64) {
         let total = lock.withLock {
@@ -237,6 +249,7 @@ final class StreamedFile: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         do {
             try handle.write(contentsOf: data)
+            counter.received(Int64(data.count))
             counter.add(Int64(data.count))
         } catch {
             failure = error

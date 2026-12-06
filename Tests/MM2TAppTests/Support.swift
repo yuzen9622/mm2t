@@ -439,8 +439,9 @@ final class FakeInstaller: ModelInstalling, @unchecked Sendable {
         downloadBytes = bytes
     }
     var isDownloaded: Bool { downloaded.get }
-    func download(progress: @escaping @Sendable (Double) -> Void) async throws {
+    func download(received: @escaping @Sendable (Int64) -> Void, progress: @escaping @Sendable (Double) -> Void) async throws {
         downloads.update { $0 += 1 }
+        received(downloadBytes / 2)
         progress(0.5)
         if let gate = hold.get, !(await gate.wait()) { throw Failed() }
         downloaded.set(true)

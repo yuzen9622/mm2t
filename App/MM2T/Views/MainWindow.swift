@@ -448,7 +448,7 @@ struct MainWindow: View {
             folderSection
             Spacer(minLength: 12)
             if let update = app.voiceprintUpdate {
-                VoiceprintUpdateStatus(update: update)
+                VoiceprintUpdateStatus(update: update, model: app.setup.models)
                     .padding(.horizontal, 6)
                     .padding(.bottom, 12)
                     .transition(.opacity)
@@ -1057,13 +1057,17 @@ private struct RecordButton: View {
 /// After an update to the voiceprint model: fetching it, then rebuilding voices meeting by meeting.
 private struct VoiceprintUpdateStatus: View {
     let update: VoiceprintUpdate
+    let model: ModelDownloadState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             switch update {
             case .fetchingModel:
                 Text("Downloading voiceprint model").font(Typo.caption).foregroundStyle(Palette.secondary)
-                ProgressView().progressViewStyle(.linear).controlSize(.small)
+                if case .downloading(let fraction, let rate) = model {
+                    DownloadRateLabel(rate: rate)
+                    ProgressLine(fraction: fraction)
+                } else { ProgressView().progressViewStyle(.linear).controlSize(.small) }
             case .rebuilding(let done, let total):
                 Text("Updating voiceprints \(done)/\(total)").font(Typo.caption).foregroundStyle(Palette.secondary)
                     .monospacedDigit()
