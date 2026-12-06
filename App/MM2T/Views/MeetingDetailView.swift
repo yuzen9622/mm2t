@@ -208,13 +208,27 @@ struct MeetingDetailView: View {
         }
     }
 
+    @ViewBuilder private func failureDescription(_ step: ProcessingStep?, reason: String) -> some View {
+        if model.meeting?.outputs.summary != nil || model.meeting?.summaryMarkdown != nil {
+            Text("The saved summary is available. Processing did not finish: \(reason)")
+        } else if let step {
+            Text("\(Copy.step(step)) failed: \(reason)")
+        } else {
+            Text("Processing failed: \(reason)")
+        }
+    }
+
     @ViewBuilder private var banners: some View {
         if model.canOpenRoom, model.openRoomFailed {
             Banner(icon: "alert-triangle", tone: .danger) { Text("Couldn’t open the host page.") }
         }
         if let job = model.job, job != .completed {
             Banner(icon: "refresh", tone: .info) {
-                Text(Copy.job(job))
+                if case .failed(let step, let reason) = job {
+                    failureDescription(step, reason: reason)
+                } else {
+                    Text(Copy.job(job))
+                }
                 Spacer()
                 if case .failed = job, model.hasAudio {
                     PillButton("Retry") { Task { await model.retry() } }
@@ -226,7 +240,7 @@ struct MeetingDetailView: View {
             }
         } else if case .failed(let step, let reason) = model.meeting?.status {
             Banner(icon: "alert-triangle", tone: .danger) {
-                Text("\(Copy.step(step)) failed: \(reason)")
+                failureDescription(step, reason: reason)
                 Spacer()
                 if model.hasAudio { PillButton("Retry") { Task { await model.retry() } } }
             }

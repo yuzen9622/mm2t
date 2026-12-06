@@ -4153,6 +4153,16 @@
         }
       }
     },
+    "The saved summary is available. Processing did not finish: %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的摘要可繼續查看。會議處理尚未完成：%@"
+          }
+        }
+      }
+    },
     "Processing failed: %@" : {
       "localizations" : {
         "zh-Hant" : {
