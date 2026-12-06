@@ -98,15 +98,19 @@ public struct Embedding: Hashable, Codable, Sendable {
     /// nil for vectors stored before the channel was recorded.
     public let channel: VoiceChannel?
 
-    public init(_ values: [Float], channel: VoiceChannel? = nil) {
+    /// Identifies the embedding space. Older files have no model identifier.
+    public let modelID: String?
+
+    public init(_ values: [Float], channel: VoiceChannel? = nil, modelID: String? = nil) {
         self.values = values
+        self.modelID = modelID
         self.channel = channel
     }
 
     /// The same vector, marked as heard on `channel`.
-    public func heard(on channel: VoiceChannel) -> Embedding { Embedding(values, channel: channel) }
+    public func heard(on channel: VoiceChannel) -> Embedding { Embedding(values, channel: channel, modelID: modelID) }
 
-    private enum CodingKeys: String, CodingKey { case values, channel }
+    private enum CodingKeys: String, CodingKey { case values, channel, modelID }
 
     /// A bare array is a vector stored before channels were recorded.
     public init(from decoder: Decoder) throws {
@@ -116,18 +120,24 @@ public struct Embedding: Hashable, Codable, Sendable {
         }
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(try container.decode([Float].self, forKey: .values),
-                  channel: try container.decodeIfPresent(VoiceChannel.self, forKey: .channel))
+                  channel: try container.decodeIfPresent(VoiceChannel.self, forKey: .channel),
+                  modelID: try container.decodeIfPresent(String.self, forKey: .modelID))
     }
 
     public func encode(to encoder: Encoder) throws {
-        guard let channel else { return try values.encode(to: encoder) }
+        if channel == nil && modelID == nil { return try values.encode(to: encoder) }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(values, forKey: .values)
-        try container.encode(channel, forKey: .channel)
+        try container.encodeIfPresent(channel, forKey: .channel)
+        try container.encodeIfPresent(modelID, forKey: .modelID)
+    }
+
+    func belongs(to modelID: String?, dimensions: Int) -> Bool {
+        self.modelID == modelID && values.count == dimensions
     }
 
     public func cosineSimilarity(to other: Embedding) -> Double {
-        guard values.count == other.values.count, !values.isEmpty else { return 0 }
+        guard belongs(to: other.modelID, dimensions: other.values.count), !values.isEmpty else { return 0 }
         var dot = 0.0, a = 0.0, b = 0.0
         for (x, y) in zip(values, other.values) {
             dot += Double(x) * Double(y)

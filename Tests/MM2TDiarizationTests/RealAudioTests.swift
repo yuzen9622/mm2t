@@ -66,7 +66,7 @@ struct RealAudioTests {
             for b in prints[(i + 1)...] {
                 print(String(format: "[real] voiceprint cosine between two clusters: %.3f", a.cosineSimilarity(to: b)))
                 // RESULTS.md saw different people reach 0.607, above `suggest`; only `autoName` must hold.
-                #expect(a.cosineSimilarity(to: b) < MatchThresholds.campPlus.autoName,
+                #expect(a.cosineSimilarity(to: b) < MatchThresholds.eres2NetV2.autoName,
                         "different people in one meeting must never auto-name each other")
             }
         }
@@ -101,7 +101,7 @@ struct RealAudioTests {
             library: library, voiceprints: voiceprints,
             diarizer: NemotronDiarizer(models: data.models, embedder: embedder), embedder: embedder,
             transcription: TranscriptionChain([.init(.cloud, EveryTwoSecondsSTT())]),
-            llm: SilentLLM(), thresholds: .campPlus, vocabulary: [])
+            llm: SilentLLM(), thresholds: .eres2NetV2, vocabulary: [])
 
         func run(_ track: URL, duration: TimeInterval) async throws -> Meeting {
             let mic = directory.appending(path: "mic-\(UUID().uuidString).wav")
@@ -142,7 +142,7 @@ struct RealAudioTests {
         var autoNamed = 0
         for speaker in second.speakers {
             let person = secondScore.mapping[ClusterID(speaker.id.rawValue)]
-            let best = await voiceprints.match(speaker.embeddings, thresholds: .campPlus)
+            let best = await voiceprints.match(speaker.embeddings, thresholds: .eres2NetV2)
             let similarities = await voiceprints.allPersons().map { stored in
                 "\(stored.name) " + String(format: "%.3f", speaker.embeddings.first.map { stored.embeddings[0].cosineSimilarity(to: $0) } ?? .nan)
             }

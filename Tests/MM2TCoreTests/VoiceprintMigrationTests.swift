@@ -20,6 +20,52 @@ private struct NextModelEmbedder: SpeakerEmbedder {
 }
 
 @Suite struct VoiceprintMigrationTests {
+    @Test func sameSizeLegacyVoicesResumeAfterInterruptingBetweenMeetings() async throws {
+        struct Model: SpeakerEmbedder {
+            let dimensions = 192
+            let modelID: String? = "new-checkpoint"
+            func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
+                let vector = Embedding(Array(repeating: 1, count: dimensions), modelID: modelID)
+                return Dictionary(grouping: segments, by: \.cluster).mapValues { _ in [vector] }
+            }
+        }
+
+        let world = try await World()
+        let legacy = Embedding(Array(repeating: 1, count: 192), channel: .call)
+        let person = try await world.voiceprints.addPerson(name: "Known", embeddings: [legacy])
+        var ids: [MeetingID] = []
+        for _ in 0..<2 {
+            var meeting = try await world.processed()
+            var speaker = meeting.speakers.removeLast()
+            speaker.embeddings = [legacy]
+            speaker.person = person
+            meeting.backgroundSpeakers = [speaker]
+            try await world.library.save(meeting)
+            ids.append(meeting.id)
+        }
+
+        let model = Model()
+        let migration = VoiceprintMigration(library: world.library, voiceprints: world.voiceprints, embedder: model)
+        let run = Task {
+            try await migration.run { done, _ in
+                if done == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await run.value }
+        let store = try VoiceprintStore(fileURL: world.root.appending(path: "voiceprints.json"))
+        let resumed = VoiceprintMigration(library: world.library, voiceprints: store, embedder: model)
+        #expect(try await resumed.run().meetings == 1)
+        for id in ids {
+            let speaker = try #require(try await world.library.meeting(id).backgroundSpeakers.first)
+            #expect(speaker.person == person)
+            let rebuilt = try #require(speaker.embeddings.first)
+            #expect(rebuilt.modelID == model.modelID && rebuilt.channel == .call)
+            #expect(rebuilt.cosineSimilarity(to: legacy) == 0)
+            #expect(await store.person(person)?.embeddings == [rebuilt])
+        }
+        #expect(try await resumed.isNeeded() == false)
+    }
+
     @Test func aNamedVoiceIsRebuiltFromItsMeetingAndWhatNoMeetingHoldsIsDropped() async throws {
         let world = try await World()
         try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 1, 0]).heard(on: .room)])
@@ -48,6 +94,24 @@ private struct NextModelEmbedder: SpeakerEmbedder {
         let calls = embedder.calls.get
         #expect(try await migration.run() == .init())
         #expect(embedder.calls.get == calls, "a finished migration reads no audio again")
+    }
+
+    @Test func editingTheTitleDuringMigrationKeepsTheEditAndRebuildsTheVoices() async throws {
+        let world = try await World()
+        let original = try await world.processed()
+        var renamed = original
+        renamed.metadata.title = "Renamed during update"
+        let edited = renamed
+        let migration = VoiceprintMigration(library: world.library, voiceprints: world.voiceprints, embedder: NextModelEmbedder())
+        let outcome = try await migration.run { done, _ in
+            if done == 0 {
+                do { try await world.library.save(edited) }
+                catch { Issue.record("Could not edit meeting: \(error)") }
+            }
+        }
+        #expect(outcome.meetings == 1)
+        #expect(try await world.library.meeting(original.id).metadata.title == edited.metadata.title)
+        #expect(try await migration.isNeeded() == false)
     }
 
     @Test func withNoCallToRebuildFromTheUserEnrollsAgain() async throws {

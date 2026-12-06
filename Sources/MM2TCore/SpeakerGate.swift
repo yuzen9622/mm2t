@@ -32,7 +32,7 @@ public struct SpeakerGate: Sendable {
                 let similarity = userEmbeddings.flatMap { a in vectors.map { a.cosineSimilarity(to: $0) } }.max()
                 return similarity.map { (cluster, $0) }
             })
-            anchor = similarities.filter { $0.value >= thresholds.suggest }
+            anchor = similarities.filter { $0.value >= thresholds.callMicAnchor }
                 .min { lhs, rhs in
                     lhs.value == rhs.value ? lhs.key.rawValue < rhs.key.rawValue : lhs.value > rhs.value
                 }?.key

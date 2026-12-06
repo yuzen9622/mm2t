@@ -57,7 +57,7 @@ struct VoiceprintCache: Sendable {
         -> (kept: [ClusterID: [Embedding]], brief: [ClusterID: [Embedding]]) {
         let grouped = Dictionary(grouping: plan.pieces, by: \.cluster)
         let all = grouped.compactMapValues { pieces in
-            SpeakerTurns.centroid(pieces.compactMap { vectors[$0] }).map { [Embedding($0)] }
+            SpeakerTurns.centroid(pieces.compactMap { vectors[$0] }).map { [Embedding($0, modelID: VoiceprintEmbedder.modelIdentifier)] }
         }
         return (all.filter { plan.enough.contains($0.key) }, all.filter { !plan.enough.contains($0.key) })
     }

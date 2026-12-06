@@ -78,7 +78,7 @@ enum SettingsRow: Hashable {
         case .translationEnabled: [String(localized: "Enable translation")]
         case .translationModel: [String(localized: "Translate captions"), String(localized: "Translation model"),
                                  "Apple Translation", "Mozilla Firefox Translations", "Bergamot", "Tencent Hy-MT2"] + CaptionTarget.all.map(\.name)
-        case .diarizationModel: [String(localized: "Speaker separation model (about 230 MB)")]
+        case .diarizationModel: [String(localized: "Speaker separation model (about 270 MB)")]
         case .assistantMemory: [String(localized: "Personalized memory"), String(localized: "Conversation history"), String(localized: "Preference")]
         case .summaryInstructions: [String(localized: "Summary format"), String(localized: "Summary style"), "Markdown"]
         case .appLanguage: [String(localized: "App language"), "English", "繁體中文"]
@@ -482,13 +482,13 @@ struct ModelDownloadView: View {
             }
         case .downloading(let fraction, let rate):
             VStack(alignment: .leading, spacing: 8) {
-                Text("Downloading speaker separation model (about 230 MB)")
+                Text("Downloading speaker separation model (about 270 MB)")
                 DownloadRateLabel(rate: rate)
                 ProgressLine(fraction: fraction)
             }
         case .notDownloaded, .failed:
             HStack {
-                Text("Speaker separation model (about 230 MB)")
+                Text("Speaker separation model (about 270 MB)")
                 Spacer()
                 PillButton("Download", icon: "download") { Task { await setup.downloadModels() } }
             }

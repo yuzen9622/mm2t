@@ -429,12 +429,15 @@ public final class SetupModel {
         automation[bundleID] = await permissions.requestAutomation(of: bundleID)
     }
 
+    var onSpeakerModelsInstalled: (@MainActor () async -> Void)?
+
     public func downloadModels() async {
         if case .downloading = models { return }
         models = .downloading(0)
         do {
             try await trackDownload(installer) { self.models = $0 }
             models = .downloaded
+            await onSpeakerModelsInstalled?()
         } catch {
             models = .failed(String(describing: error))
         }

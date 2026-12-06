@@ -360,6 +360,7 @@ public final class AppController {
                 Task { await queue?.resumeDeferredAI() }
             }
         }
+        setup.onSpeakerModelsInstalled = { [weak self] in await self?.rebuildVoiceprints() }
         account?.beforeSignOut = { [weak capture] in await capture?.signOutOfCollaboration() }
     }
 
@@ -436,22 +437,29 @@ public final class AppController {
         recovered = outcome.recovered + unprocessed.filter { !outcome.recovered.contains($0) }
         await meetings.reload()
         await enrollment.refresh()
-        // Re-deriving voiceprints after a model change reads every meeting's audio, about 85 s for
-        // 15 meetings, so the app opens first and shows the result when it is done.
+        // Launch first; existing installations fetch the new model and rebuild in the background.
         Task {
-            if setup.needsCompletingModels { voiceprintUpdate = .fetchingModel }
-            await setup.completeModelsAfterUpdate()
-            await migrateVoiceprints { done, total in
-                await MainActor.run { self.voiceprintUpdate = .rebuilding(done: done, of: total) }
+            if setup.needsCompletingModels {
+                voiceprintUpdate = .fetchingModel
+                await setup.completeModelsAfterUpdate()
+                if voiceprintUpdate == .fetchingModel { voiceprintUpdate = nil }
+            } else {
+                await rebuildVoiceprints()
             }
-            voiceprintUpdate = nil
-            await meetings.reload()
-            await enrollment.refresh()
         }
         reminders.start()
         widget?.start()
         self.watchMeetings = watchMeetings
         startMonitorIfReady()
+    }
+
+    private func rebuildVoiceprints() async {
+        await migrateVoiceprints { done, total in
+            await MainActor.run { self.voiceprintUpdate = .rebuilding(done: done, of: total) }
+        }
+        voiceprintUpdate = nil
+        await meetings.reload()
+        await enrollment.refresh()
     }
 
     /// Explicit changes in Settings also control this recording, including after a bar override.

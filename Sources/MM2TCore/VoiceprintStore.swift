@@ -19,12 +19,16 @@ public struct MatchThresholds: Hashable, Sendable {
     /// everyone known, on vectors averaged from short turns rather than a stored voiceprint.
     public let user: Double
 
+    /// Minimum self similarity used to anchor microphone level filtering on a call.
+    public let callMicAnchor: Double
+
     /// `user` defaults to `suggest`.
-    public init(autoName: Double, suggest: Double, user: Double? = nil) {
+    public init(autoName: Double, suggest: Double, user: Double? = nil, callMicAnchor: Double? = nil) {
         precondition(suggest <= autoName, "suggest threshold must not exceed autoName threshold")
         self.autoName = autoName
         self.suggest = suggest
         self.user = user ?? suggest
+        self.callMicAnchor = callMicAnchor ?? suggest
     }
 }
 
@@ -155,20 +159,20 @@ public actor VoiceprintStore {
         })
     }
 
-    /// Whether any vector came from a model whose vectors are not `dimensions` long.
-    public func hasVectors(otherThan dimensions: Int) -> Bool {
-        persons.contains { $0.embeddings.contains { $0.values.count != dimensions } }
+    /// Whether any vector belongs to a different embedding space.
+    public func hasVectors(otherThan dimensions: Int, modelID: String? = nil) -> Bool {
+        persons.contains { $0.embeddings.contains { !$0.belongs(to: modelID, dimensions: dimensions) } }
     }
 
-    /// Drops every vector not `dimensions` long, which no current vector can be compared with.
+    /// Drops vectors outside the active embedding space.
     /// Returns how many were dropped.
     @discardableResult
-    public func dropVectors(otherThan dimensions: Int) throws -> Int {
-        let dropped = persons.reduce(0) { $0 + $1.embeddings.filter { $0.values.count != dimensions }.count }
+    public func dropVectors(otherThan dimensions: Int, modelID: String? = nil) throws -> Int {
+        let dropped = persons.reduce(0) { $0 + $1.embeddings.filter { !$0.belongs(to: modelID, dimensions: dimensions) }.count }
         guard dropped > 0 else { return 0 }
         try save(persons.map { person in
             var next = person
-            next.embeddings.removeAll { $0.values.count != dimensions }
+            next.embeddings.removeAll { !$0.belongs(to: modelID, dimensions: dimensions) }
             return next
         })
         return dropped

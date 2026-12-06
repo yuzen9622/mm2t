@@ -45,7 +45,7 @@ struct DemoLibraryTests {
             library: library, voiceprints: voiceprints,
             diarizer: NemotronDiarizer(models: models, embedder: embedder), embedder: embedder,
             transcription: TranscriptionChain([.init(.cloud, transcript)]), llm: DemoLLM(),
-            thresholds: .campPlus, vocabulary: [])
+            thresholds: .eres2NetV2, vocabulary: [])
         let processed = try await pipeline.process(meeting.id)
         try? FileManager.default.removeItem(at: staging)
 

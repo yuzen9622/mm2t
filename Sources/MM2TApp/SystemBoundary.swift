@@ -207,7 +207,7 @@ public final class LiveProviderCatalog: ProviderCatalog {
             return CaptionTarget.hyTargets.contains(target) && hy.isDownloaded ? HyCaptionTranslator(models: hy) : nil
         }
     }
-    public var thresholds: MatchThresholds { .campPlus }
+    public var thresholds: MatchThresholds { .eres2NetV2 }
 }
 
 /// One "verify" press; the self-hosted token can only be checked against a configured server.

@@ -165,7 +165,7 @@ struct SpeakerGateEvaluation {
                         let thresholds = SpeakerGate.CallMicThresholds(createDrop: Double(create), keepDrop: keep == 0 ? .infinity : Double(keep))
                         for (name, vectors) in [("fallback", []), ("enrolled", try #require(enrolled[file]))] {
                             let decisions = gate.callMicDestinations(for: evidence, thresholds: thresholds,
-                                                                     userEmbeddings: vectors, matchThresholds: .campPlus, allowUnanchoredDual: true)
+                                                                     userEmbeddings: vectors, matchThresholds: .eres2NetV2, allowUnanchoredDual: true)
                             rows["\(name)-\(create)-\(keep)"] = partition(heard, decisions: decisions)
                         }
                     }
@@ -209,7 +209,7 @@ struct SpeakerGateEvaluation {
             let evidence = SpeakerGate.Evidence(for: heard, energy: energy, measuringMicGroups: true)
             let gate = SpeakerGate()
             let result = partition(heard, decisions: gate.callMicDestinations(for: evidence, thresholds: SpeakerGate.enrolledCallMic,
-                                                  userEmbeddings: cached.enrollment, matchThresholds: .campPlus))
+                                                  userEmbeddings: cached.enrollment, matchThresholds: cached.enrollment.first?.modelID == VoiceprintEmbedder.modelIdentifier ? .eres2NetV2 : .campPlus))
             try JSONEncoder().encode(result).write(to: out.appending(path: "\(item.id).json"), options: .atomic)
             count += 1
         }

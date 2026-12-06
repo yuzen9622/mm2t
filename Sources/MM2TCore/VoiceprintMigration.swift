@@ -1,15 +1,7 @@
 import Foundation
 
-/// Re-derives stored voices after the voiceprint model changes, as the update from WeSpeaker to
-/// CAM++ did. A vector of another length than the embedder's came from the earlier model and scores
-/// nothing against new ones, so each such meeting's speakers are embedded again from its own audio,
-/// and a person's vector learned from a speaker becomes that speaker's new vector. The read-aloud
-/// enrollment was not kept, so the user's own voice is rebuilt from what they said on recent calls,
-/// where the mic heard only them. What no meeting can rebuild is dropped.
-///
-/// Each meeting is rewritten on its own, voiceprints first, so a run that stops resumes with the
-/// meetings still holding old vectors. A meeting whose audio cannot be read loses its old vectors
-/// rather than being retried at every launch.
+/// Rebuilds incompatible voiceprints from their source recordings and replaces learned samples.
+/// Each meeting is checkpointed after updating its person's samples so interruption is retryable.
 public struct VoiceprintMigration: Sendable {
     public struct Outcome: Equatable, Sendable {
         public var meetings = 0
@@ -36,42 +28,42 @@ public struct VoiceprintMigration: Sendable {
 
     /// `progress` receives meetings rebuilt and meetings to rebuild, first with none done.
     public func run(progress: @Sendable (_ done: Int, _ total: Int) async -> Void = { _, _ in }) async throws -> Outcome {
-        let dimensions = embedder.dimensions
         var outcome = Outcome()
         let meetings = try await library.list()
-        let outdated = meetings.filter { Self.holdsVectors(of: $0, otherThan: dimensions) }
+        let outdated = meetings.filter { holdsOldVectors($0) }
         await progress(0, outdated.count)
         for stale in outdated {
             try Task.checkCancellation()
             // Only a recording that is gone counts as unreadable; any other failure, such as the
             // model not loading, stops the run so the next launch tries again with nothing lost.
-            let heard: [SpeakerID: Voice]
-            if await hasAudio(stale) {
-                heard = try await voices(in: stale)
-            } else {
-                outcome.unreadable += 1
-                heard = [:]
+            let (heard, missingAudio) = try await voices(in: stale)
+            if missingAudio { outcome.unreadable += 1 }
+            try Task.checkCancellation()
+            var meeting = try await library.meetingForVoiceprintUpdate(stale)
+            for group in [\Meeting.speakers, \Meeting.backgroundSpeakers] {
+                for index in meeting[keyPath: group].indices {
+                    var speaker = meeting[keyPath: group][index]
+                    let old = (speaker.embeddings + (speaker.briefEmbeddings ?? [])).filter(isOld)
+                    guard !old.isEmpty else { continue }
+                    let voice = heard[speaker.id] ?? Voice(kept: [], brief: nil)
+                    try await voiceprints.replace(old, with: voice.learnable)
+                    speaker.embeddings = Self.replacingOld(in: speaker.embeddings, with: voice.kept, old: old)
+                    let brief = Self.replacingOld(in: speaker.briefEmbeddings ?? [], with: voice.brief ?? [], old: old)
+                    speaker.briefEmbeddings = brief.isEmpty ? nil : brief
+                    meeting[keyPath: group][index] = speaker
+                }
             }
-            // Re-read: a reprocess or an edit while the audio was embedded must not be overwritten.
-            var meeting = try await library.meeting(stale.id)
-            for index in meeting.speakers.indices {
-                let speaker = meeting.speakers[index]
-                guard Self.holdsVectors(of: speaker, otherThan: dimensions) else { continue }
-                let voice = heard[speaker.id] ?? Voice(kept: [], brief: nil)
-                try await voiceprints.replace(speaker.embeddings + (speaker.briefEmbeddings ?? []), with: voice.learnable)
-                meeting.speakers[index].embeddings = voice.kept
-                meeting.speakers[index].briefEmbeddings = voice.brief
-            }
-            try await library.save(meeting)
+            try await library.saveMigratedVoices(meeting, replacing: stale)
             outcome.meetings += 1
             await progress(outcome.meetings, outdated.count)
         }
-        if let user = await voiceprints.user(), user.embeddings.contains(where: { $0.values.count != dimensions }) {
+        if let user = await voiceprints.user(), user.embeddings.contains(where: isOld) {
             let rebuilt = try await userVoice(from: meetings)
             try await voiceprints.addUserEmbeddings(rebuilt)
             outcome.userCalls = rebuilt.count
         }
-        outcome.dropped = try await voiceprints.dropVectors(otherThan: dimensions)
+        try Task.checkCancellation()
+        outcome.dropped = try await voiceprints.dropVectors(otherThan: embedder.dimensions, modelID: embedder.modelID)
         return outcome
     }
 
@@ -80,13 +72,15 @@ public struct VoiceprintMigration: Sendable {
     private func userVoice(from meetings: [Meeting]) async throws -> [Embedding] {
         let me = ClusterID("me")
         var vectors: [Embedding] = []
-        for meeting in meetings where meeting.separatedTrack == nil && meeting.micSegments == nil
+        for meeting in meetings where meeting.separatedTrack == nil
             && meeting.transcription != nil {
             guard vectors.count < Self.userCalls else { break }
             let mic = await library.audioURL(meeting, track: .me)
             guard FileManager.default.fileExists(atPath: mic.path) else { continue }
             let spoken = meeting.utterances.filter { meeting.resolve($0.speaker) == .me }.map(\.range)
-            let clean = Self.subtracting(meeting.remoteSegments.map(\.range), from: spoken)
+            // When the microphone separated several people, use only spans attributed to the user.
+            let others = (meeting.micSegments ?? []).filter { meeting.resolve($0.speaker) != .me }
+            let clean = Self.subtracting((meeting.remoteSegments + others).map(\.range), from: spoken)
             guard !clean.isEmpty else { continue }
             let heard = try await embedder.voiceprints(
                 track: mic, segments: clean.map { Diarization.Segment(cluster: me, range: $0) }, includingBrief: false)
@@ -111,9 +105,8 @@ public struct VoiceprintMigration: Sendable {
 
     /// Whether anything still holds a vector of an earlier model.
     public func isNeeded() async throws -> Bool {
-        let dimensions = embedder.dimensions
-        if await voiceprints.hasVectors(otherThan: dimensions) { return true }
-        return try await library.list().contains { Self.holdsVectors(of: $0, otherThan: dimensions) }
+        if await voiceprints.hasVectors(otherThan: embedder.dimensions, modelID: embedder.modelID) { return true }
+        return try await library.list().contains { holdsOldVectors($0) }
     }
 
     private struct Voice {
@@ -122,38 +115,44 @@ public struct VoiceprintMigration: Sendable {
         var learnable: [Embedding] { kept.isEmpty ? brief ?? [] : kept }
     }
 
-    private static func holdsVectors(of meeting: Meeting, otherThan dimensions: Int) -> Bool {
-        meeting.speakers.contains { holdsVectors(of: $0, otherThan: dimensions) }
+    fileprivate enum MigrationError: Error { case meetingChanged }
+
+    private func isOld(_ vector: Embedding) -> Bool {
+        !vector.belongs(to: embedder.modelID, dimensions: embedder.dimensions)
     }
 
-    private static func holdsVectors(of speaker: RemoteSpeaker, otherThan dimensions: Int) -> Bool {
-        (speaker.embeddings + (speaker.briefEmbeddings ?? [])).contains { $0.values.count != dimensions }
-    }
-
-    private func hasAudio(_ meeting: Meeting) async -> Bool {
-        var tracks: [Track] = [meeting.separatedTrack ?? .remote]
-        if meeting.micSegments != nil { tracks.append(.me) }
-        for track in tracks where !FileManager.default.fileExists(atPath: await library.audioURL(meeting, track: track).path) {
-            return false
+    private func holdsOldVectors(_ meeting: Meeting) -> Bool {
+        (meeting.speakers + meeting.backgroundSpeakers).contains {
+            ($0.embeddings + ($0.briefEmbeddings ?? [])).contains(where: isOld)
         }
-        return true
+    }
+
+    private static func replacingOld(in vectors: [Embedding], with rebuilt: [Embedding], old: [Embedding]) -> [Embedding] {
+        let current = vectors.filter { !old.contains($0) }
+        return current + rebuilt.filter { !current.contains($0) }
     }
 
     /// Every speaker's voice, from the track and segments that separated them: the remote track
     /// on a call, the mic for a room recording and for anyone the mic heard beside the user.
-    private func voices(in meeting: Meeting) async throws -> [SpeakerID: Voice] {
+    private func voices(in meeting: Meeting) async throws -> ([SpeakerID: Voice], missingAudio: Bool) {
         var sources: [(track: Track, segments: [SpeakerSegment], channel: VoiceChannel)] =
             [(meeting.separatedTrack ?? .remote, meeting.remoteSegments, meeting.separatedTrack == .me ? .room : .call)]
         if let mic = meeting.micSegments { sources.append((.me, mic, .room)) }
         var voices: [SpeakerID: Voice] = [:]
+        var missingAudio = false
         for source in sources where !source.segments.isEmpty {
+            let track = await library.audioURL(meeting, track: source.track)
+            guard FileManager.default.fileExists(atPath: track.path) else {
+                missingAudio = true
+                continue
+            }
             let segments = source.segments.map {
                 Diarization.Segment(cluster: ClusterID($0.speaker.rawValue), range: $0.range)
             }
             let heard = try await embedder.voiceprints(
-                track: await library.audioURL(meeting, track: source.track), segments: segments, includingBrief: true)
+                track: track, segments: segments, includingBrief: true)
             // A speaker merged with someone the mic heard has speech on both tracks and keeps both voices.
-            for speaker in meeting.speakers {
+            for speaker in meeting.speakers + meeting.backgroundSpeakers {
                 let cluster = ClusterID(speaker.id.rawValue)
                 guard heard.kept[cluster] != nil || heard.brief[cluster] != nil else { continue }
                 let earlier = voices[speaker.id]
@@ -163,6 +162,24 @@ public struct VoiceprintMigration: Sendable {
                     brief: brief.isEmpty ? nil : brief)
             }
         }
-        return voices
+        return (voices, missingAudio)
+    }
+}
+
+extension MeetingLibrary {
+    fileprivate func meetingForVoiceprintUpdate(_ source: Meeting) throws -> Meeting {
+        let current = try meeting(source.id)
+        guard current.audio == source.audio, current.separatedTrack == source.separatedTrack,
+              current.remoteSegments == source.remoteSegments, current.micSegments == source.micSegments,
+              current.speakers == source.speakers, current.backgroundSpeakers == source.backgroundSpeakers
+        else { throw VoiceprintMigration.MigrationError.meetingChanged }
+        return current
+    }
+
+    fileprivate func saveMigratedVoices(_ updated: Meeting, replacing original: Meeting) throws {
+        var current = try meetingForVoiceprintUpdate(original)
+        current.speakers = updated.speakers
+        current.backgroundSpeakers = updated.backgroundSpeakers
+        try save(current)
     }
 }

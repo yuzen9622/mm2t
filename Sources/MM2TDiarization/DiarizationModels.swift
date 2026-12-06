@@ -1,3 +1,4 @@
+import CryptoKit
 import FluidAudio
 import Foundation
 
@@ -7,8 +8,7 @@ public enum DiarizationModelError: Error, Equatable, Sendable {
     case downloadFailed(String)
 }
 
-/// Where the Nemotron-3 offline diarizer and the CAM++ voiceprint model live, in FluidAudio's
-/// cache layout (`nemotron-3-diarization/`, `campplus/`), about 230 MB together.
+/// Installed Nemotron-3 diarization and ERes2NetV2 voiceprint models.
 public struct DiarizationModels: Sendable {
     public let directory: URL
 
@@ -22,24 +22,24 @@ public struct DiarizationModels: Sendable {
         return DiarizationModels(directory: base.appending(path: "mm2t/Models"))
     }
 
-    public var isDownloaded: Bool { nemotronIsComplete && campPlusIsComplete }
+    public var isDownloaded: Bool { nemotronIsComplete && voiceprintIsComplete }
 
-    /// Whether only the voiceprint model is missing, as after updating from a WeSpeaker version.
-    public var needsCompleting: Bool { nemotronIsComplete && !campPlusIsComplete }
+    /// Whether only the voiceprint model is missing, as after updating from an earlier voiceprint model.
+    public var needsCompleting: Bool { nemotronIsComplete && !voiceprintIsComplete }
 
-    /// Both models' files as installed (Nemotron-3 199,162,417 bytes on 2026-11-16, CAM++ 29,418,980
-    /// on 2026-11-17). Hugging Face serves them uncompressed, so this is also what a download fetches.
     private let nemotronBytes: Int64 = 199_162_417
-    private let campPlusBytes: Int64 = 29_418_980
-    public var downloadBytes: Int64 { nemotronBytes + campPlusBytes }
+    private let speakerBytes: Int64 = 71_441_527
+    private static let speakerSHA = "eda0bf86422a9725a3523d5a1d3d75dedf340664e0ba65cfc1c7b2a78b6cf0b5"
+    private static let speakerURL = URL(string: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx")!
+    private var speakerFile: URL { directory.appending(path: "eres2netv2-eda0bf86.onnx") }
+    public var downloadBytes: Int64 { nemotronBytes + speakerBytes }
 
-    /// Fetches whichever model is missing from Hugging Face. `progress` receives 0...1.
-    /// Throws `DiarizationModelError.downloadFailed`; partial files resume on the next call.
     public func download(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         try await download(received: { _ in }, progress: progress)
     }
 
     public func download(received: @escaping @Sendable (Int64) -> Void, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let diarizerFraction = Double(nemotronBytes) / Double(downloadBytes)
         do {
             if !nemotronIsComplete {
                 let meter = DownloadEstimate(total: nemotronBytes)
@@ -47,18 +47,23 @@ public struct DiarizationModels: Sendable {
                     config: .offline, cacheDirectory: directory,
                     progressHandler: {
                         if case .downloading = $0.phase { received(meter.delta($0.fractionCompleted)) }
-                        progress(0.9 * $0.fractionCompleted)
+                        progress(diarizerFraction * $0.fractionCompleted)
                     })
             }
-            progress(0.9)
-            if !campPlusIsComplete {
-                let meter = DownloadEstimate(total: campPlusBytes)
-                try await ModelHub.download(
-                    .campPlus, to: directory, progressHandler: {
-                        // FluidAudio reserves the second half of whole-repo progress for compilation.
-                        if case .downloading = $0.phase { received(meter.delta(2 * $0.fractionCompleted)) }
-                        progress(0.9 + 0.1 * $0.fractionCompleted)
-                    })
+            progress(diarizerFraction)
+            if !voiceprintIsComplete {
+                let meter = SpeakerDownloadMeter { bytes, delta in
+                    received(delta)
+                    progress(diarizerFraction + (1 - diarizerFraction) * min(1, Double(bytes) / Double(speakerBytes)))
+                }
+                let (temporary, response) = try await URLSession.shared.download(from: Self.speakerURL, delegate: meter)
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      Self.verified(temporary) else { throw DiarizationModelError.downloadFailed("Invalid ERes2NetV2 download") }
+                try Task.checkCancellation()
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                // Atomic installation also works when the download temp file lives on another volume.
+                try Data(contentsOf: temporary, options: .mappedIfSafe).write(to: speakerFile, options: .atomic)
             }
         } catch {
             throw DiarizationModelError.downloadFailed(String(describing: error))
@@ -73,9 +78,9 @@ public struct DiarizationModels: Sendable {
         return try await Nemotron3Models.loadFromHuggingFace(config: .offline, cacheDirectory: directory)
     }
 
-    func loadCampPlus() throws -> CampPlusModels {
-        guard campPlusIsComplete else { throw DiarizationModelError.missing(directory: directory) }
-        return try CampPlusModels.load(from: campPlusDirectory)
+    func voiceprintModel() throws -> URL {
+        guard voiceprintIsComplete else { throw DiarizationModelError.missing(directory: directory) }
+        return speakerFile
     }
 
     /// Mirrors what `Nemotron3Models.loadFromHuggingFace` accepts without fetching: a compiled
@@ -91,10 +96,21 @@ public struct DiarizationModels: Sendable {
             && exists(repo.appending(path: ModelNames.Nemotron3.silenceEmbeddingFile))
     }
 
-    private var campPlusDirectory: URL { directory.appending(path: Repo.campPlus.folderName) }
+    // Settings queries availability frequently. Recheck the digest when the installed file changes.
+    private static let verifiedFiles = VerifiedModelFiles()
+    private var voiceprintIsComplete: Bool {
+        guard let attributes = try? speakerFile.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey]),
+              attributes.fileSize == Int(speakerBytes), let date = attributes.contentModificationDate else { return false }
+        let stamp = "\(date.timeIntervalSinceReferenceDate)-\(String(describing: attributes.fileResourceIdentifier))" as NSString
+        if Self.verifiedFiles.object(forKey: speakerFile as NSURL) == stamp { return true }
+        guard Self.verified(speakerFile) else { return false }
+        Self.verifiedFiles.setObject(stamp, forKey: speakerFile as NSURL)
+        return true
+    }
 
-    private var campPlusIsComplete: Bool {
-        ModelNames.CampPlus.requiredModels.allSatisfy { exists(campPlusDirectory.appending(path: "\($0)/coremldata.bin")) }
+    private static func verified(_ file: URL) -> Bool {
+        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == speakerSHA
     }
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
@@ -115,4 +131,18 @@ private final class DownloadEstimate: @unchecked Sendable {
             return next - bytes
         }
     }
+}
+
+// NSCache synchronizes access to its immutable keys and values across threads.
+private final class VerifiedModelFiles: NSCache<NSURL, NSString>, @unchecked Sendable {}
+
+private final class SpeakerDownloadMeter: NSObject, URLSessionDownloadDelegate {
+    let report: @Sendable (Int64, Int64) -> Void
+    init(report: @escaping @Sendable (Int64, Int64) -> Void) { self.report = report }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        report(totalBytesWritten, bytesWritten)
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 }

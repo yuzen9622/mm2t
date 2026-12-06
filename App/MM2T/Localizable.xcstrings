@@ -2332,12 +2332,12 @@
         }
       }
     },
-    "Downloading speaker separation model (about 230 MB)" : {
+    "Downloading speaker separation model (about 270 MB)" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在下載說話者分群模型（約 230 MB）"
+            "value" : "正在下載說話者分群模型（約 270 MB）"
           }
         }
       }
@@ -5133,12 +5133,12 @@
         }
       }
     },
-    "Speaker separation model (about 230 MB)" : {
+    "Speaker separation model (about 270 MB)" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "說話者分群模型（約 230 MB）"
+            "value" : "說話者分群模型（約 270 MB）"
           }
         }
       }

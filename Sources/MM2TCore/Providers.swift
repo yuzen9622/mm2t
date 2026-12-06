@@ -356,6 +356,7 @@ extension Diarizer {
 /// Voice vectors for speaker turns another source segmented, so voiceprints still match
 /// when the local diarizer did not produce the segments.
 public protocol SpeakerEmbedder: Sendable {
+    var modelID: String? { get }
     /// Length of every vector it makes. Vectors of another length came from an earlier model.
     var dimensions: Int { get }
     func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]]
@@ -371,6 +372,8 @@ public protocol RecordingVoiceprintFactory: SpeakerEmbedder {
 }
 
 extension SpeakerEmbedder {
+    public var modelID: String? { nil }
+
     public func voiceprints(track: URL, segments: [Diarization.Segment], includingBrief: Bool) async throws
         -> (kept: [ClusterID: [Embedding]], brief: [ClusterID: [Embedding]]) {
         (try await embeddings(track: track, segments: segments), [:])

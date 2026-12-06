@@ -19,7 +19,7 @@ struct EvaluationData {
 
     static var missing: String? {
         let data = EvaluationData()
-        guard data.models.isDownloaded else { return "no models under \(data.models.directory.path); run Evaluation/diarization/run_all.sh" }
+        guard data.models.isDownloaded else { return "install Nemotron-3 and ERes2NetV2 with the app and copy its speaker models into \(data.models.directory.path)" }
         for file in [data.track, data.reference, data.uem, data.harness]
         where !FileManager.default.fileExists(atPath: file.path) {
             return "missing \(file.path); run Evaluation/diarization/run_all.sh"
