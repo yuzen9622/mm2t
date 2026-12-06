@@ -121,6 +121,7 @@ struct MainWindow: View {
     @State private var filingDrag = FilingDragState()
     @State private var addingFolder = false
     @State private var stoppingCloudFolder: MeetingFolders.Folder?
+    @State private var rowCommand: MeetingRowCommand?
     @State private var editingFolder: MeetingFolders.Folder?
     @State private var expandedFolderIDs: Set<UUID?> = []
     @State private var assistant: AssistantModel
@@ -328,6 +329,20 @@ struct MainWindow: View {
             .disabled(vocabularyEditor != nil)
             .accessibilityHidden(vocabularyEditor != nil)
             .overlay { vocabularyDialog }
+            .sheet(item: $rowCommand) { command in
+                MeetingCommandSheet(app: app, command: command) {
+                    rowCommand = nil
+                    if command.action == .sync || command.action == .stop {
+                        let destination = app.folders.folder(of: command.row.id)
+                        expandedFolderIDs.insert(destination)
+                        if meeting == command.row.id { app.folders.selected = destination }
+                    }
+                    if meeting == command.row.id {
+                        if command.action == .delete { show(.meetings) }
+                        else if command.action == .rename { destinationID = UUID() }
+                    }
+                }
+            }
             .sheet(isPresented: $addingFolder) {
                 FolderNameDialog(save: { name in
                     if let id = app.folders.create(name) { selectFolder(id); addingFolder = false }
@@ -552,23 +567,7 @@ struct MainWindow: View {
                     else { expandedFolderIDs.insert(id) }
                     selectFolder(id, expand: false)
                 }
-                .contextMenu {
-                    if let folder {
-                        Button("Edit Folder") { editingFolder = folder }
-                        if folder.cloud {
-                            Button("Stop Cloud Sync") { stoppingCloudFolder = folder }
-                                .disabled(!app.canDeleteCloudContent(in: folder.id))
-                        } else if app.canMakeCloudFolder {
-                            Button("Make Cloud Folder") { app.setCloudFolder(folder.id, enabled: true) }
-                        }
-                        Divider()
-                        Button("Delete Folder", role: .destructive) {
-                            guard app.canDeleteCloudContent(in: folder.id) else { return }
-                            expandedFolderIDs.remove(id); app.folders.delete(folder.id)
-                        }
-                        .disabled(!app.canDeleteCloudContent(in: folder.id))
-                    }
-                }
+                .rowMenu(folder.map(folderActions) ?? [])
             if expanded {
                 VStack(spacing: 1) {
                     ForEach(app.meetings.rows.filter { app.folders.folder(of: $0.id) == id }) { row in
@@ -576,6 +575,7 @@ struct MainWindow: View {
                             app.folders.selected = id; show(.meetings, meeting: row.id)
                         }
                         .simultaneousGesture(filingDrag.gesture(for: row, folders: app.folders))
+                        .rowMenu(meetingActions(row))
                     }
                 }.padding(.leading, 20).entrance(from: .top, distance: 5)
             }
@@ -583,6 +583,41 @@ struct MainWindow: View {
         .background(expanded && filingDrag.hovered == target ? Palette.orangeSoft : .clear,
                     in: RoundedRectangle(cornerRadius: Radius.control))
         .filingTarget(target)
+    }
+
+    private func folderActions(_ folder: MeetingFolders.Folder) -> [RowMenuAction] {
+        let writable = app.canDeleteCloudContent(in: folder.id)
+        var actions = [RowMenuAction(title: String(localized: "Edit Folder"), icon: "pencil") { editingFolder = folder }]
+        if folder.cloud {
+            actions.append(.init(title: String(localized: "Stop Cloud Sync"), icon: "cloud", enabled: writable) { stoppingCloudFolder = folder })
+        } else {
+            actions.append(.init(title: String(localized: "Make Cloud Folder"), icon: "cloud", enabled: app.canMakeCloudFolder) {
+                app.setCloudFolder(folder.id, enabled: true)
+            })
+        }
+        actions.append(.init(title: String(localized: "Delete Folder"), icon: "trash", enabled: writable) {
+            guard app.canDeleteCloudContent(in: folder.id) else { return }
+            expandedFolderIDs.remove(folder.id)
+            app.folders.delete(folder.id)
+        })
+        return actions
+    }
+
+    private func meetingActions(_ row: MeetingRow) -> [RowMenuAction] {
+        let folder = app.folders.folder(of: row.id)
+        let cloud = app.folders.folders.contains { $0.id == folder && $0.cloud }
+        let writable = app.canDeleteCloudContent(in: folder)
+        let idle = !app.queue.isBusy(row.id)
+        func action(_ kind: MeetingRowCommand.Action, _ title: String, _ icon: String, _ enabled: Bool) -> RowMenuAction {
+            RowMenuAction(title: title, icon: icon, enabled: enabled) { rowCommand = MeetingRowCommand(row: row, action: kind) }
+        }
+        return [
+            cloud ? action(.stop, String(localized: "Stop Cloud Sync"), "cloud", writable)
+                  : action(.sync, String(localized: "Sync to Cloud"), "cloud", row.status == .completed && app.canMakeCloudFolder),
+            action(.rename, String(localized: "Rename Meeting"), "pencil", idle),
+            action(.share, String(localized: "Share Meeting"), "upload", row.status == .completed),
+            action(.delete, String(localized: "Delete Recording and Transcript"), "trash", idle && writable)
+        ]
     }
 
     private func show(_ item: SidebarItem, meeting: MeetingID? = nil, utterance: UtteranceID? = nil, todoKey: String? = nil,
@@ -641,7 +676,7 @@ struct MainWindow: View {
                         .id(destinationID)
                         .entrance(from: .trailing, distance: 28)
                 } else {
-                    MeetingListView(app: app, assistant: assistant, open: { show(.meetings, meeting: $0) })
+                    MeetingListView(app: app, assistant: assistant, actions: meetingActions, open: { show(.meetings, meeting: $0) })
                         .transition(.opacity)
                 }
             case .people:

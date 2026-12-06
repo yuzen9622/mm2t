@@ -71,11 +71,12 @@ public final class MeetingListModel {
     }
 
     /// Removes the document and both audio tracks. A meeting being processed cannot be deleted.
-    public func delete(_ id: MeetingID) async {
-        guard !queue.isBusy(id) else { return }
+    @discardableResult public func delete(_ id: MeetingID) async -> Bool {
+        guard !queue.isBusy(id) else { return false }
         do { try await library.delete(id); queue.remove(id) }
-        catch { errorMessage = String(describing: error) }
+        catch { errorMessage = String(describing: error); return false }
         await reload()
+        return true
     }
 
     func removeCloudMeeting(_ id: MeetingID, replacing expected: Date) async throws -> Bool {

@@ -117,6 +117,34 @@ import zlib
         return destination
     }
 
+    @Test func selectingOneMeetingInALocalFolderOnlyUploadsThatMeeting() async throws {
+        let world = try World()
+        let chosen = try meeting(), sibling = try meeting()
+        let local = try #require(world.folders.create("Cloud Meetings"))
+        try await world.library.save(chosen)
+        try await world.library.save(sibling)
+        #expect(world.folders.move([chosen.id: local, sibling.id: local], origin: .manual))
+        let destination = try #require(world.sync.fileMeeting(chosen.id, in: nil, newFolderName: "Cloud Meetings"))
+        #expect(destination != local)
+        try world.restart()
+        await world.server.script(Self.empty)
+        await world.server.script("{}")
+        await world.server.script(#"{"version":1}"#)
+        await world.run()
+        let uploads = await world.server.requests.filter { $0.method == "PUT" && $0.path.first == "meetings" }
+        #expect(uploads.map(\.path) == [["meetings", chosen.id.description]])
+        #expect(world.folders.folder(of: sibling.id) == local)
+        #expect(world.sync.status(of: chosen.id) == .synced)
+
+        #expect(world.folders.move([chosen.id: nil], origin: .manual))
+        await world.server.script(Self.empty)
+        await world.server.script("{}")
+        await world.run()
+        let removals = await world.server.requests.filter { $0.method == "DELETE" }
+        #expect(removals.map(\.path) == [["meetings", chosen.id.description]])
+        #expect(try await world.library.meeting(chosen.id).id == chosen.id)
+    }
+
     private func uploadFirst(_ meeting: Meeting, in world: World) async throws -> UUID {
         let folder = try await file(meeting, in: world)
         await world.server.script(Self.empty)

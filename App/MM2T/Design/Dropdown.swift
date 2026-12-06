@@ -134,6 +134,7 @@ final class DropdownState {
 struct DropdownRequest {
     let id: UUID
     let anchor: Anchor<CGRect>
+    var atPointer = false
     let idealHeight: CGFloat
     let dismissesOnScroll: Bool
     let list: (CGFloat) -> AnyView
@@ -149,7 +150,7 @@ struct DropdownKey: PreferenceKey {
 /// The open list's rows: a check on the selected one, then its flag and title.
 private struct DropdownList<ID: Hashable>: View {
     let options: [DropdownOption<ID>]
-    let selection: ID
+    let selection: ID?
     let maxHeight: CGFloat
     let choose: (ID) -> Void
     @State private var highlight: ID?
@@ -251,6 +252,32 @@ private struct DropdownList<ID: Hashable>: View {
     }
 }
 
+/// Positions a context menu in the dropdown layer's top-left coordinate system.
+struct ContextMenuPlacement {
+    private let point: CGPoint
+    private let bounds: CGSize
+    private let margin: CGFloat = 8
+    let opensUp: Bool
+    let maxHeight: CGFloat
+
+    init(point: CGPoint, bounds: CGSize, idealHeight: CGFloat) {
+        self.bounds = bounds
+        self.point = CGPoint(x: max(margin, min(point.x, bounds.width - margin)),
+                             y: max(margin, min(point.y, bounds.height - margin)))
+        let below = max(0, bounds.height - margin - self.point.y)
+        let above = max(0, self.point.y - margin)
+        opensUp = idealHeight > below && above > below
+        maxHeight = opensUp ? above : below
+    }
+
+    func left(width: CGFloat) -> CGFloat {
+        let preferred = point.x + width <= bounds.width - margin ? point.x : point.x - width
+        return max(margin, min(preferred, bounds.width - margin - width))
+    }
+
+    func top(height: CGFloat) -> CGFloat { opensUp ? point.y - height : point.y }
+}
+
 /// Draws the open dropdown above the views inside this layer. Apply at the root of a surface
 /// whose content is clipped or scrolls.
 private struct DropdownLayer: ViewModifier {
@@ -267,7 +294,18 @@ private struct DropdownLayer: ViewModifier {
                     if let request {
                         DismissCatcher(dismissesOnScroll: request.dismissesOnScroll) { DropdownState.shared.open = nil }
                             .frame(width: proxy.size.width, height: proxy.size.height)
-                        list(request, rect: proxy[request.anchor], bounds: proxy.size)
+                        let rect = proxy[request.anchor]
+                        if request.atPointer {
+                            let placement = ContextMenuPlacement(point: rect.origin, bounds: proxy.size,
+                                                                 idealHeight: request.idealHeight)
+                            request.list(placement.maxHeight)
+                                .alignmentGuide(.leading) { -placement.left(width: $0.width) }
+                                .alignmentGuide(.top) { -placement.top(height: $0.height) }
+                                .id(request.id)
+                                .transition(.opacity)
+                        } else {
+                            list(request, rect: rect, bounds: proxy.size)
+                        }
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
@@ -321,4 +359,70 @@ private struct DismissCatcher: NSViewRepresentable {
 
 extension View {
     func dropdownLayer() -> some View { modifier(DropdownLayer()) }
+}
+
+struct RowMenuAction: Identifiable {
+    let title: String
+    let icon: String
+    var enabled = true
+    let perform: () -> Void
+    var id: String { title }
+}
+
+extension View {
+    func rowMenu(_ actions: [RowMenuAction]) -> some View {
+        modifier(RowMenu(actions: actions))
+    }
+}
+
+private struct RowMenu: ViewModifier {
+    let actions: [RowMenuAction]
+    @State private var id = UUID()
+    @State private var clickPoint = CGPoint.zero
+
+    private func open(at point: CGPoint) {
+        guard !actions.isEmpty else { return }
+        clickPoint = point
+        DropdownState.shared.open = id
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay { SecondaryClickTarget(open: open).accessibilityHidden(true) }
+            .accessibilityActions {
+                ForEach(actions.filter(\.enabled)) { action in
+                    Button(action.title, action: action.perform)
+                }
+            }
+            .anchorPreference(key: DropdownKey.self, value: .rect(CGRect(origin: clickPoint, size: .zero))) { anchor in
+                guard DropdownState.shared.open == id else { return nil }
+                let options = actions.map { DropdownOption(id: $0.id, title: $0.title, enabled: $0.enabled, actionIcon: $0.icon) }
+                return DropdownRequest(id: id, anchor: anchor, atPointer: true, idealHeight: DropdownOption.listHeight(options),
+                                       dismissesOnScroll: true) { height in
+                    AnyView(DropdownList(options: options, selection: nil, maxHeight: height) { choice in
+                        DropdownState.shared.open = nil
+                        actions.first { $0.id == choice && $0.enabled }?.perform()
+                    })
+                }
+            }
+            .onDisappear { if DropdownState.shared.open == id { DropdownState.shared.open = nil } }
+    }
+}
+
+private struct SecondaryClickTarget: NSViewRepresentable {
+    let open: (CGPoint) -> Void
+    func makeNSView(context: Context) -> Target { Target() }
+    func updateNSView(_ view: Target, context: Context) { view.open = open }
+
+    final class Target: NSView {
+        override var isFlipped: Bool { true }
+        var open: (CGPoint) -> Void = { _ in }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent,
+                  event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            else { return nil }
+            return super.hitTest(point)
+        }
+        override func rightMouseDown(with event: NSEvent) { open(convert(event.locationInWindow, from: nil)) }
+        override func mouseDown(with event: NSEvent) { open(convert(event.locationInWindow, from: nil)) }
+    }
 }
