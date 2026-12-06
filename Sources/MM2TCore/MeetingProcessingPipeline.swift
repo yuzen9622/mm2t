@@ -258,10 +258,9 @@ public struct MeetingProcessingPipeline: Sendable {
             if !preservingEdits { meeting.perPersonMarkdown = nil }
         }
         let summary = language == .traditionalChinese ? result.summary.inTraditionalChinese : result.summary
-        meeting.outputs.summary = summary
+        meeting.setGeneratedSummary(summary)
         if !preservingEdits { meeting.summaryMarkdown = nil }
         meeting.outputs.isStale = false
-        if let title = summary.title, !meeting.metadata.isTitleEdited { meeting.metadata.title = title }
     }
 
     /// Runs `first` and every step after it at once. None of them reads another's result, so the
@@ -456,10 +455,8 @@ public struct MeetingProcessingPipeline: Sendable {
                 timeZoneIdentifier: meeting.metadata.timeZoneIdentifier ?? TimeZone.current.identifier,
                 instructions: summaryInstructions))
             let localizedSummary = language == .traditionalChinese ? summary.inTraditionalChinese : summary
-            meeting.outputs.summary = localizedSummary
+            meeting.setGeneratedSummary(localizedSummary)
             meeting.outputs.isStale = false
-            // The recorder can only name a meeting after its app ("Google Meet") or "Recording".
-            if let title = localizedSummary.title, !meeting.metadata.isTitleEdited { meeting.metadata.title = title }
         }
     }
 

@@ -125,7 +125,16 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         outputs = try box.decode(LLMOutputs.self, forKey: .outputs)
         status = try box.decode(ProcessingStatus.self, forKey: .status)
         deferredAIStep = try box.decodeIfPresent(ProcessingStep.self, forKey: .deferredAIStep)
+        if let summary = outputs.summary {
+            setGeneratedSummary(summary, updateTitle: metadata.title == summary.title)
+        }
         joinCleanedFragments()
+    }
+
+    mutating func setGeneratedSummary(_ generated: Summary, updateTitle: Bool = true) {
+        let summary = generated.removingSourceCitations(from: utterances)
+        outputs.summary = summary
+        if updateTitle, !metadata.isTitleEdited, let title = summary.title { metadata.title = title }
     }
 
     mutating func relabelSpeakers() {

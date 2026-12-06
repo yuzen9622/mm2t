@@ -91,6 +91,14 @@ import Testing
         #expect(world.local.calls.get.isEmpty)
     }
 
+    @Test func generatedMeetingTitleIsCleanBeforeTheLibraryReloadsIt() async throws {
+        let world = try await World()
+        world.llm.title.update { $0 = "Weather (u1, u2)" }
+        let meeting = try await world.pipeline.process(world.record().id)
+        #expect(meeting.outputs.summary?.title == "Weather")
+        #expect(meeting.metadata.title == "Weather")
+    }
+
     @Test func highlightedSpeechIsPrioritizedInTheSummaryInput() async throws {
         let world = try await World()
         _ = try await world.processed()
