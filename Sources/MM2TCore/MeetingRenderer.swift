@@ -1,10 +1,10 @@
 import Foundation
 
 public enum TranscriptView: String, Sendable, CaseIterable {
-    case raw
+    case summary
     case cleaned
     case perPerson
-    case summary
+    case raw
 
     public var document: MeetingDocumentKind? {
         switch self {
