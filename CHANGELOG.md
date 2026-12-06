@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-06
+
 ### Added
 
 - 可在側邊欄或會議列表對單場已完成的會議按右鍵，選擇「同步到雲端」，只將該場會議移入指定的雲端資料夾。停止同步時會移除雲端副本，本機紀錄保留在「未分類」。
@@ -289,7 +291,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/yuzen9622/mm2t/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/yuzen9622/mm2t/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/yuzen9622/mm2t/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/yuzen9622/mm2t/compare/v1.0.1...v1.1.0
