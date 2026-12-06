@@ -613,10 +613,10 @@ struct MainWindow: View {
         }
         return [
             cloud ? action(.stop, String(localized: "Stop Cloud Sync"), "cloud", writable)
-                  : action(.sync, String(localized: "Sync to Cloud"), "cloud", row.status == .completed && app.canMakeCloudFolder),
+                  : action(.sync, String(localized: "Cloud Sync"), "cloud", row.status == .completed && app.canMakeCloudFolder),
             action(.rename, String(localized: "Rename Meeting"), "pencil", idle),
-            action(.share, String(localized: "Share Meeting"), "upload", row.status == .completed),
-            action(.delete, String(localized: "Delete Recording and Transcript"), "trash", idle && writable)
+            action(.share, String(localized: "Share Record"), "upload", row.status == .completed),
+            action(.delete, String(localized: "Delete Record"), "trash", idle && writable)
         ]
     }
 

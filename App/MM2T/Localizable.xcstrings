@@ -1,12 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Sync to Cloud" : {
+    "Cloud Sync" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同步到雲端"
+            "value" : "雲端同步"
           }
         }
       }
@@ -21,12 +21,12 @@
         }
       }
     },
-    "Share Meeting" : {
+    "Share Record" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分享會議紀錄"
+            "value" : "分享紀錄"
           }
         }
       }
@@ -2111,12 +2111,12 @@
         }
       }
     },
-    "Delete Recording and Transcript" : {
+    "Delete Record" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪除錄音與逐字稿"
+            "value" : "刪除記錄"
           }
         }
       }

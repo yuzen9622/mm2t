@@ -91,7 +91,7 @@ struct MeetingCommandSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var destination: UUID?
-    @State private var shareText: String?
+    @State private var exportModel: MeetingDetailModel?
     @State private var error: String?
     @State private var working = false
 
@@ -108,10 +108,10 @@ struct MeetingCommandSheet: View {
     private var cloud: Bool { app.folders.folders.contains { $0.id == folder && $0.cloud } }
     private var heading: LocalizedStringKey {
         switch command.action {
-        case .sync: "Sync to Cloud"
+        case .sync: "Cloud Sync"
         case .stop: "Stop Cloud Sync"
         case .rename: "Rename Meeting"
-        case .share: "Share Meeting"
+        case .share: "Share Record"
         case .delete: "Delete this meeting?"
         }
     }
@@ -136,9 +136,8 @@ struct MeetingCommandSheet: View {
                 if cloud { Text("This meeting will be deleted from all your devices and the cloud.") }
                 else { Text("Both audio tracks and every generated view are removed from this Mac.") }
             case .share:
-                if let shareText {
-                    ScrollView { Text(verbatim: shareText).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
-                        .frame(maxHeight: 180)
+                if let exportModel {
+                    MeetingExportOptions(model: exportModel, close: completed, failed: { error = $0 })
                 } else if error == nil { ProgressView().controlSize(.small) }
             case .rename: EmptyView()
             }
@@ -146,9 +145,7 @@ struct MeetingCommandSheet: View {
             HStack {
                 Spacer()
                 PillButton("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                if command.action == .share {
-                    if let shareText { ShareLink(item: shareText, subject: Text(verbatim: command.row.title)) }
-                } else {
+                if command.action != .share {
                     PillButton(submitLabel, kind: command.action == .delete || command.action == .stop ? .danger : .primary, action: submit)
                         .keyboardShortcut(.defaultAction).disabled(!canSubmit)
                 }
@@ -161,18 +158,18 @@ struct MeetingCommandSheet: View {
             let detail = app.detail(id, labels: Copy.presentationLabels, playback: nil)
             await detail.load()
             guard let meeting = detail.meeting else { error = detail.errorMessage; return }
-            let view: TranscriptView = meeting.summaryMarkdown != nil || meeting.outputs.summary != nil ? .summary : .raw
-            shareText = detail.export(view, as: .markdown)
+            detail.selectedView = meeting.summaryMarkdown != nil || meeting.outputs.summary != nil ? .summary : .raw
+            exportModel = detail
         }
     }
 
     private var submitLabel: LocalizedStringKey {
         switch command.action {
         case .rename: "Save"
-        case .sync: "Sync to Cloud"
+        case .sync: "Cloud Sync"
         case .stop: "Stop Sync"
-        case .delete: "Delete Recording and Transcript"
-        case .share: "Share Meeting"
+        case .delete: "Delete Record"
+        case .share: "Share Record"
         }
     }
 
