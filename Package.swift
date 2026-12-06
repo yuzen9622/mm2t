@@ -27,9 +27,12 @@ let package = Package(
                 linkerSettings: [.linkedLibrary("c++"), .linkedFramework("CoreFoundation")]),
         .target(name: "CMm2tAEC3", dependencies: ["MM2TAEC3"]),
         .binaryTarget(name: "MM2TAEC3", path: "Vendor/MM2TAEC3.xcframework.zip"),
+        .binaryTarget(name: "MM2TSpeaker", path: "Vendor/MM2TSpeaker.xcframework.zip"),
+        .target(name: "CERes2Net", dependencies: ["MM2TSpeaker"]),
         .target(
             name: "MM2TDiarization",
-            dependencies: ["MM2TCore", .product(name: "FluidAudio", package: "FluidAudio")]),
+            dependencies: ["MM2TCore", "CERes2Net", .product(name: "FluidAudio", package: "FluidAudio")],
+            linkerSettings: [.linkedLibrary("c++"), .linkedFramework("Accelerate"), .linkedFramework("CoreML")]),
         .target(
             name: "MM2TLocal",
             dependencies: ["MM2TCore", "MM2TProviders", "llama", "Bergamot", "CWhisperCPU", .product(name: "FluidAudio", package: "FluidAudio"), .product(name: "WhisperKit", package: "WhisperKit")]),
