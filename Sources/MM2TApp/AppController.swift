@@ -55,6 +55,10 @@ public final class AppController {
         return cloudSync?.canWriteDeletes(for: folder) == true
     }
 
+    public func syncMeeting(_ id: MeetingID, in destination: UUID?, newFolderName: String) -> UUID? {
+        cloudSync?.fileMeeting(id, in: destination, newFolderName: newFolderName)
+    }
+
     public func setCloudFolder(_ id: UUID, enabled: Bool) {
         if enabled { _ = cloudSync?.enableFolder(id) }
         else if canDeleteCloudContent(in: id) { folders.setCloud(false, for: id, owner: nil) }

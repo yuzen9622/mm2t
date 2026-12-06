@@ -55,14 +55,15 @@ struct MeetingListView: View {
     @Environment(FilingDragState.self) private var drag
     let app: AppController
     let open: (MeetingID) -> Void
-    @State private var pendingDelete: MeetingRow?
+    let actions: (MeetingRow) -> [RowMenuAction]
     let assistant: AssistantModel
     @State private var layout: AssistantLayoutState
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    init(app: AppController, assistant: AssistantModel, open: @escaping (MeetingID) -> Void) {
+    init(app: AppController, assistant: AssistantModel, actions: @escaping (MeetingRow) -> [RowMenuAction], open: @escaping (MeetingID) -> Void) {
         self.app = app
         self.assistant = assistant
+        self.actions = actions
         self.open = open
         _layout = State(initialValue: AssistantLayoutState(active: assistant.isActive))
     }
@@ -121,22 +122,7 @@ struct MeetingListView: View {
             await layout.transition(active: assistant.isActive, reduced: reduce)
         }
         .task(id: app.queue.revision) { await model.reload() }
-        .confirmationDialog("Delete this meeting?", isPresented: .init(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                            presenting: pendingDelete) { row in
-            Button("Delete Recording and Transcript", role: .destructive) {
-                Task {
-                    guard app.canDeleteCloudContent(in: app.folders.folder(of: row.id)) else { return }
-                    await model.delete(row.id)
-                }
-            }
-            .disabled(!app.canDeleteCloudContent(in: app.folders.folder(of: row.id)))
-        } message: { row in
-            if app.folders.folders.contains(where: { $0.id == app.folders.folder(of: row.id) && $0.cloud }) {
-                Text("This meeting will be deleted from all your devices and the cloud.")
-            } else {
-                Text("Both audio tracks and every generated view are removed from this Mac.")
-            }
-        }
+
     }
 
     private func meetingList(compact: Bool) -> some View {
@@ -155,14 +141,11 @@ struct MeetingListView: View {
                                 process: { Task { await process(row) } }, setUp: { MainNavigation.shared.openSetup() })
                         .contentShape(Rectangle())
                         .simultaneousGesture(drag.gesture(for: row, folders: app.folders))
-                        .onTapGesture { if compact || row.status == .completed { open(row.id) } }
+                        .onTapGesture { if compact || row.status.opensFromCard { open(row.id) } }
                         .accessibilityAction { open(row.id) }
                         .focusable().focusEffectDisabled()
                         .onKeyPress(.return) { open(row.id); return .handled }
-                        .contextMenu {
-                            Button("Delete…", role: .destructive) { pendingDelete = row }
-                                .disabled(app.queue.isBusy(row.id) || !app.canDeleteCloudContent(in: app.folders.folder(of: row.id)))
-                        }
+                        .rowMenu(actions(row))
                 }
             }
             .padding(.horizontal, compact ? 0 : 24).padding(.bottom, 180)
@@ -206,7 +189,7 @@ struct MeetingCard: View {
                 Text(row.startedAt, format: .dateTime.month().day()).font(Typo.caption).foregroundStyle(Palette.muted)
             } else { state }
         }
-        .card(lifts: row.status == .completed, compact: compact)
+        .card(lifts: row.status.opensFromCard, compact: compact)
         .motion(Motion.page, value: compact)
         .motion(Motion.reveal, value: row.status)
     }
@@ -248,5 +231,14 @@ struct MeetingCard: View {
     static func fraction(_ step: ProcessingStep?) -> Double {
         guard let step, let index = ProcessingStep.allCases.firstIndex(of: step) else { return 0.03 }
         return (Double(index) + 0.5) / Double(ProcessingStep.allCases.count)
+    }
+}
+
+private extension MeetingRow.Status {
+    var opensFromCard: Bool {
+        switch self {
+        case .processing, .completed: true
+        case .notProcessed, .needsSetup, .failed: false
+        }
     }
 }

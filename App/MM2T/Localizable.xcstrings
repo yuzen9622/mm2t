@@ -1,6 +1,106 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Sync to Cloud" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步到雲端"
+          }
+        }
+      }
+    },
+    "Rename Meeting" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改標題"
+          }
+        }
+      }
+    },
+    "Share Meeting" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享會議紀錄"
+          }
+        }
+      }
+    },
+    "Move only this meeting into a cloud folder." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只將這場會議移到選取的雲端資料夾並同步。"
+          }
+        }
+      }
+    },
+    "Cloud Folder" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端資料夾"
+          }
+        }
+      }
+    },
+    "New Cloud Folder" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增雲端資料夾"
+          }
+        }
+      }
+    },
+    "Cloud Meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雲端會議"
+          }
+        }
+      }
+    },
+    "Remove the cloud copy and move this meeting to Unfiled on this Mac." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除這場會議的雲端副本，並將本機紀錄移到「未分類」。"
+          }
+        }
+      }
+    },
+    "Couldn’t move the meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法移動這場會議。"
+          }
+        }
+      }
+    },
+    "Couldn’t delete the meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法刪除這場會議。"
+          }
+        }
+      }
+    },
     "Key points" : {
       "localizations" : {
         "zh-Hant" : {

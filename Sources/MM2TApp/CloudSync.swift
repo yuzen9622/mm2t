@@ -197,6 +197,16 @@ extension CollabService: CloudSyncHTTP {}
         return folders.setCloud(true, for: id, owner: current.owner)
     }
 
+    func fileMeeting(_ id: MeetingID, in destination: UUID?, newFolderName: String) -> UUID? {
+        guard prepareAccount(), let current = access(), current.limit > 0,
+              !isCloud(folders.folder(of: id)) else { return nil }
+        if let destination {
+            guard isCloud(destination), folders.move([id: destination], origin: .manual) else { return nil }
+            return destination
+        }
+        return folders.fileInNewCloudFolder(id, name: newFolderName, owner: current.owner)
+    }
+
     func canWriteDeletes(for folder: MeetingFolders.Folder) -> Bool {
         guard let current = access() else { return false }
         return (folder.cloudOwner ?? state.owner) == current.owner
@@ -652,7 +662,7 @@ extension CollabService: CloudSyncHTTP {}
             return prior?.cloudOwner == owner
         }
         guard let name = change.name, prior == nil || prior?.cloudOwner == owner || state.knownFolders.contains(id) else { return false }
-        let unique = Self.uniqueName(name, id: id, folders: folders.folders)
+        let unique = folders.uniqueName(name, id: id)
         let folder = MeetingFolders.Folder(id: id, name: unique, cloud: true, cloudOwner: owner)
         if prior != folder {
             guard folders.applyCloudFolder(folder) else { throw SyncError.persistence }
@@ -829,16 +839,6 @@ extension CollabService: CloudSyncHTTP {}
         case .moved: return folderClosed ? .keep : .unfile
         case nil: return .keep
         }
-    }
-
-    static func uniqueName(_ name: String, id: UUID, folders: [MeetingFolders.Folder]) -> String {
-        var result = name
-        var suffix = 2
-        while folders.contains(where: { $0.id != id && $0.name.localizedCaseInsensitiveCompare(result) == .orderedSame }) {
-            result = "\(name) \(suffix)"
-            suffix += 1
-        }
-        return result
     }
 
     private func validate(_ owner: String) throws {

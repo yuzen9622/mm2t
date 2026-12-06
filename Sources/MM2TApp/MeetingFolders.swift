@@ -79,6 +79,25 @@ import Observation
         var next = state; next.folders.append(folder)
         return save(next) ? folder.id : nil
     }
+    /// Create the cloud destination and file just this meeting in one durable write.
+    func fileInNewCloudFolder(_ id: MeetingID, name: String, owner: String) -> UUID? {
+        var next = state
+        let folderID = UUID()
+        let folder = Folder(id: folderID, name: uniqueName(name, id: folderID), cloud: true, cloudOwner: owner)
+        next.folders.append(folder)
+        return persistMoves([id: folder.id], origin: .manual, joining: nil, startingFrom: next) == nil ? nil : folder.id
+    }
+
+    func uniqueName(_ name: String, id: UUID) -> String {
+        var result = name
+        var suffix = 2
+        while folders.contains(where: { $0.id != id && $0.name.localizedCaseInsensitiveCompare(result) == .orderedSame }) {
+            result = "\(name) \(suffix)"
+            suffix += 1
+        }
+        return result
+    }
+
     public func canRename(_ id: UUID, to name: String) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return !name.isEmpty && folders.contains { $0.id == id }
