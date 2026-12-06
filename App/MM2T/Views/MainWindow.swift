@@ -184,13 +184,14 @@ struct MainWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             assistant.close()
         }
-        .ignoresSafeArea()
         // The window takes its limits from these: fixed while setup shows, the app's minimum
         // after, and loose while the frame animates between them.
         .frame(minWidth: stage == .app ? Self.appMinimum.width : Self.setupSize.width,
                maxWidth: stage == .setup ? Self.setupSize.width : .infinity,
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
                maxHeight: stage == .setup ? Self.setupSize.height : .infinity)
+        // The compact size includes the title bar. Apply its limits inside the full-window area.
+        .ignoresSafeArea()
         .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }
         .onChange(of: app.showsSetup) { _, setup in travel(toSetup: setup) }
         .onChange(of: navigation.setupRequested, initial: true) {

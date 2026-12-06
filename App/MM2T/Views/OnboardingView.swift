@@ -38,8 +38,14 @@ struct OnboardingView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            LinearGradient(colors: [Palette.window.opacity(0), Palette.window],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 24)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             footer(flow)
-                .padding(.top, 24)
+                .frame(maxWidth: .infinity)
+                .background(Palette.window)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Palette.text)
