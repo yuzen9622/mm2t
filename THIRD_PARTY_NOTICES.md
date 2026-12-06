@@ -1,6 +1,6 @@
 # Third-party notices
 
-mm2t separates speakers on the Mac with the software and models below. The SDK is linked into the app. The models are not shipped with the app; it downloads them from Hugging Face on first use into `~/Library/Application Support/mm2t/Models`. Caption translation models are optional downloads from Hugging Face (Tencent) or Google Cloud Storage (Mozilla).
+mm2t separates speakers on the Mac with the software and models below. The SDK is linked into the app. The models are not shipped with the app; it downloads them from Hugging Face or GitHub Releases on first use into `~/Library/Application Support/mm2t/Models`. Caption translation models are optional downloads from Hugging Face (Tencent) or Google Cloud Storage (Mozilla).
 
 ## Software
 
@@ -854,11 +854,11 @@ It links these components:
 - License: OpenMDW License 1.1, https://github.com/OpenMDW/OpenMDW
 - Original model by NVIDIA. Core ML conversion by Fluid Inference.
 
-### CAM++ (voiceprints)
+### ERes2NetV2 (voiceprints)
 
-- Source: https://huggingface.co/FluidInference/campplus-coreml (`CamPlusPreprocessor_v2`, `CamPlusPlus_v2`), a Core ML conversion of the 3D-Speaker CAM++ checkpoint `iic/speech_campplus_sv_zh-cn_16k-common` (https://github.com/modelscope/3D-Speaker)
-- License: the model card states that the upstream license applies. The 3D-Speaker repository is licensed under the Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0. A separate license for the checkpoint itself was not found.
-- Original model by Alibaba DAMO Academy (3D-Speaker). Core ML conversion by Fluid Inference. The app uses it unmodified to compute voiceprints.
+The app downloads the [3D-Speaker Mandarin 16 kHz checkpoint](https://modelscope.cn/models/iic/speech_eres2netv2_sv_zh-cn_16k-common) in [ONNX format](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models). The checkpoint is licensed under the Apache License 2.0.
+
+The CPU extractor uses ONNX Runtime 1.28.2 (MIT), kaldi-native-fbank 1.23.1 (Apache-2.0) and Kiss FFT (BSD-3-Clause). The complete runtime notices are included with the app in `SpeakerRuntimeNotices.txt`.
 
 ### Parakeet TDT 0.6B v3 (optional transcription model)
 

@@ -28,7 +28,7 @@ macOS 依程式碼簽章記住權限。用 ad-hoc 簽章時，每次重新建置
 
 自己建置的 App 也會用 Sparkle 檢查正式版的更新。開發時不想讓它檢查，把 `App/Config/Info.plist` 的 `SUPublicEDKey` 清空即可（不要 commit 這個改動）。
 
-說話者分群模型（約 230 MB）不隨 App 附帶。在 **設定** 按 **下載**，App 會從 Hugging Face 下載模型到 `~/Library/Application Support/mm2t/Models`。
+在 **設定** 按 **下載**，App 會從 Hugging Face 取得 Nemotron-3 分群模型，從 GitHub Releases 取得 ERes2NetV2 聲紋模型，合計約 270 MB，存放在 `~/Library/Application Support/mm2t/Models`。已有分群模型的使用者更新後，App 會自動補齊聲紋模型並從錄音重建聲紋。
 
 ## Google Calendar 的 OAuth 設定
 
@@ -61,7 +61,7 @@ Sources/
   MM2TCore/        領域模型與核心邏輯，不碰系統或網路
   MM2TProviders/   雲端與自架服務的用戶端，以及鑰匙圈
   MM2TSystem/      macOS 系統邊界：Core Audio 錄音、會議偵測訊號、權限
-  MM2TDiarization/ 本機說話者分群與聲紋向量（FluidAudio）
+  MM2TDiarization/ 本機說話者分群（FluidAudio）與聲紋向量（ERes2NetV2，ONNX Runtime CPU）
   MM2TLocal/       本機轉錄與本機 LLM（開發中）
 server/            自架轉錄伺服器（Python、FastAPI、faster-whisper）
 Evaluation/        說話者分群的評測資料與腳本
