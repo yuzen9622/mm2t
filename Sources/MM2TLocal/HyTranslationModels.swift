@@ -4,7 +4,7 @@ public struct HyTranslationModels: Sendable {
     static let filename = "Hy-MT2-1.8B-Q4_K_M.gguf"
     static let revision = "a0c709d9fac510f2c807aa3af52872340dc37a4a"
     static let sha256 = "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699"
-    let file: URL
+    public let file: URL
     public let downloadBytes: Int64 = 1_133_080_448
 
     public init(in models: URL) {

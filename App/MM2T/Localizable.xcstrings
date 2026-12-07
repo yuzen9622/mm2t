@@ -41,6 +41,56 @@
         }
       }
     },
+    "On-device LLM" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機 LLM"
+          }
+        }
+      }
+    },
+    "Other" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他"
+          }
+        }
+      }
+    },
+    "Unused models" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未使用的模型"
+          }
+        }
+      }
+    },
+    "Remove this unused model?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移除這個未使用的模型嗎？"
+          }
+        }
+      }
+    },
+    "Couldn't remove the model" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法移除模型"
+          }
+        }
+      }
+    },
     "Cloud Sync" : {
       "localizations" : {
         "zh-Hant" : {
