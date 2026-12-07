@@ -3,6 +3,11 @@ import Testing
 @testable import MM2TCore
 @testable import MM2TProviders
 
+extension StubServer {
+    /// Requests that clean a chunk, leaving out the one that reads the whole meeting first.
+    var chunkRequests: [Request] { requests.filter { !$0.geminiInput.contains("會議脈絡卡") } }
+}
+
 extension StubServer.Request {
     var json: [String: Any] { (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:] }
     var geminiInput: String {
@@ -385,8 +390,10 @@ extension StubServer.Request {
         let server = StubServer(Self.echo)
         let cleaned = try await gemini(server, limits: .init(cleanChunkCharacters: 1_000)).cleanTranscript(longMeeting(25))
 
-        #expect(server.requests.count == 3)
-        #expect(server.requests.allSatisfy { $0.utteranceIDs.count <= 10 })
+        #expect(server.chunkRequests.count == 3)
+        #expect(server.chunkRequests.allSatisfy { $0.utteranceIDs.count <= 10 })
+        // The split meeting is read whole first; this stub cannot answer that, so it is tried twice.
+        #expect(server.requests.count == 5)
         #expect(cleaned.paragraphs.flatMap(\.sources) == (1...25).map { UtteranceID("u\($0)") })
     }
 
