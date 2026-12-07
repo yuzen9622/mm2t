@@ -46,26 +46,8 @@ private struct WindowSharingGuard: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {}
 }
 
-/// Shows the Dock icon and app menu while a main window is open; mm2t is otherwise menu-bar only.
-private struct RegularActivation: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                NSApp.setActivationPolicy(.regular)
-                NSApp.activate()
-            }
-            .onDisappear {
-                DispatchQueue.main.async {
-                    let open = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
-                    if !open { NSApp.setActivationPolicy(.accessory) }
-                }
-            }
-    }
-}
-
 extension View {
     func windowSharingNone() -> some View { background(WindowSharingGuard()) }
-    func regularActivationWhileOpen() -> some View { modifier(RegularActivation()) }
 }
 
 /// Lets AppKit code open SwiftUI windows: the always-present menu bar label registers the action.
