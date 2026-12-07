@@ -54,8 +54,6 @@ final class MainNavigation {
     /// The live page covers the window's content while a recording runs; closing it returns to
     /// the page underneath.
     var liveOpen = false
-    /// The live page is showing in the key window, so the caption bar steps aside.
-    var liveFrontmost = false
     /// The sidebar is hidden and the content takes the whole window. Kept across launches.
     var sidebarCollapsed = UserDefaults.standard.bool(forKey: "MainSidebarCollapsed") {
         didSet { UserDefaults.standard.set(sidebarCollapsed, forKey: "MainSidebarCollapsed") }

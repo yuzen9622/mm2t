@@ -1,6 +1,46 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Live transcript" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時轉錄"
+          }
+        }
+      }
+    },
+    "Speaker %lld" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說話者 %lld"
+          }
+        }
+      }
+    },
+    "Live transcript isn’t available with the current transcription service." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前的轉錄服務無法使用即時轉錄。"
+          }
+        }
+      }
+    },
+    "Live transcript needs the speaker separation model." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時轉錄需要說話者分群模型。"
+          }
+        }
+      }
+    },
     "Cloud Sync" : {
       "localizations" : {
         "zh-Hant" : {

@@ -24,6 +24,15 @@ public final class LiveCaptions {
         /// Its translation on this Mac, when live translation is on and it is not already in the
         /// target language.
         public var translation: String?
+        /// How the text grew: at each time, how many characters it had. Lets a surface cut a long
+        /// segment by time. Empty when unknown.
+        public var marks: [Mark] = []
+    }
+
+    public struct Mark: Equatable, Sendable {
+        public let time: Date
+        public let count: Int
+        public init(time: Date, count: Int) { self.time = time; self.count = count }
     }
 
     /// Finished segments older than this many are dropped.
@@ -34,6 +43,8 @@ public final class LiveCaptions {
     public private(set) var segments: [Segment] = []
     /// The unfinished segment, replaced as the service revises it.
     public private(set) var partial = ""
+    /// How the unfinished partial has grown; reset with it.
+    public private(set) var partialMarks: [Mark] = []
     public private(set) var status: Status = .off
     /// When text last changed; the bar dims after a long quiet stretch.
     public private(set) var lastActivity: Date?
@@ -79,6 +90,7 @@ public final class LiveCaptions {
             guard text != partial else { return }
             if partial.isEmpty, !text.isEmpty { partialStarted = time }
             partial = text
+            if text.isEmpty { partialMarks = [] } else { partialMarks.append(Mark(time: time, count: text.count)) }
             lastActivity = time
             partialChanged()
         case .final(let text):
@@ -92,12 +104,15 @@ public final class LiveCaptions {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let started = partialStarted ?? time
         let carried = partialTranslation
+        var marks = partialMarks
         partial = ""
+        partialMarks = []
         partialStarted = nil
         partialTranslation = nil
         translation?.partialFinished()
         guard !text.isEmpty else { return }
-        let segment = Segment(id: nextID, text: text, started: started, ended: time)
+        marks.append(Mark(time: time, count: text.count))
+        let segment = Segment(id: nextID, text: text, started: started, ended: time, marks: marks)
         segments.append(segment)
         if let carried, needsTranslation(text) { provisionalTranslations[segment.id] = carried }
         nextID += 1
@@ -127,6 +142,7 @@ public final class LiveCaptions {
     func clear() {
         segments = []
         partial = ""
+        partialMarks = []
         partialStarted = nil
         status = .off
         lastActivity = nil
