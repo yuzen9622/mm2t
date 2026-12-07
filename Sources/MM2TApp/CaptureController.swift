@@ -374,8 +374,14 @@ public final class CaptureController {
     /// failure only shows in `captions.status`.
     private func startCaptions(_ session: any RecordingSession, sampleRate: Int, meeting: MeetingID) {
         captions.clear()
+        let timer = CaptionTimer()
+        captions.timer = timer
         captionTask = Task { [weak self] in
-            guard let self, let stream = await self.makeCaptions(self.captions, meeting), !Task.isCancelled else { return }
+            guard let self else { return }
+            timer.log("caption_make_started")
+            let made = await self.makeCaptions(self.captions, meeting)
+            timer.log(made == nil ? "caption_make_returned_nil" : "caption_make_returned_stream")
+            guard let stream = made, !Task.isCancelled else { return }
             self.captionStream = stream
             await stream.start(audio: await session.audioStream(), sampleRate: sampleRate)
             if case .paused = self.state { await stream.pause() }

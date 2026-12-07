@@ -3,6 +3,18 @@ import MM2TCore
 import MM2TProviders
 import OSLog
 
+/// Timing diagnostics for the start of a recording's captions, measured from the moment it asked for them.
+struct CaptionTimer: Sendable {
+    private static let logger = Logger(subsystem: "dev.mm2t.app", category: "Captions")
+    private let start = ContinuousClock.now
+
+    func log(_ event: String) {
+        let elapsed = start.duration(to: .now)
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        Self.logger.notice("event=\(event, privacy: .public) elapsed_seconds=\(seconds, privacy: .public)")
+    }
+}
+
 /// Streams the recording's selected caption track to a streaming speech service and hands what comes back to
 /// `LiveCaptions`. Runs beside the recording and never touches it: a failure here only changes the
 /// caption status.
@@ -32,6 +44,7 @@ public actor CaptionStream {
     private var isStopped = false
     private var failures = 0
     private var sending = false
+    private var sentAudio = false
     private var flushPending = false
     private var sessionNumber = 0
     private var waitingForClose = false
@@ -162,9 +175,13 @@ public actor CaptionStream {
                 flushPending = !pending.isEmpty
                 if flushPending { Task { await self.drain(run) } }
                 await captions.set(.live)
+                let timer = await captions.timer
+                timer?.log("caption_session_opened")
+                var firstEvent = true
                 for try await event in session.events {
                     guard isCurrent(run) else { return }
                     failures = 0
+                    if firstEvent { firstEvent = false; timer?.log("caption_first_event") }
                     await captions.receive(event)
                 }
                 plannedHandoff = rotating && opened.duration(to: now()) >= .seconds(30)
@@ -235,6 +252,7 @@ public actor CaptionStream {
             pending.removeFirst(chunk.count)
             if pending.isEmpty { flushPending = false }
             do {
+                if !sentAudio { sentAudio = true; await captions.timer?.log("caption_first_audio_sent") }
                 try await session.send(chunk)
             } catch is CaptionSessionClosing {
                 guard isCurrent(run), runTask != nil else { return }
