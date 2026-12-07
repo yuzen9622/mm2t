@@ -27,7 +27,7 @@ struct DropdownOption<ID: Hashable>: Identifiable {
 /// scroll view or clip around the trigger cuts it off. One list is open at a time.
 struct Dropdown<ID: Hashable>: View {
     enum Trigger: Equatable {
-        case selection, recordingChevron
+        case selection, field, recordingChevron
     }
 
     /// What the trigger is, for accessibility.
@@ -54,7 +54,9 @@ struct Dropdown<ID: Hashable>: View {
             .accessibilityValue(Text(verbatim: selected?.selectedTitle ?? placeholder))
             .anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
                 isOpen ? DropdownRequest(id: id, anchor: anchor, idealHeight: DropdownOption.listHeight(options),
-                                         dismissesOnScroll: trigger == .selection, list: { AnyView(list(maxHeight: $0)) }) : nil
+                                         dismissesOnScroll: trigger != .recordingChevron, list: { height, width in
+                    AnyView(list(maxHeight: height, minWidth: trigger == .field ? width : 180))
+                }) : nil
             }
             .task(id: isOpen) { if isOpen { await onOpen?() } }
             .onDisappear { if isOpen { DropdownState.shared.open = nil } }
@@ -64,7 +66,7 @@ struct Dropdown<ID: Hashable>: View {
     @ViewBuilder
     private var styledTrigger: some View {
         switch trigger {
-        case .selection:
+        case .selection, .field:
             triggerButton
                 .buttonStyle(Pressable())
                 .focusEffectDisabled()
@@ -79,6 +81,19 @@ struct Dropdown<ID: Hashable>: View {
     private var triggerButton: some View {
         Button { DropdownState.shared.open = isOpen ? nil : id } label: {
             switch trigger {
+            case .field:
+                FieldBox {
+                    HStack(spacing: 6) {
+                        Text(verbatim: selected?.title ?? placeholder).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Icon("chevron-down", size: 12).foregroundStyle(Palette.secondary)
+                    }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .fill(hovering || isOpen ? Palette.hover : .clear)
+                }
+                .contentShape(Rectangle())
             case .selection:
                 HStack(spacing: 6) {
                     if showsSelectedLeading, let leading = selected?.leading { Text(verbatim: leading) }
@@ -107,8 +122,8 @@ struct Dropdown<ID: Hashable>: View {
         }
     }
 
-    private func list(maxHeight: CGFloat) -> some View {
-        DropdownList(options: options, selection: selection, maxHeight: maxHeight) { choice in
+    private func list(maxHeight: CGFloat, minWidth: CGFloat) -> some View {
+        DropdownList(options: options, selection: selection, maxHeight: maxHeight, minWidth: minWidth) { choice in
             selection = choice
             DropdownState.shared.open = nil
         }
@@ -137,7 +152,7 @@ struct DropdownRequest {
     var atPointer = false
     let idealHeight: CGFloat
     let dismissesOnScroll: Bool
-    let list: (CGFloat) -> AnyView
+    let list: (_ maxHeight: CGFloat, _ anchorWidth: CGFloat) -> AnyView
 }
 
 struct DropdownKey: PreferenceKey {
@@ -152,6 +167,7 @@ private struct DropdownList<ID: Hashable>: View {
     let options: [DropdownOption<ID>]
     let selection: ID?
     let maxHeight: CGFloat
+    var minWidth: CGFloat = 180
     let choose: (ID) -> Void
     @State private var highlight: ID?
     @FocusState private var focused: Bool
@@ -167,7 +183,7 @@ private struct DropdownList<ID: Hashable>: View {
             .frame(height: min(maxHeight, DropdownOption.listHeight(options)))
             .onChange(of: highlight) { if let highlight { reader.scrollTo(highlight) } }
         }
-        .frame(minWidth: 180)
+        .frame(minWidth: minWidth)
         .fixedSize(horizontal: true, vertical: false)
         .background(Palette.panel, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
@@ -298,7 +314,7 @@ private struct DropdownLayer: ViewModifier {
                         if request.atPointer {
                             let placement = ContextMenuPlacement(point: rect.origin, bounds: proxy.size,
                                                                  idealHeight: request.idealHeight)
-                            request.list(placement.maxHeight)
+                            request.list(placement.maxHeight, rect.width)
                                 .alignmentGuide(.leading) { -placement.left(width: $0.width) }
                                 .alignmentGuide(.top) { -placement.top(height: $0.height) }
                                 .id(request.id)
@@ -320,7 +336,7 @@ private struct DropdownLayer: ViewModifier {
         let above = max(0, rect.minY - 6 - Self.margin)
         let upward = request.idealHeight > below && above > below
         let anchor: UnitPoint = upward ? .bottomTrailing : .topTrailing
-        return request.list(upward ? above : below)
+        return request.list(upward ? above : below, rect.width)
             .alignmentGuide(.leading) { d in d.width - rect.maxX }
             .alignmentGuide(.top) { d in upward ? d.height - (rect.minY - 6) : -(rect.maxY + 6) }
             .id(request.id)
@@ -397,7 +413,7 @@ private struct RowMenu: ViewModifier {
                 guard DropdownState.shared.open == id else { return nil }
                 let options = actions.map { DropdownOption(id: $0.id, title: $0.title, enabled: $0.enabled, actionIcon: $0.icon) }
                 return DropdownRequest(id: id, anchor: anchor, atPointer: true, idealHeight: DropdownOption.listHeight(options),
-                                       dismissesOnScroll: true) { height in
+                                       dismissesOnScroll: true) { height, _ in
                     AnyView(DropdownList(options: options, selection: nil, maxHeight: height) { choice in
                         DropdownState.shared.open = nil
                         actions.first { $0.id == choice && $0.enabled }?.perform()
