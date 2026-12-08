@@ -623,6 +623,7 @@
       }
     },
     "Billed by each provider" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
@@ -6280,22 +6281,32 @@
         }
       }
     },
-    "Use your own API keys" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用自己的 API 金鑰"
-          }
-        }
-      }
-    },
     "Use your own servers" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用自架伺服器"
+          }
+        }
+      }
+    },
+    "Use your own services" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用自己的服務"
+          }
+        }
+      }
+    },
+    "Your API keys or models on this Mac" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自己的 API 金鑰，或這台 Mac 上的模型"
           }
         }
       }

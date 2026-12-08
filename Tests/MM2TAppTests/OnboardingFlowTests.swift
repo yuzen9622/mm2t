@@ -54,6 +54,70 @@ import Testing
         #expect(world.offlineInstallers.values.allSatisfy { $0.downloads.get == 0 })
     }
 
+    @Test func aLocalTranscriptionModelLetsServicesContinueAndSetupWaitsForItsDownload() async throws {
+        let world = try firstRun()
+        let setup = world.app.setup
+        let flow = world.app.onboarding
+        #expect(flow.advance())
+        let gemini = setup.field(.geminiAPIKey)
+        gemini.text = "gemini"
+        gemini.save()
+        let installer = try #require(world.offlineInstallers[.parakeet])
+        let gate = Gate<Bool>()
+        installer.hold.set(gate)
+        let download = setup.selectSpeechModel(.parakeet, for: \.localSpeechModel)
+        flow.ownTranscription = .local
+        #expect(flow.services == [.local, .gemini])
+        #expect(await eventually { setup.offlineModels[.parakeet] == .downloading(0.5) })
+        #expect(flow.canContinue, "the chosen model downloads while setup goes on")
+        #expect(flow.advance())
+        #expect(world.app.settings.settings.transcriptionService == .local)
+        #expect(flow.localTranscriptionModel == .parakeet)
+
+        world.permissions.mic.set(.granted)
+        setup.refreshPermissions()
+        #expect(flow.advance())
+        #expect(flow.step == .models)
+        #expect(setup.offlineModelBytes(.parakeet) > 0)
+        #expect(flow.modelBytes == setup.speakerModelBytes + setup.offlineModelBytes(.parakeet))
+        await flow.startDownloads()
+        #expect(installer.downloads.get == 1, "a running download is not started again")
+        #expect(flow.advance())
+        try await enrollVoice(world)
+        #expect(!flow.canContinue)
+        #expect(flow.note == .finishingDownloads(flow.modelProgress))
+
+        await gate.open(true)
+        await download.value
+        #expect(flow.canContinue)
+    }
+
+    @Test func aFailedLocalModelBlocksServicesAndSwitchingBackToCloudSavesTheCloudService() async throws {
+        let world = try firstRun()
+        let setup = world.app.setup
+        let flow = world.app.onboarding
+        #expect(flow.advance())
+        for credential in [Credential.elevenLabsAPIKey, .geminiAPIKey] {
+            let field = setup.field(credential)
+            field.text = "key"
+            field.save()
+        }
+        let installer = try #require(world.offlineInstallers[.parakeet])
+        let gate = Gate<Bool>()
+        installer.hold.set(gate)
+        let download = setup.selectSpeechModel(.parakeet, for: \.localSpeechModel)
+        flow.ownTranscription = .local
+        await gate.open(false)
+        await download.value
+        guard case .failed = setup.offlineModels[.parakeet] else { Issue.record("download did not fail"); return }
+        #expect(!flow.canContinue, "a failed model is not a choice to continue with")
+
+        flow.ownTranscription = .elevenLabs
+        #expect(flow.localTranscriptionModel == nil)
+        #expect(flow.advance())
+        #expect(world.app.settings.settings.transcriptionService == .elevenLabs)
+    }
+
     @Test func aRejectedKeyBlocksContinueEvenAfterRebuildingSetup() async throws {
         let world = try firstRun()
         let setup = world.app.setup
