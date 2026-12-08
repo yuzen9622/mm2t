@@ -144,6 +144,13 @@ public actor MeetingLibrary {
         }
     }
 
+    /// Steps from name inference on read only the transcript, so a meeting synced without its
+    /// recording can still finish them.
+    public func canProcess(_ meeting: Meeting) -> Bool {
+        guard let step = meeting.status.resumeStep else { return false }
+        return step >= .inferNames || hasAudio(meeting)
+    }
+
     public func audioURL(_ meeting: Meeting, track: Track) -> URL {
         directory(meeting.id).appending(path: track == .me ? meeting.audio.micFile : meeting.audio.remoteFile)
     }

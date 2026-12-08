@@ -53,6 +53,7 @@ public final class MeetingDetailModel {
     @ObservationIgnored private let labels: PresentationLabels
     @ObservationIgnored private let player: (any MeetingPlayback)?
     public private(set) var hasAudio = false
+    public private(set) var canProcess = false
     public var playback: (any MeetingPlayback)? { hasAudio ? player : nil }
     @ObservationIgnored private var loadedAudio = false
     @ObservationIgnored private let learn: @MainActor (String) -> Void
@@ -100,6 +101,7 @@ public final class MeetingDetailModel {
             }
             self.meeting = meeting
             hasAudio = await library.hasAudio(meeting)
+            canProcess = await library.canProcess(meeting)
             names = await voiceprints.names()
             people = await voiceprints.allPersons().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             if !loadedAudio, let playback {
@@ -272,7 +274,7 @@ public final class MeetingDetailModel {
     }
 
     public func retry() async {
-        guard let stored = try? await library.meeting(id), await library.hasAudio(stored) else { return }
+        guard let stored = try? await library.meeting(id), await library.canProcess(stored) else { return }
         await queue.run(.process, on: id)
         await load()
     }

@@ -55,7 +55,7 @@ public final class MeetingListModel {
             for meeting in meetings {
                 let presentation = MeetingPresentation(meeting: meeting, names: names, labels: Self.labels(me: meLabel))
                 let status = Self.status(meeting.status, job: queue.jobs[meeting.id])
-                let canProcess = if status != .completed { await library.hasAudio(meeting) } else { false }
+                let canProcess = await library.canProcess(meeting)
                 loaded.append(MeetingRow(
                     id: meeting.id, title: meeting.metadata.title, startedAt: meeting.metadata.startedAt,
                     duration: meeting.metadata.duration, platform: meeting.metadata.platform,
@@ -86,7 +86,7 @@ public final class MeetingListModel {
     }
 
     public func process(_ id: MeetingID) async {
-        guard let meeting = try? await library.meeting(id), await library.hasAudio(meeting) else { return }
+        guard let meeting = try? await library.meeting(id), await library.canProcess(meeting) else { return }
         await queue.run(.process, on: id)
         await reload()
     }

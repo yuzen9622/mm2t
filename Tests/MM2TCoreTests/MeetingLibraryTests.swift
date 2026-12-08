@@ -31,6 +31,23 @@ import Testing
         }
     }
 
+    @Test func aMeetingWithoutItsRecordingCanStillFinishTheGeneratedSteps() async throws {
+        let world = try await World()
+        var meeting = try await world.processed()
+        #expect(await !world.library.canProcess(meeting))
+        meeting.status = .pending(next: .transcribe)
+        try await world.library.save(meeting)
+        #expect(await world.library.canProcess(meeting))
+
+        for track in Track.allCases { try FileManager.default.removeItem(at: await world.library.audioURL(meeting, track: track)) }
+        #expect(await !world.library.canProcess(meeting))
+        meeting.status = .pending(next: .inferNames)
+        try await world.library.save(meeting)
+        #expect(await world.library.canProcess(meeting))
+
+        #expect(try await world.pipeline.process(meeting.id).status == .completed)
+    }
+
     @Test func aProcessedMeetingRoundTripsThroughDisk() async throws {
         let world = try await World()
         let meeting = try await world.processed()
