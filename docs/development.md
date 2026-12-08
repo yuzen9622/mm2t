@@ -26,6 +26,8 @@ open .build/xcode/Build/Products/Debug/mm2t.app
 
 macOS 依程式碼簽章記住權限。用 ad-hoc 簽章時，每次重新建置都可能需要重新授權。如果你有 Apple Development 憑證，改傳 `CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM=<你的 Team ID>`，權限就能保留。
 
+Debug 版的 bundle id 是 `dev.mm2t.app.debug`（名稱顯示為「mm2t Dev」，app group 為 `<Team ID>.dev.mm2t.debug`），和正式版的 `dev.mm2t.app` 分開，所以系統權限、偏好設定和 widget 資料互不影響。兩者仍共用 `~/Library/Application Support/mm2t` 資料夾和 `mm2t://` 網址。
+
 自己建置的 App 也會用 Sparkle 檢查正式版的更新。開發時不想讓它檢查，把 `App/Config/Info.plist` 的 `SUPublicEDKey` 清空即可（不要 commit 這個改動）。
 
 在 **設定** 按 **下載**，App 會從 Hugging Face 取得 Nemotron-3 分群模型，從 GitHub Releases 取得 ERes2NetV2 聲紋模型，合計約 270 MB，存放在 `~/Library/Application Support/mm2t/Models`。已有分群模型的使用者更新後，App 會自動補齊聲紋模型並從錄音重建聲紋。
