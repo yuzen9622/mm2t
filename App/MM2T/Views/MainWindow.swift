@@ -182,12 +182,14 @@ struct MainWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             assistant.close()
         }
-        // The window takes its limits from these: fixed while setup shows, the app's minimum
-        // after, and loose while the frame animates between them.
+        // The window takes its limits from these: the setup width while setup shows, the app's
+        // minimum after, and loose while the frame animates between them. Setup's height is only a
+        // minimum: the window adds the title bar's inset to it, and a capped height would leave
+        // that inset empty under the footer.
         .frame(minWidth: stage == .app ? Self.appMinimum.width : Self.setupSize.width,
                maxWidth: stage == .setup ? Self.setupSize.width : .infinity,
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
-               maxHeight: stage == .setup ? Self.setupSize.height : .infinity)
+               maxHeight: .infinity)
         // The compact size includes the title bar. Apply its limits inside the full-window area.
         .ignoresSafeArea()
         .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }

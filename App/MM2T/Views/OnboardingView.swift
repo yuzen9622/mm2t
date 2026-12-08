@@ -38,14 +38,10 @@ struct OnboardingView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            LinearGradient(colors: [Palette.window.opacity(0), Palette.window],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 24)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            // The glow runs to the bottom edge; the buttons sit above it.
             footer(flow)
                 .frame(maxWidth: .infinity)
-                .background(Palette.window)
+                .zIndex(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Palette.text)
@@ -78,6 +74,7 @@ struct OnboardingView: View {
             HStack(spacing: 10) {
                 PillButton("Previous Step", icon: "chevron-left", minWidth: 112) { travel(flow.back) }
                     .disabled(!flow.canGoBack)
+                    .groundedOverGlow()
                 Group {
                     switch flow.primary {
                     case .continue: PillButton("Continue", kind: primaryKind, minWidth: 112, action: primary)
@@ -86,6 +83,7 @@ struct OnboardingView: View {
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!flow.canContinue)
+                .groundedOverGlow()
                 .motion(Motion.touch, value: flow.canContinue)
                 .motion(Motion.touch, value: primaryKind == .primary)
             }
@@ -114,10 +112,11 @@ struct OnboardingView: View {
             .foregroundStyle(Palette.secondary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
+            .textOverGlow()
             .transition(.opacity)
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 16)
+        .padding(.bottom, 24)
         .fixedSize(horizontal: false, vertical: true)
         .motion(Motion.reveal, value: flow.note == nil)
     }
@@ -235,6 +234,17 @@ extension View {
     /// `order` 0 is the title, 1 the sub, then each row.
     fileprivate func arrives(_ order: Int) -> some View { modifier(Arrives(order: order)) }
 
+    /// An opaque plate under a footer button, so the glow never shows through its translucent or
+    /// dimmed fill.
+    fileprivate func groundedOverGlow() -> some View {
+        background(Palette.window, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+
+    /// Small text that sits on the glow itself, outside any card: on a plate, so no dot crosses it.
+    fileprivate func textOverGlow() -> some View {
+        padding(.horizontal, 8).padding(.vertical, 2).groundedOverGlow()
+    }
+
     /// A row of a setup screen: a card-toned rounded rectangle, no border.
     fileprivate func setupRow() -> some View {
         padding(.horizontal, 14)
@@ -284,6 +294,7 @@ private struct StepPage: View {
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .textOverGlow()
                 .padding(.top, 6)
                 .arrives(1)
                 .frame(width: 440)
@@ -675,7 +686,7 @@ extension View {
     }
 
     @ViewBuilder fileprivate func asSetupCaption(_ order: Int, _ on: Bool) -> some View {
-        if on { padding(.horizontal, 14).arrives(order) } else { self }
+        if on { textOverGlow().padding(.horizontal, 6).arrives(order) } else { self }
     }
 }
 
