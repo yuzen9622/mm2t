@@ -372,6 +372,7 @@
       }
     },
     "Check availability" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
