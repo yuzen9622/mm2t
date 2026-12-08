@@ -62,3 +62,54 @@ public enum VocabularyLearning {
         String(text.filter { !$0.isWhitespace })
     }
 }
+
+/// Carries a confirmed correction to every other place the same misheard term appears.
+public enum TermReplacement {
+    /// All corrections are matched against the original text in one pass, so one correction never
+    /// rewrites another's result. Latin terms match whole words only, so fixing "RAE" leaves "RAES"
+    /// alone. An occurrence already inside the corrected spelling ("Graph" in "GraphRAG") or inside a
+    /// speaker mention token is left as it is.
+    public static func apply(_ corrections: [VocabularyCorrection], to text: String) -> String {
+        let mentions = speakerMentions(in: text)
+        var matches: [(range: Range<String.Index>, correct: String)] = []
+        for correction in corrections where !correction.incorrect.isEmpty {
+            let protected = mentions + text.ranges(of: correction.correct)
+            for range in text.ranges(of: correction.incorrect)
+            where !protected.contains(where: { $0.overlaps(range) })
+                && !joinsWord(text, before: range.lowerBound, term: correction.incorrect)
+                && !joinsWord(text, after: range.upperBound, term: correction.incorrect) {
+                matches.append((range, correction.correct))
+            }
+        }
+        guard !matches.isEmpty else { return text }
+        var result = "", copied = text.startIndex
+        for match in matches.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where match.range.lowerBound >= copied {
+            result += text[copied..<match.range.lowerBound] + match.correct
+            copied = match.range.upperBound
+        }
+        return result + text[copied...]
+    }
+
+    private static func speakerMentions(in text: String) -> [Range<String.Index>] {
+        var ranges: [Range<String.Index>] = []
+        var rest = text.startIndex
+        while let open = text[rest...].range(of: "{{speaker:"), let close = text[open.upperBound...].range(of: "}}") {
+            ranges.append(open.lowerBound..<close.upperBound)
+            rest = close.upperBound
+        }
+        return ranges
+    }
+
+    private static func isWordCharacter(_ character: Character?) -> Bool {
+        guard let character, character.isASCII else { return false }
+        return character.isLetter || character.isNumber
+    }
+
+    private static func joinsWord(_ text: String, before index: String.Index, term: String) -> Bool {
+        isWordCharacter(term.first) && index > text.startIndex && isWordCharacter(text[text.index(before: index)])
+    }
+
+    private static func joinsWord(_ text: String, after index: String.Index, term: String) -> Bool {
+        isWordCharacter(term.last) && index < text.endIndex && isWordCharacter(text[index])
+    }
+}

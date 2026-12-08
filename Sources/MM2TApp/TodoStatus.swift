@@ -60,6 +60,30 @@ public final class TodoStatus {
         }
     }
 
+    /// An action item reworded in place keeps its pins, deletion and verified done state.
+    func carry(_ id: String, marksFrom oldKey: String, to newKey: String, anchor newFingerprint: String, replacing oldFingerprint: String) {
+        if !loadFailed, oldKey != newKey, let carried = marks[oldKey] {
+            var next = marks
+            next[oldKey] = nil
+            next[newKey, default: []].formUnion(carried)
+            do {
+                try JSONEncoder().encode(next).write(to: marksFile, options: .atomic)
+                marks = next
+                if lastDeleted == oldKey { lastDeleted = newKey }
+            } catch { storageError = String(describing: error) }
+        }
+        // Keep the anchor's own done flag: a mismatch with `done` marks the state unverified, and moving
+        // the anchor must not verify it.
+        guard !loadFailed, let anchor = anchors[id], anchor.fingerprint == oldFingerprint else { return }
+        var next = anchors
+        next[id] = .init(fingerprint: newFingerprint, done: anchor.done)
+        do {
+            try JSONEncoder().encode(next).write(to: anchorFile, options: .atomic)
+            anchors = next
+            onLocalChange?(id)
+        } catch { storageError = String(describing: error) }
+    }
+
     public func set(_ id: String, done: Bool) {
         guard self.done.contains(id) != done else { return }
         if write(id, done: done, anchor: nil) { onLocalChange?(id) }

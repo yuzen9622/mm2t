@@ -22,8 +22,8 @@ public struct TranscriptEditing: Sendable {
 
     public init(library: MeetingLibrary) { self.library = library }
 
-    /// Views generated from the old wording are left as they are: a corrected typo is not a reason to
-    /// pay for regeneration, and the user can still ask for it.
+    /// Views generated from the old wording are not regenerated: a corrected typo is not a reason to
+    /// pay for it. `propagate` carries a corrected term into them instead.
     @discardableResult
     public func edit(_ utterance: UtteranceID, in meetingID: MeetingID, to text: String) async throws -> Meeting {
         var meeting = try await editable(meetingID)
@@ -59,6 +59,20 @@ public struct TranscriptEditing: Sendable {
         return meeting
     }
 
+    /// Fixes the same misheard terms in the rest of the meeting: other transcript lines, the cleaned
+    /// transcript and its translation, the summary, per-person notes and the title. A document in
+    /// `leaving` is being edited by the user and keeps its text. Saves only when something changed.
+    @discardableResult
+    public func propagate(_ corrections: [VocabularyCorrection], in meetingID: MeetingID,
+                          leaving: Set<MeetingDocumentKind> = []) async throws -> Meeting {
+        var meeting = try await editable(meetingID)
+        let original = meeting
+        meeting.replaceTerms(with: { TermReplacement.apply(corrections, to: $0) }, leaving: leaving)
+        guard meeting != original else { return meeting }
+        try await library.save(meeting)
+        return meeting
+    }
+
     private func editable(_ id: MeetingID) async throws -> Meeting {
         let meeting = try await library.meeting(id)
         if case .pending = meeting.status { throw TranscriptEditError.meetingIsProcessing }
@@ -83,4 +97,41 @@ public enum MeetingLink {
         }
         return nil
     }
+}
+
+extension Meeting {
+    mutating func replaceTerms(with fix: (String) -> String, leaving: Set<MeetingDocumentKind>) {
+        metadata.title = fix(metadata.title)
+        for index in utterances.indices { utterances[index].text = fix(utterances[index].text) }
+        if var cleaned = outputs.cleaned {
+            let translated = currentTranslation
+            for index in cleaned.paragraphs.indices { cleaned.paragraphs[index].text = fix(cleaned.paragraphs[index].text) }
+            outputs.cleaned = cleaned
+            // A Latin term the translation kept verbatim is misheard there too; keep the translation current.
+            if let translated {
+                translation = TranscriptTranslation(target: translated.target, source: cleaned,
+                                                    paragraphs: translated.paragraphs.mapValues(fix))
+            }
+        }
+        if !leaving.contains(.summary) {
+            summaryMarkdown = summaryMarkdown.map(fix)
+            outputs.summary = outputs.summary.map { summary in
+                Summary(headline: summary.headline.map(fix), title: summary.title.map(fix), terms: summary.terms?.map(fix),
+                        formattedMarkdown: summary.formattedMarkdown.map(fix),
+                        decisions: summary.decisions.map { $0.fixed(fix) },
+                        discussionPoints: summary.discussionPoints.map { $0.fixed(fix) },
+                        actionItems: summary.actionItems.map {
+                            .init(text: fix($0.text), owner: $0.owner, sources: $0.sources, due: $0.due)
+                        })
+            }
+        }
+        if !leaving.contains(.perPerson) {
+            perPersonMarkdown = perPersonMarkdown.map(fix)
+            outputs.digests = outputs.digests?.map { PersonDigest(speaker: $0.speaker, points: $0.points.map { $0.fixed(fix) }) }
+        }
+    }
+}
+
+private extension SourcedText {
+    func fixed(_ fix: (String) -> String) -> SourcedText { SourcedText(text: fix(text), sources: sources) }
 }

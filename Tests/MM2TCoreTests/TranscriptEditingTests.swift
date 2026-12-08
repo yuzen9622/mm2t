@@ -102,3 +102,34 @@ import Testing
         #expect(MeetingLink.find(in: ["https://example.com/agenda", "see notzoom.us.evil.com"]) == nil)
     }
 }
+
+@Suite struct TermReplacementTests {
+    @Test func latinTermsMatchWholeWordsOnly() {
+        let fix = [VocabularyCorrection(incorrect: "RAE", correct: "RAG")]
+        #expect(TermReplacement.apply(fix, to: "RAE、RAES、GRAE、用RAE做") == "RAG、RAES、GRAE、用RAG做")
+    }
+
+    @Test func anOccurrenceInsideTheCorrectSpellingStays() {
+        let fix = [VocabularyCorrection(incorrect: "Graph", correct: "GraphRAG")]
+        #expect(TermReplacement.apply(fix, to: "Graph 與 GraphRAG") == "GraphRAG 與 GraphRAG")
+    }
+
+    @Test func chineseTermsAndSeveralCorrectionsApply() {
+        let fixes = [VocabularyCorrection(incorrect: "酷柏內提斯", correct: "Kubernetes"),
+                     VocabularyCorrection(incorrect: "蘇里", correct: "舒立")]
+        #expect(TermReplacement.apply(fixes, to: "請蘇里用酷柏內提斯部署") == "請舒立用Kubernetes部署")
+    }
+}
+
+@Suite struct TermReplacementEdgeTests {
+    @Test func speakerMentionsAreNeverRewritten() {
+        let fix = [VocabularyCorrection(incorrect: "speaker", correct: "Speaker")]
+        #expect(TermReplacement.apply(fix, to: "{{speaker:r1}} 說 speaker 壞了") == "{{speaker:r1}} 說 Speaker 壞了")
+    }
+
+    @Test func oneCorrectionDoesNotRewriteAnothersResult() {
+        let fixes = [VocabularyCorrection(incorrect: "RAE", correct: "RAG"),
+                     VocabularyCorrection(incorrect: "RAG", correct: "Ragas")]
+        #expect(TermReplacement.apply(fixes, to: "RAE 與 RAG") == "RAG 與 Ragas")
+    }
+}
