@@ -117,6 +117,29 @@ extension StubServer.Request {
         #expect(result.paragraphs.map(\.text) == [english, mixed])
     }
 
+    @Test func shortLineKeepsACorrectionThatDropsAStrayCharacter() async throws {
+        let lines = [utterance("u1", "me", 0, "外學系的")]
+        let server = StubServer { request in
+            let row: [String: Any] = ["speaker": "me", "sources": request.utteranceIDs, "text": "是外系的嗎？"]
+            let json = try! JSONSerialization.data(withJSONObject: ["paragraphs": [row]])
+            return .status(200, Fixture.gemini(String(decoding: json, as: UTF8.self)))
+        }
+        let result = try await gemini(server).cleanTranscript(.init(utterances: lines))
+        #expect(result.paragraphs.map(\.text) == ["是外系的嗎？"])
+    }
+
+    @Test func shortQuestionKeepsItsHomophoneCorrection() async throws {
+        let lines = [utterance("u1", "r2", 0, "晚課率呢？要不要也設目標？")]
+        let server = StubServer { request in
+            let row: [String: Any] = ["speaker": "r2", "sources": request.utteranceIDs, "text": "完課率呢？要不要也設目標？"]
+            let json = try! JSONSerialization.data(withJSONObject: ["paragraphs": [row]])
+            return .status(200, Fixture.gemini(String(decoding: json, as: UTF8.self)))
+        }
+        let result = try await gemini(server).cleanTranscript(.init(utterances: lines))
+        #expect(result.paragraphs.map(\.text) == ["完課率呢？要不要也設目標？"])
+        #expect(server.requests.count == 1)
+    }
+
     @Test(arguments: [true, false])
     func preservesMultilingualShortTurnsWhenCleanupCollapsesThem(citesEverything: Bool) async throws {
         let texts = ["どうぞよろしくお願いします。", "等一下。", "他為什麼？", "Hello。到了。", "なんで？"]

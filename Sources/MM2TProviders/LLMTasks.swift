@@ -475,8 +475,28 @@ package struct LLMTasks: Sendable {
                 if utterance.text.hasSuffix(phrase), phrase != utterance.text, ["in", "at", "of", "to", "and", "the"].contains(key) { continue }
                 if reviewingDraft, key == "好", utterance.text.hasSuffix("。好。"),
                    utterance.text.count > 12 { continue }
-                if key.count <= 5 && !normalized.contains(key) { return true }
+                if key.count <= 5 && !normalized.contains(key) && !containsSoundAlike(key, in: normalized) { return true }
             }
+        }
+        return false
+    }
+
+    /// A short clause whose misheard word was corrected still counts as kept: 晚課率呢 survives as 完課率呢,
+    /// and 外學系的 as 外系的 once a stray character is dropped. Two characters are too few to tell a
+    /// correction from a different word.
+    private static func containsSoundAlike(_ key: String, in text: String) -> Bool {
+        let target = Array(key), characters = Array(text)
+        guard target.count >= 3, characters.count >= target.count - 1 else { return false }
+        if target.count >= 4, target.indices.contains(where: { index in
+            var shorter = target
+            shorter.remove(at: index)
+            return text.contains(String(shorter))
+        }) { return true }
+        guard characters.count >= target.count else { return false }
+        for start in 0...(characters.count - target.count) {
+            let window = characters[start..<(start + target.count)]
+            let same = zip(window, target).filter { $0 == $1 }.count
+            if same * 2 >= target.count, CleanupBrief.soundsAlike(key, String(window)) { return true }
         }
         return false
     }
