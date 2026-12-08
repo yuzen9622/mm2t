@@ -141,7 +141,7 @@ struct MeetingListView: View {
                                 process: { Task { await process(row) } }, setUp: { MainNavigation.shared.openSetup() })
                         .contentShape(Rectangle())
                         .simultaneousGesture(drag.gesture(for: row, folders: app.folders))
-                        .onTapGesture { if compact || row.status.opensFromCard { open(row.id) } }
+                        .onTapGesture { open(row.id) }
                         .accessibilityAction { open(row.id) }
                         .focusable().focusEffectDisabled()
                         .onKeyPress(.return) { open(row.id); return .handled }
@@ -189,7 +189,7 @@ struct MeetingCard: View {
                 Text(row.startedAt, format: .dateTime.month().day()).font(Typo.caption).foregroundStyle(Palette.muted)
             } else { state }
         }
-        .card(lifts: row.status.opensFromCard, compact: compact)
+        .card(lifts: true, compact: compact)
         .motion(Motion.page, value: compact)
         .motion(Motion.reveal, value: row.status)
     }
@@ -231,14 +231,5 @@ struct MeetingCard: View {
     static func fraction(_ step: ProcessingStep?) -> Double {
         guard let step, let index = ProcessingStep.allCases.firstIndex(of: step) else { return 0.03 }
         return (Double(index) + 0.5) / Double(ProcessingStep.allCases.count)
-    }
-}
-
-private extension MeetingRow.Status {
-    var opensFromCard: Bool {
-        switch self {
-        case .processing, .completed: true
-        case .notProcessed, .needsSetup, .failed: false
-        }
     }
 }
