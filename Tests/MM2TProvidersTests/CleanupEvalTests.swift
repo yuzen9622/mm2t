@@ -16,6 +16,8 @@ import Testing
         let fixes: [[String]]
         let keep: [String]
         let fillers: [String]
+        /// Real start and end seconds per line; synthetic cases leave a pause between lines.
+        let times: [[Double]]?
     }
 
     static let environment = ProcessInfo.processInfo.environment
@@ -41,7 +43,7 @@ import Testing
         for item in cases where only?.contains(item.id) ?? true {
             let utterances = item.lines.enumerated().map { index, line in
                 LLMUtterance(id: UtteranceID("u\(index + 1)"), speaker: SpeakerID(line[0]),
-                             range: TimeRange(start: Double(index * 9), end: Double(index * 9 + 8)), text: line[1], isHighlighted: false)
+                             range: item.times.map { TimeRange(start: $0[index][0], end: $0[index][1]) } ?? TimeRange(start: Double(index * 9), end: Double(index * 9 + 8)), text: line[1], isHighlighted: false)
             }
             var transcript = LLMTranscript(utterances: utterances)
             transcript.outputLanguage = .traditionalChinese
