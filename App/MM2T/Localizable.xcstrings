@@ -371,17 +371,6 @@
         }
       }
     },
-    "Check availability" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "檢查摘要可用性"
-          }
-        }
-      }
-    },
     "CLI not installed" : {
       "localizations" : {
         "zh-Hant" : {
@@ -618,17 +607,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請使用 Model Studio 新加坡區域的 API 金鑰。"
-          }
-        }
-      }
-    },
-    "Billed by each provider" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由各供應商計費"
           }
         }
       }
@@ -1553,26 +1531,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消"
-          }
-        }
-      }
-    },
-    "Captions" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕"
-          }
-        }
-      }
-    },
-    "Captions appear here as people speak." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有人說話時，字幕會出現在這裡。"
           }
         }
       }
@@ -5071,16 +5029,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入後即可共享"
-          }
-        }
-      }
-    },
-    "Sign in to share meetings" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登入以分享會議"
           }
         }
       }
