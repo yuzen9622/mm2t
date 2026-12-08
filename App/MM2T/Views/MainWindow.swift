@@ -301,17 +301,21 @@ struct MainWindow: View {
                 .clipped()
             }
             .motion(Motion.page, value: collapsed)
+            // The sidebar toggle stays put beside the traffic lights whether the sidebar is shown or not,
+            // so it can be clicked again without chasing it.
             .overlay(alignment: .topLeading) {
-                if collapsed {
-                    HStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    if collapsed {
                         IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { navigation.sidebarCollapsed = false }
                         CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
                                             action: recordOrOpenLive)
+                            .transition(.opacity)
+                    } else {
+                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { navigation.sidebarCollapsed = true }
                     }
-                    .padding(.leading, Self.trafficLightsEnd)
-                    .padding(.top, Self.trafficLightsMidY - 16)
-                    .transition(.opacity)
                 }
+                .padding(.leading, Self.trafficLightsEnd)
+                .padding(.top, Self.trafficLightsMidY - 16)
             }
             .coordinateSpace(name: "meeting-filing")
             .onPreferenceChange(FilingBounds.self) { filingDrag.bounds = $0 }
@@ -460,12 +464,6 @@ struct MainWindow: View {
         .frame(width: Self.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(Palette.sidebar)
-        // On the traffic lights' row, at the sidebar's far edge.
-        .overlay(alignment: .topTrailing) {
-            IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { MainNavigation.shared.sidebarCollapsed = true }
-                .padding(.top, Self.trafficLightsMidY - 16)
-                .padding(.trailing, 12)
-        }
     }
 
     /// Settings float over the window on a dimmed backdrop, inside the window rather than in a sheet
