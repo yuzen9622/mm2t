@@ -59,7 +59,7 @@ struct RecordingGlow: View {
     }
 
     var body: some View {
-        SpriteView(scene: scene, isPaused: paused, preferredFramesPerSecond: 30, options: [.allowsTransparency])
+        RecordingGlowView(scene: scene, paused: paused)
             .opacity(active ? 1 : 0)
             .animation(.easeOut(duration: reduceMotion ? 0.10 : 0.18), value: active)
             .task(id: active) {
@@ -78,6 +78,58 @@ struct RecordingGlow: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// An `SKView` that draws only while its window is on screen, and starts again by itself when the
+/// window comes back (closed to the menu bar and reopened, uncovered, restored from the Dock, app
+/// activated). `SpriteView`'s `isPaused` is only what SwiftUI last asked for and never follows the
+/// window, so a glow whose view had stopped while the window was away stayed frozen.
+private struct RecordingGlowView: NSViewRepresentable {
+    let scene: SKScene
+    let paused: Bool
+
+    func makeNSView(context: Context) -> WindowAwareSKView {
+        let view = WindowAwareSKView()
+        view.allowsTransparency = true
+        view.preferredFramesPerSecond = 30
+        view.wantsPaused = paused
+        view.presentScene(scene)
+        return view
+    }
+
+    func updateNSView(_ view: WindowAwareSKView, context: Context) { view.wantsPaused = paused }
+}
+
+private final class WindowAwareSKView: SKView {
+    var wantsPaused = false { didSet { if wantsPaused != oldValue { sync(restart: false) } } }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        guard let window else { return sync(restart: false) }
+        let center = NotificationCenter.default
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didDeminiaturizeNotification,
+                     NSWindow.didBecomeKeyNotification, NSWindow.didMiniaturizeNotification] {
+            center.addObserver(self, selector: #selector(windowChanged), name: name, object: window)
+        }
+        center.addObserver(self, selector: #selector(windowChanged), name: NSApplication.didBecomeActiveNotification, object: nil)
+        sync(restart: true)
+    }
+
+    @objc private func windowChanged() { sync(restart: true) }
+
+    private var onScreen: Bool {
+        guard let window else { return false }
+        return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
+    /// `restart` forces the render loop through a pause first, which revives one that stopped
+    /// without `isPaused` ever saying so.
+    private func sync(restart: Bool) {
+        guard onScreen, !wantsPaused else { isPaused = true; return }
+        if restart { isPaused = true }
+        isPaused = false
     }
 }
 

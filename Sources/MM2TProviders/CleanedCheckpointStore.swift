@@ -28,6 +28,19 @@ actor CleanedCheckpointStore {
     private var revision: UInt64 = 0
     private var acceptedRevision: UInt64 = 0
     private var latest: Reference?
+    private var brief: CleanupBrief?
+    private var topicSettled = false
+
+    /// Keeps every correction an earlier checkpoint confirmed and, once the meeting is long
+    /// enough to say what it is about, its topic, so cleaned chunks keep the requests they
+    /// were cached under.
+    func merge(_ later: CleanupBrief, settled: Bool) -> CleanupBrief {
+        var merged = brief.map { $0.merging(later) } ?? later
+        if !topicSettled, !later.topic.isEmpty { merged.topic = later.topic }
+        topicSettled = topicSettled || (settled && !merged.topic.isEmpty)
+        brief = merged
+        return merged
+    }
 
     func begin() -> UInt64 {
         revision &+= 1

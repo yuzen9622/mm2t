@@ -3,6 +3,11 @@ import Testing
 @testable import MM2TCore
 @testable import MM2TProviders
 
+extension StubServer {
+    /// Requests that clean a chunk, leaving out the one that reads the whole meeting first.
+    var chunkRequests: [Request] { requests.filter { !$0.geminiInput.contains("會議脈絡卡") } }
+}
+
 extension StubServer.Request {
     var json: [String: Any] { (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:] }
     var geminiInput: String {
@@ -110,6 +115,29 @@ extension StubServer.Request {
         #expect(server.requests.map(\.utteranceIDs) == [["u1", "u2"], ["u1"], ["u2"]])
         #expect(result.paragraphs.map(\.speaker) == lines.map(\.speaker))
         #expect(result.paragraphs.map(\.text) == [english, mixed])
+    }
+
+    @Test func shortLineKeepsACorrectionThatDropsAStrayCharacter() async throws {
+        let lines = [utterance("u1", "me", 0, "外學系的")]
+        let server = StubServer { request in
+            let row: [String: Any] = ["speaker": "me", "sources": request.utteranceIDs, "text": "是外系的嗎？"]
+            let json = try! JSONSerialization.data(withJSONObject: ["paragraphs": [row]])
+            return .status(200, Fixture.gemini(String(decoding: json, as: UTF8.self)))
+        }
+        let result = try await gemini(server).cleanTranscript(.init(utterances: lines))
+        #expect(result.paragraphs.map(\.text) == ["是外系的嗎？"])
+    }
+
+    @Test func shortQuestionKeepsItsHomophoneCorrection() async throws {
+        let lines = [utterance("u1", "r2", 0, "晚課率呢？要不要也設目標？")]
+        let server = StubServer { request in
+            let row: [String: Any] = ["speaker": "r2", "sources": request.utteranceIDs, "text": "完課率呢？要不要也設目標？"]
+            let json = try! JSONSerialization.data(withJSONObject: ["paragraphs": [row]])
+            return .status(200, Fixture.gemini(String(decoding: json, as: UTF8.self)))
+        }
+        let result = try await gemini(server).cleanTranscript(.init(utterances: lines))
+        #expect(result.paragraphs.map(\.text) == ["完課率呢？要不要也設目標？"])
+        #expect(server.requests.count == 1)
     }
 
     @Test(arguments: [true, false])
@@ -385,8 +413,10 @@ extension StubServer.Request {
         let server = StubServer(Self.echo)
         let cleaned = try await gemini(server, limits: .init(cleanChunkCharacters: 1_000)).cleanTranscript(longMeeting(25))
 
-        #expect(server.requests.count == 3)
-        #expect(server.requests.allSatisfy { $0.utteranceIDs.count <= 10 })
+        #expect(server.chunkRequests.count == 3)
+        #expect(server.chunkRequests.allSatisfy { $0.utteranceIDs.count <= 10 })
+        // The split meeting is read whole first; this stub cannot answer that, so it is tried twice.
+        #expect(server.requests.count == 5)
         #expect(cleaned.paragraphs.flatMap(\.sources) == (1...25).map { UtteranceID("u\($0)") })
     }
 

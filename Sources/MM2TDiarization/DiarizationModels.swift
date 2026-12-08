@@ -22,6 +22,9 @@ public struct DiarizationModels: Sendable {
         return DiarizationModels(directory: base.appending(path: "mm2t/Models"))
     }
 
+    /// Names, directly under `directory`, of what the current models occupy.
+    public var currentEntryNames: [String] { [Repo.nemotron3Diarization.folderName, speakerFile.lastPathComponent] }
+
     public var isDownloaded: Bool { nemotronIsComplete && voiceprintIsComplete }
 
     /// Whether only the voiceprint model is missing, as after updating from an earlier voiceprint model.

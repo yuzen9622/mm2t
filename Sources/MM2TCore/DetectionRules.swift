@@ -91,7 +91,7 @@ public enum DetectionPolicy {
     ]
 
     /// Apps that use the mic for something other than a call never prompt and are never asked
-    /// about. mm2t itself is `dev.mm2t.app` (project file); OBS, Audio Hijack, Superwhisper and
+    /// about. mm2t itself is `dev.mm2t.app`, or `dev.mm2t.app.debug` in debug builds (project file); OBS, Audio Hijack, Superwhisper and
     /// MacWhisper are from their Homebrew cask `uninstall quit:` stanzas.
     ///
     /// Apple's dictation, Siri and recording tools are covered by `isExcluded` instead: the IDs
@@ -100,6 +100,7 @@ public enum DetectionPolicy {
     /// `corespeechd`) change between macOS releases, and FaceTime is the only Apple call app.
     static let excludedApps: Set<String> = [
         "dev.mm2t.app",
+        "dev.mm2t.app.debug",
         "com.obsproject.obs-studio",
         "com.rogueamoeba.audiohijack",
         "com.superduper.superwhisper",

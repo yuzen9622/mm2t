@@ -26,12 +26,12 @@ import Testing
         let server = StubServer(GeminiLLMTests.echo)
         let provider = GeminiLLM(apiKey: "test", session: server.session).forRecording()
         _ = try await provider.cleanTranscript(transcript(12))
-        #expect(server.requests.count == 4)
+        #expect(server.chunkRequests.count == 4)
         let final = try await provider.cleanTranscript(transcript(13))
-        #expect(server.requests.count == 5)
+        #expect(server.chunkRequests.count == 5)
         #expect(final.paragraphs.flatMap(\.sources) == (1...13).map { UtteranceID("u\($0)") })
         #expect(try await provider.cleanTranscript(transcript(13)) == final)
-        #expect(server.requests.count == 5)
+        #expect(server.chunkRequests.count == 5)
     }
 
     @Test(arguments: ["text", "id", "speaker", "time", "highlight", "glossary"])
@@ -51,7 +51,7 @@ import Testing
         var changed = LLMTranscript(utterances: utterances)
         if field == "glossary" { changed.glossary = ["Kubernetes"] }
         _ = try await provider.cleanTranscript(changed)
-        #expect(server.requests.count == 6)
+        #expect(server.chunkRequests.count == 6)
     }
 
     @Test(arguments: [150, 200])
@@ -72,10 +72,10 @@ import Testing
         let llm = GeminiLLM(apiKey: "test", session: server.session).forRecording()
         let result = try await llm.cleanTranscript(LLMTranscript(utterances: utterances))
         let utterancesPerChunk = characters == 150 ? 2 : 1
-        #expect(server.requests.count == 10 / utterancesPerChunk)
+        #expect(server.chunkRequests.count == 10 / utterancesPerChunk)
         #expect(result.paragraphs.flatMap(\.sources) == utterances.map(\.id))
         #expect(result.paragraphs.allSatisfy { $0.sources.count == utterancesPerChunk })
-        for request in server.requests {
+        for request in server.chunkRequests {
             let firstID = try #require(request.utteranceIDs.first)
             let offset = try #require(utterances.firstIndex { $0.id.rawValue == firstID })
             let context = request.geminiInput.components(separatedBy: "逐字稿：\n")[0]
@@ -103,6 +103,21 @@ import Testing
         _ = try await provider.cleanTranscript(transcript(1))
         _ = try await provider.cleanTranscript(transcript(1))
         #expect(server.requests.count == 3)
+    }
+
+    @Test(arguments: [false, true])
+    func oneGarbledOrRunawayChunkInASplitMeetingKeepsTheOtherChunks(runaway: Bool) async throws {
+        let server = StubServer { request in
+            // The chunk holding u2 fails every time, including its per-turn repair.
+            if request.utteranceIDs.contains("u2") {
+                return .status(200, runaway ? Fixture.gemini("{", finishReason: "MAX_TOKENS") : Fixture.gemini("not json"))
+            }
+            return GeminiLLMTests.echo(request)
+        }
+        let cleaned = try await GeminiLLM(apiKey: "test", session: server.session).forRecording().cleanTranscript(transcript(6))
+        #expect(cleaned.paragraphs.flatMap(\.sources) == (1...6).map { UtteranceID("u\($0)") })
+        #expect(cleaned.paragraphs.first { $0.sources == [UtteranceID("u2")] }?.text == String(repeating: "字", count: 100))
+        #expect(cleaned.paragraphs.first { $0.sources == [UtteranceID("u5")] }?.text == "clean u5")
     }
 
     @Test func finalSummaryRetainsFullSourcesAndReplacesCancelledOrRescheduledActions() async throws {

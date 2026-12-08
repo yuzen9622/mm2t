@@ -74,7 +74,10 @@ public enum WidgetLink {
 
     /// The macOS form of an app group, `<team>.dev.mm2t`: the system lets code signed by that team
     /// use it without a provisioning profile. Ad-hoc code has no team, so it has no group.
-    public static func groupIdentifier(team: String) -> String { "\(team).dev.mm2t" }
+    /// Debug builds name `dev.mm2t.debug` in Info.plist so they never overwrite the release widget.
+    public static func groupIdentifier(team: String, name: String? = Bundle.main.object(forInfoDictionaryKey: "MM2TAppGroup") as? String) -> String {
+        "\(team).\(name.flatMap { $0.isEmpty ? nil : $0 } ?? "dev.mm2t")"
+    }
 
     /// The snapshot file in the shared app group container, or nil when this copy is not signed
     /// by a team (an ad-hoc build), which the widget cannot share data with.

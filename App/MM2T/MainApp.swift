@@ -17,7 +17,6 @@ struct MainApp: App {
         Window(Text("mm2t"), id: WindowID.main) {
             RootGuard(delegate: delegate) { app in MainWindow(app: app) }
                 .windowSharingNone()
-                .regularActivationWhileOpen()
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 980, height: 680)

@@ -90,6 +90,8 @@ package struct LLMTasks: Sendable {
         // The glossary rides along with every chunk, so a long one is capped rather than crowding out the transcript.
         let glossary = Array(transcript.glossary.prefix(200))
         let system = LLMPrompts.cleanSystem
+        // A single chunk already reads the whole meeting; only split meetings need the brief.
+        let brief = chunks.count > 1 ? try await cleanupBrief(transcript, glossary: glossary) : .empty
         var cleaned = [[CleanedTranscript.Paragraph]](repeating: [], count: chunks.count)
         var next = 0
         try await withThrowingTaskGroup(of: (Int, [CleanedTranscript.Paragraph]).self) { group in
@@ -100,7 +102,15 @@ package struct LLMTasks: Sendable {
                 // Keep the preceding six utterances even when they span several short chunks.
                 let end = offsets[index]
                 let context = Array(transcript.utterances[max(0, end - Self.contextUtterances)..<end])
-                group.addTask { (index, try await clean(chunks[index], context: context, glossary: glossary, system: system)) }
+                let salvage = chunks.count > 1
+                group.addTask {
+                    do {
+                        return (index, try await clean(chunks[index], context: context, glossary: glossary, brief: brief, system: system))
+                    } catch let error as ProviderError where (error.kind == .malformedResponse || error.kind == .meetingTooLong) && salvage {
+                        // One garbled or runaway answer in a long meeting must not discard every other chunk.
+                        return (index, try await rebuildByTurn(chunks[index], context: context, glossary: glossary, brief: brief, system: system))
+                    }
+                }
             }
             for _ in 0..<cleanConcurrency { add() }
             while let (index, paragraphs) = try await group.next() {
@@ -109,6 +119,13 @@ package struct LLMTasks: Sendable {
             }
         }
         var reviewed = try await reviewReadability(cleaned.flatMap { $0 }, transcript: transcript)
+        // A model can drift into Simplified characters; a Traditional source keeps Traditional text.
+        let sourceText = Dictionary(transcript.utterances.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
+        reviewed = reviewed.map { paragraph in
+            let original = paragraph.sources.compactMap { sourceText[$0] }.joined(separator: "\n")
+            guard TraditionalChinese.convert(original) == original else { return paragraph }
+            return .init(speaker: paragraph.speaker, text: TraditionalChinese.convert(paragraph.text), sources: paragraph.sources)
+        }
         // Correct a repeated singular/plural only when both the source and the draft
         // put it directly after the same Chinese plural construction.
         let pluralRestart = #"(不同[^，、。！？,.!?]{0,8}的\s*)([A-Za-z]{3,})\s*[，、,]\s*(\2s)\b"#
@@ -285,8 +302,43 @@ package struct LLMTasks: Sendable {
     }
 
     static let contextUtterances = 6
+    /// About three minutes of speech: enough for a recording's topic to stop changing.
+    static let settledTopicCharacters = 600
 
-    private func clean(_ chunk: [LLMUtterance], context: [LLMUtterance], glossary: [String], system: String, allowLanguageRetry: Bool = true) async throws -> [CleanedTranscript.Paragraph] {
+    /// Reads the whole meeting once, in windows that fit the model, before any chunk is cleaned.
+    /// A recording's later checkpoints keep the corrections earlier ones confirmed.
+    func cleanupBrief(_ transcript: LLMTranscript, glossary: [String]) async throws -> CleanupBrief {
+        struct Output: Decodable {
+            struct Term: Decodable { let heard: String; let correct: String; let sources: [String] }
+            let topic: String
+            let terms: [Term]
+        }
+        let text = transcript.utterances.map(\.text).joined(separator: "\n")
+        let traditional = TraditionalChinese.convert(text) == text
+        var brief = CleanupBrief.empty
+        for window in Self.chunks(transcript.utterances, maxCharacters: max(1, maxInputCharacters)) where window.contains(where: { Self.hasContent($0.text) }) {
+            // A garbled or runaway answer gets one more try; without a brief the chunks still
+            // clean from their neighbours, as before.
+            for _ in 0..<2 {
+                do {
+                    let output = try await generate(Output.self, system: LLMPrompts.cleanSystem,
+                                                    input: LLMPrompts.briefRequest(window, glossary: glossary), schema: LLMPrompts.briefSchema)
+                    let proposals = output.terms.map { (heard: $0.heard, correct: traditional ? TraditionalChinese.convert($0.correct) : $0.correct, sources: $0.sources) }
+                    let topic = String(output.topic.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+                    brief = brief.merging(CleanupBrief(topic: traditional ? TraditionalChinese.convert(topic) : topic,
+                                                       terms: CleanupBrief.validated(proposals, transcript: transcript)))
+                    break
+                } catch let error as ProviderError where error.kind == .malformedResponse {
+                } catch is OutputTruncated { }
+            }
+        }
+        guard let cleanedCheckpoints else { return brief }
+        let settled = transcript.utterances.reduce(0) { $0 + $1.text.count } >= Self.settledTopicCharacters
+        return await cleanedCheckpoints.merge(brief, settled: settled)
+    }
+
+    private func clean(_ chunk: [LLMUtterance], context: [LLMUtterance], glossary: [String], brief: CleanupBrief, system: String,
+                       allowLanguageRetry: Bool = true) async throws -> [CleanedTranscript.Paragraph] {
         struct Output: Decodable {
             struct Paragraph: Decodable { let speaker: String; let text: String; let sources: [String] }
             let paragraphs: [Paragraph]
@@ -296,7 +348,7 @@ package struct LLMTasks: Sendable {
         do {
             let output = try await generate(
                 Output.self, system: system,
-                input: LLMPrompts.cleanRequest(chunk, context: context, glossary: glossary, repairing: !allowLanguageRetry),
+                input: LLMPrompts.cleanRequest(chunk, context: context, glossary: glossary, brief: brief, repairing: !allowLanguageRetry),
                 schema: LLMPrompts.cleanSchema(speakers, sources: chunk.map(\.id)), validate: { output in
                     for paragraph in output.paragraphs where !paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         _ = try known(paragraph.speaker, in: speakers)
@@ -320,17 +372,7 @@ package struct LLMTasks: Sendable {
             if invalidAttribution || !missing.isEmpty {
                 guard allowLanguageRetry else { return Self.originalParagraphs(chunk) }
                 // With unreliable citations the output cannot be matched to individual inputs.
-                // Rebuild consecutive turns separately so a speaker's aside cannot disappear in a merge.
-                var rebuilt: [CleanedTranscript.Paragraph] = []
-                var preceding = context
-                var rest = chunk[...]
-                while let first = rest.first {
-                    let turn = rest.prefix { $0.speaker == first.speaker }
-                    rebuilt += try await repair(Array(turn), context: Array(preceding.suffix(Self.contextUtterances)), glossary: glossary, system: system)
-                    preceding.append(contentsOf: turn)
-                    rest = rest.dropFirst(turn.count)
-                }
-                return rebuilt
+                return try await rebuildByTurn(chunk, context: context, glossary: glossary, brief: brief, system: system)
             }
             var checked: [CleanedTranscript.Paragraph] = []
             for paragraph in paragraphs {
@@ -342,7 +384,7 @@ package struct LLMTasks: Sendable {
                     || Self.changedLanguage(source: original, output: paragraph.text)
                     || Self.copiedUncitedPassage(paragraph.text, source: original, otherLines: context + chunk.filter { !cited.contains($0.id) }) {
                     checked += allowLanguageRetry
-                        ? try await repair(source, context: Array((context + chunk.prefix { $0.id != source.first?.id }).suffix(Self.contextUtterances)), glossary: glossary, system: system)
+                        ? try await repair(source, context: Array((context + chunk.prefix { $0.id != source.first?.id }).suffix(Self.contextUtterances)), glossary: glossary, brief: brief, system: system)
                         : Self.originalParagraphs(source)
                 } else {
                     checked.append(paragraph)
@@ -352,11 +394,28 @@ package struct LLMTasks: Sendable {
         } catch is OutputTruncated where chunk.count > 1 {
             let half = chunk.count / 2
             let first = Array(chunk[..<half])
-            return try await clean(first, context: context, glossary: glossary, system: system, allowLanguageRetry: allowLanguageRetry)
-                + clean(Array(chunk[half...]), context: Array(first.suffix(Self.contextUtterances)), glossary: glossary, system: system, allowLanguageRetry: allowLanguageRetry)
+            return try await clean(first, context: context, glossary: glossary, brief: brief, system: system, allowLanguageRetry: allowLanguageRetry)
+                + clean(Array(chunk[half...]), context: Array(first.suffix(Self.contextUtterances)), glossary: glossary, brief: brief, system: system,
+                        allowLanguageRetry: allowLanguageRetry)
         } catch is OutputTruncated {
             throw ProviderError(service, .meetingTooLong)
         }
+    }
+
+    /// Cleans consecutive turns separately so a speaker's aside cannot disappear in a merge;
+    /// a turn that still fails keeps its original lines.
+    private func rebuildByTurn(_ chunk: [LLMUtterance], context: [LLMUtterance], glossary: [String], brief: CleanupBrief,
+                               system: String) async throws -> [CleanedTranscript.Paragraph] {
+        var rebuilt: [CleanedTranscript.Paragraph] = []
+        var preceding = context
+        var rest = chunk[...]
+        while let first = rest.first {
+            let turn = rest.prefix { $0.speaker == first.speaker }
+            rebuilt += try await repair(Array(turn), context: Array(preceding.suffix(Self.contextUtterances)), glossary: glossary, brief: brief, system: system)
+            preceding.append(contentsOf: turn)
+            rest = rest.dropFirst(turn.count)
+        }
+        return rebuilt
     }
 
     private static func originalParagraphs(_ source: [LLMUtterance]) -> [CleanedTranscript.Paragraph] {
@@ -365,9 +424,10 @@ package struct LLMTasks: Sendable {
         }
     }
 
-    private func repair(_ source: [LLMUtterance], context: [LLMUtterance], glossary: [String], system: String) async throws -> [CleanedTranscript.Paragraph] {
+    private func repair(_ source: [LLMUtterance], context: [LLMUtterance], glossary: [String], brief: CleanupBrief,
+                        system: String) async throws -> [CleanedTranscript.Paragraph] {
         do {
-            let result = try await clean(source, context: context, glossary: glossary, system: system, allowLanguageRetry: false)
+            let result = try await clean(source, context: context, glossary: glossary, brief: brief, system: system, allowLanguageRetry: false)
             let required = source.filter { Self.hasContent($0.text) }.map(\.id)
             let requiredIDs = Set(required)
             if result.flatMap(\.sources).filter(requiredIDs.contains) == required { return result }
@@ -415,8 +475,28 @@ package struct LLMTasks: Sendable {
                 if utterance.text.hasSuffix(phrase), phrase != utterance.text, ["in", "at", "of", "to", "and", "the"].contains(key) { continue }
                 if reviewingDraft, key == "好", utterance.text.hasSuffix("。好。"),
                    utterance.text.count > 12 { continue }
-                if key.count <= 5 && !normalized.contains(key) { return true }
+                if key.count <= 5 && !normalized.contains(key) && !containsSoundAlike(key, in: normalized) { return true }
             }
+        }
+        return false
+    }
+
+    /// A short clause whose misheard word was corrected still counts as kept: 晚課率呢 survives as 完課率呢,
+    /// and 外學系的 as 外系的 once a stray character is dropped. Two characters are too few to tell a
+    /// correction from a different word.
+    private static func containsSoundAlike(_ key: String, in text: String) -> Bool {
+        let target = Array(key), characters = Array(text)
+        guard target.count >= 3, characters.count >= target.count - 1 else { return false }
+        if target.count >= 4, target.indices.contains(where: { index in
+            var shorter = target
+            shorter.remove(at: index)
+            return text.contains(String(shorter))
+        }) { return true }
+        guard characters.count >= target.count else { return false }
+        for start in 0...(characters.count - target.count) {
+            let window = characters[start..<(start + target.count)]
+            let same = zip(window, target).filter { $0 == $1 }.count
+            if same * 2 >= target.count, CleanupBrief.soundsAlike(key, String(window)) { return true }
         }
         return false
     }

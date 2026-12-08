@@ -89,6 +89,14 @@ public actor LiveTranscriber {
         self.configurationIsCurrent = configurationIsCurrent
     }
 
+    /// Whether the live transcript can attribute speakers: needs the streaming speaker model and the processing pipeline.
+    public var canShowTranscript: Bool { processing?.canShowTranscript == true }
+
+    /// Receives the transcript so far, with speakers, after each piece. Display only.
+    public func showTranscript(_ sink: @escaping LiveRecordingProcessor.TranscriptSink) async {
+        await processing?.setTranscriptSink(sink)
+    }
+
     /// Seconds of the recording transcribed so far.
     public private(set) var transcribedSeconds: TimeInterval = 0
 
@@ -273,6 +281,7 @@ public actor LiveTranscriber {
                 if let processing, !final, await isConfigurationCurrent(), !isFinishing, let transcript = currentTranscription,
                    let manifest = try? RecordingManifest.read(from: mic.deletingLastPathComponent()) {
                     await processing.checkpoint(transcript, manifest: manifest)
+                    await processing.updateTranscript(transcript, manifest: manifest)
                 }
                 if final, end == available { return }
             } catch {

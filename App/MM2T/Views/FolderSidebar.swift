@@ -137,17 +137,19 @@ struct MeetingCommandSheet: View {
                 else { Text("Both audio tracks and every generated view are removed from this Mac.") }
             case .share:
                 if let exportModel {
-                    MeetingExportOptions(model: exportModel, close: completed, failed: { error = $0 })
+                    MeetingExportOptions(model: exportModel, cancel: { dismiss() }, close: completed, failed: { error = $0 })
                 } else if error == nil { ProgressView().controlSize(.small) }
             case .rename: EmptyView()
             }
             if let error { Text(verbatim: error).foregroundStyle(Palette.danger) }
-            HStack {
-                Spacer()
-                PillButton("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                if command.action != .share {
-                    PillButton(submitLabel, kind: command.action == .delete || command.action == .stop ? .danger : .primary, action: submit)
-                        .keyboardShortcut(.defaultAction).disabled(!canSubmit)
+            if exportModel == nil {
+                HStack(spacing: 8) {
+                    Spacer()
+                    PillButton("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    if command.action != .share {
+                        PillButton(submitLabel, kind: command.action == .delete || command.action == .stop ? .danger : .primary, action: submit)
+                            .keyboardShortcut(.defaultAction).disabled(!canSubmit)
+                    }
                 }
             }
         }

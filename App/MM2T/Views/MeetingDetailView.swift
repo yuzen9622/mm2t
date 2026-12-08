@@ -230,7 +230,7 @@ struct MeetingDetailView: View {
                     Text(Copy.job(job))
                 }
                 Spacer()
-                if case .failed = job, model.hasAudio {
+                if case .failed = job, model.canProcess {
                     PillButton("Retry") { Task { await model.retry() } }
                 } else if job.isActive {
                     PillButton("Cancel") { model.cancelProcessing() }
@@ -242,13 +242,13 @@ struct MeetingDetailView: View {
             Banner(icon: "alert-triangle", tone: .danger) {
                 failureDescription(step, reason: reason)
                 Spacer()
-                if model.hasAudio { PillButton("Retry") { Task { await model.retry() } } }
+                if model.canProcess { PillButton("Retry") { Task { await model.retry() } } }
             }
         } else if case .pending = model.meeting?.status {
             Banner(icon: "refresh", tone: .info) {
                 Text("This meeting has not been processed.")
                 Spacer()
-                if model.hasAudio { PillButton("Process") { Task { await model.retry() } } }
+                if model.canProcess { PillButton("Process") { Task { await model.retry() } } }
             }
         }
         if model.isStale {

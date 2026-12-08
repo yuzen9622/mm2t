@@ -38,14 +38,10 @@ struct OnboardingView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            LinearGradient(colors: [Palette.window.opacity(0), Palette.window],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 24)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            // The glow runs to the bottom edge; the buttons sit above it.
             footer(flow)
                 .frame(maxWidth: .infinity)
-                .background(Palette.window)
+                .zIndex(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Palette.text)
@@ -78,6 +74,7 @@ struct OnboardingView: View {
             HStack(spacing: 10) {
                 PillButton("Previous Step", icon: "chevron-left", minWidth: 112) { travel(flow.back) }
                     .disabled(!flow.canGoBack)
+                    .groundedOverGlow()
                 Group {
                     switch flow.primary {
                     case .continue: PillButton("Continue", kind: primaryKind, minWidth: 112, action: primary)
@@ -86,6 +83,7 @@ struct OnboardingView: View {
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!flow.canContinue)
+                .groundedOverGlow()
                 .motion(Motion.touch, value: flow.canContinue)
                 .motion(Motion.touch, value: primaryKind == .primary)
             }
@@ -114,10 +112,11 @@ struct OnboardingView: View {
             .foregroundStyle(Palette.secondary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
+            .textOverGlow()
             .transition(.opacity)
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 16)
+        .padding(.bottom, 24)
         .fixedSize(horizontal: false, vertical: true)
         .motion(Motion.reveal, value: flow.note == nil)
     }
@@ -235,6 +234,17 @@ extension View {
     /// `order` 0 is the title, 1 the sub, then each row.
     fileprivate func arrives(_ order: Int) -> some View { modifier(Arrives(order: order)) }
 
+    /// An opaque plate under a footer button, so the glow never shows through its translucent or
+    /// dimmed fill.
+    fileprivate func groundedOverGlow() -> some View {
+        background(Palette.window, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+
+    /// Small text that sits on the glow itself, outside any card: on a plate, so no dot crosses it.
+    fileprivate func textOverGlow() -> some View {
+        padding(.horizontal, 8).padding(.vertical, 2).groundedOverGlow()
+    }
+
     /// A row of a setup screen: a card-toned rounded rectangle, no border.
     fileprivate func setupRow() -> some View {
         padding(.horizontal, 14)
@@ -284,6 +294,7 @@ private struct StepPage: View {
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .textOverGlow()
                 .padding(.top, 6)
                 .arrives(1)
                 .frame(width: 440)
@@ -317,7 +328,7 @@ private struct StepPage: View {
                 }
                 TranslationEnableRow(app: app).setupRow()
                 CaptionTranslationRow(app: app).setupRow()
-                ModelRows(setup: app.setup)
+                ModelRows(app: app)
             case .voice: VoiceEnrollmentView(model: app.enrollment, models: app.setup.models)
             case .services: ServiceRows(app: app)
             }
@@ -339,8 +350,8 @@ private struct UsageRows: View {
     var body: some View {
         ChoiceRow(choice: .plan, icon: "cloud", title: "Use an mm2t plan", detail: "Free, 250 minutes a month", flow: flow)
             .arrives(2)
-        ChoiceRow(choice: .ownKeys, icon: "key", title: "Use your own API keys",
-                  detail: "Billed by each provider", flow: flow)
+        ChoiceRow(choice: .ownKeys, icon: "key", title: "Use your own services",
+                  detail: "Your API keys or models on this Mac", flow: flow)
             .arrives(3)
         ChoiceRow(choice: .ownServer, icon: "server", title: "Use your own servers",
                   detail: "Your transcription server and an OpenAI-compatible model", flow: flow)
@@ -395,14 +406,22 @@ private struct ChoiceRow: View {
 // MARK: 3. Models
 
 private struct ModelRows: View {
-    let setup: SetupModel
+    let app: AppController
 
     var body: some View {
+        let setup = app.setup
         ModelRow(name: "Speakers and voiceprints",
                  state: setup.models, failure: nil) {
             Task { await setup.downloadModels() }
         }
         .arrives(2)
+        if let model = app.onboarding.localTranscriptionModel {
+            ModelRow(name: "Post-meeting transcription", state: setup.offlineModels[model] ?? .notDownloaded, failure: nil,
+                     detail: LocalTranscriptChoice.current(app.settings.settings).map { Text(verbatim: $0.title) }) {
+                Task { await setup.downloadOfflineModel(model) }
+            }
+            .arrives(3)
+        }
     }
 }
 
@@ -576,46 +595,71 @@ private struct ServiceRows: View {
     var body: some View {
         @Bindable var flow = app.onboarding
         if flow.choosingOwnKeys {
-            HStack {
-                Text("Post-meeting transcription")
-                Spacer()
-                Dropdown(label: "Post-meeting transcription", options: TranscriptionService.cloudProviders.map {
-                    DropdownOption(id: $0, title: $0.connection.title)
-                }, selection: $flow.ownTranscription)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Post-meeting transcription").font(Typo.bodyStrong)
+                    Spacer()
+                    Dropdown(label: "Post-meeting transcription", options: transcriptionOptions,
+                             selection: Binding(get: { transcriptionChoice }, set: { $0.map(select) }),
+                             placeholder: String(localized: "Choose a model"))
+                }
+                HStack {
+                    Text("Summaries and assistant").font(Typo.bodyStrong)
+                    Spacer()
+                    Dropdown(label: "Summaries and assistant", options: SummaryService.cloudProviders.map {
+                        DropdownOption(id: $0, title: $0.connection.title)
+                    }, selection: $flow.ownSummary)
+                }
             }
-            HStack {
-                Text("Summaries and assistant")
-                Spacer()
-                Dropdown(label: "Summaries and assistant", options: SummaryService.cloudProviders.map {
-                    DropdownOption(id: $0, title: $0.connection.title)
-                }, selection: $flow.ownSummary)
-            }
+            .setupRow()
+            .arrives(2)
         }
-        let services = app.onboarding.services
+        // A local model needs no key; its download shows on the models screen.
+        let services = flow.services.filter { $0 != .local && $0 != .qwenASR }
         ForEach(Array(services.enumerated()), id: \.element) { index, service in
             VStack(alignment: .leading, spacing: 10) {
                 Text(verbatim: service.title).font(Typo.bodyStrong)
                 ServiceEditor(app: app, service: service)
             }
             .setupRow()
-            .arrives(2 + index)
+            .arrives(3 + index)
         }
-        if !services.contains(.mm2t), let account = app.collabAccount {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Sign in to share meetings").font(Typo.bodyStrong)
-                if let user = account.user {
-                    HStack(spacing: 8) {
-                        AccountAvatar(name: user.name, avatarUrl: user.avatarUrl, size: 28)
-                        Text(verbatim: user.name).font(Typo.bodyStrong).lineLimit(1)
-                        Icon("check", size: 16).foregroundStyle(Palette.orange)
-                    }
-                } else {
-                    AccountSignInButtons(account: account)
-                }
-                AccountErrorLine(account: account)
-            }
-            .setupRow()
-            .arrives(2 + services.count)
+    }
+
+    /// The same choices as the settings page: models on this Mac, then cloud providers.
+    private enum TranscriptionChoice: Hashable {
+        case local(LocalTranscriptChoice)
+        case cloud(TranscriptionService)
+    }
+
+    private var transcriptionOptions: [DropdownOption<TranscriptionChoice?>] {
+        let local = LocalTranscriptChoice.choices(app.setup).enumerated().map { index, choice in
+            DropdownOption(id: Optional(TranscriptionChoice.local(choice)), title: choice.title,
+                           trailing: choice.availability(in: app),
+                           sectionHeading: index == 0 ? String(localized: "Local") : nil)
+        }
+        let cloud = TranscriptionService.cloudProviders.enumerated().map { index, service in
+            DropdownOption(id: Optional(TranscriptionChoice.cloud(service)), title: service.connection.title,
+                           sectionHeading: index == 0 ? String(localized: "Cloud") : nil)
+        }
+        return local + cloud
+    }
+
+    private var transcriptionChoice: TranscriptionChoice? {
+        switch app.onboarding.ownTranscription {
+        case .local: LocalTranscriptChoice.current(app.settings.settings).map { .local($0) }
+        case .qwenASR: .local(.qwen)
+        case let service: .cloud(service)
+        }
+    }
+
+    private func select(_ choice: TranscriptionChoice) {
+        switch choice {
+        case .local(let model):
+            model.select(in: app)
+            app.onboarding.ownTranscription = model == .qwen ? .qwenASR : .local
+        case .cloud(let service):
+            app.onboarding.ownTranscription = service
         }
     }
 }
@@ -675,7 +719,7 @@ extension View {
     }
 
     @ViewBuilder fileprivate func asSetupCaption(_ order: Int, _ on: Bool) -> some View {
-        if on { padding(.horizontal, 14).arrives(order) } else { self }
+        if on { textOverGlow().padding(.horizontal, 6).arrives(order) } else { self }
     }
 }
 

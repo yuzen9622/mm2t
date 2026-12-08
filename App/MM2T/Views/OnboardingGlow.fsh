@@ -57,14 +57,11 @@ float onboardingLight(vec2 c, vec2 extent, float clock, vec2 cursor, float stren
   vec2 warp = vec2(noise(uv * 1.7 + flow), noise(uv * 1.7 + vec2(5.2, 1.3) - flow * 0.8));
   float cloud = fbm(uv * 1.9 + 1.5 * warp + vec2(0.0, clock * 0.09));
 
-  // An even strip along the bottom whose top edge wanders a little, never a peak.
-  float crest = 0.16 * extent.y * (0.82 + 0.36 * noise(vec2(uv.x * 2.2 + clock * 0.04, clock * 0.02)));
-  float strip = 1.0 - smoothstep(0.35, 1.0, up / max(crest, 1.0));
-  float band = strip * (0.42 + 0.58 * smoothstep(0.3, 0.72, cloud));
-
-  // Loose clouds over the whole screen, denser toward the bottom.
-  float drift = smoothstep(0.47, 0.76, cloud) * (0.55 + 0.45 * fromTop);
-  float light = clamp(max(band, drift), 0.0, 1.0);
+  // Loose clouds over the whole screen. Near the bottom they gather a little more easily, but the
+  // bottom is lit only where a cloud drifts: no part of it is always on.
+  float floorBias = 1.0 - smoothstep(0.0, 0.3 * extent.y, up);
+  float drift = smoothstep(0.47 - 0.1 * floorBias, 0.76, cloud) * (0.55 + 0.45 * fromTop);
+  float light = clamp(drift, 0.0, 1.0);
 
   float proximity = 1.0 - smoothstep(0.0, pitch * 12.0, distance(c, cursor));
   return mix(light, 1.0, strength * proximity);

@@ -54,8 +54,6 @@ final class MainNavigation {
     /// The live page covers the window's content while a recording runs; closing it returns to
     /// the page underneath.
     var liveOpen = false
-    /// The live page is showing in the key window, so the caption bar steps aside.
-    var liveFrontmost = false
     /// The sidebar is hidden and the content takes the whole window. Kept across launches.
     var sidebarCollapsed = UserDefaults.standard.bool(forKey: "MainSidebarCollapsed") {
         didSet { UserDefaults.standard.set(sidebarCollapsed, forKey: "MainSidebarCollapsed") }
@@ -184,12 +182,14 @@ struct MainWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             assistant.close()
         }
-        // The window takes its limits from these: fixed while setup shows, the app's minimum
-        // after, and loose while the frame animates between them.
+        // The window takes its limits from these: the setup width while setup shows, the app's
+        // minimum after, and loose while the frame animates between them. Setup's height is only a
+        // minimum: the window adds the title bar's inset to it, and a capped height would leave
+        // that inset empty under the footer.
         .frame(minWidth: stage == .app ? Self.appMinimum.width : Self.setupSize.width,
                maxWidth: stage == .setup ? Self.setupSize.width : .infinity,
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
-               maxHeight: stage == .setup ? Self.setupSize.height : .infinity)
+               maxHeight: .infinity)
         // The compact size includes the title bar. Apply its limits inside the full-window area.
         .ignoresSafeArea()
         .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }
@@ -303,17 +303,21 @@ struct MainWindow: View {
                 .clipped()
             }
             .motion(Motion.page, value: collapsed)
+            // The sidebar toggle stays put beside the traffic lights whether the sidebar is shown or not,
+            // so it can be clicked again without chasing it.
             .overlay(alignment: .topLeading) {
-                if collapsed {
-                    HStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    if collapsed {
                         IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { navigation.sidebarCollapsed = false }
                         CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
                                             action: recordOrOpenLive)
+                            .transition(.opacity)
+                    } else {
+                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { navigation.sidebarCollapsed = true }
                     }
-                    .padding(.leading, Self.trafficLightsEnd)
-                    .padding(.top, Self.trafficLightsMidY - 16)
-                    .transition(.opacity)
                 }
+                .padding(.leading, Self.trafficLightsEnd)
+                .padding(.top, Self.trafficLightsMidY - 16)
             }
             .coordinateSpace(name: "meeting-filing")
             .onPreferenceChange(FilingBounds.self) { filingDrag.bounds = $0 }
@@ -462,12 +466,6 @@ struct MainWindow: View {
         .frame(width: Self.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(Palette.sidebar)
-        // On the traffic lights' row, at the sidebar's far edge.
-        .overlay(alignment: .topTrailing) {
-            IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { MainNavigation.shared.sidebarCollapsed = true }
-                .padding(.top, Self.trafficLightsMidY - 16)
-                .padding(.trailing, 12)
-        }
     }
 
     /// Settings float over the window on a dimmed backdrop, inside the window rather than in a sheet
@@ -992,6 +990,14 @@ private extension RecordingMode {
         case .systemOnly: "wave-sine"
         }
     }
+
+    var title: String {
+        switch self {
+        case .online: String(localized: "Online meeting")
+        case .inPerson: String(localized: "In-person meeting")
+        case .systemOnly: String(localized: "System recording")
+        }
+    }
 }
 
 /// Starts a recording or opens the current live page.
@@ -1037,9 +1043,9 @@ private struct RecordButton: View {
                     .padding(.vertical, 9)
                     .accessibilityHidden(true)
                 Dropdown(label: "Recording options", options: [
-                    DropdownOption(id: Choice.record(.online), title: String(localized: "Online meeting")),
-                    DropdownOption(id: .record(.inPerson), title: String(localized: "In-person meeting")),
-                    DropdownOption(id: .record(.systemOnly), title: String(localized: "System recording")),
+                    DropdownOption(id: Choice.record(.online), title: RecordingMode.online.title),
+                    DropdownOption(id: .record(.inPerson), title: RecordingMode.inPerson.title),
+                    DropdownOption(id: .record(.systemOnly), title: RecordingMode.systemOnly.title),
                     DropdownOption(id: .upload, title: importing ? String(localized: "Importing recording…") : String(localized: "Upload recording"), enabled: !importing),
                 ], selection: Binding(get: { .record(mode) }, set: { choice in
                     switch choice {
@@ -1093,7 +1099,7 @@ private struct CompactRecordButton: View {
 
     var body: some View {
         let recording = capture.state.isCapturing
-        IconButton(recording ? "Recording" : "Start Recording", icon: mode.icon,
+        IconButton(recording ? "Recording" : "Start Recording (\(mode.title))", icon: mode.icon,
                    isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
     }

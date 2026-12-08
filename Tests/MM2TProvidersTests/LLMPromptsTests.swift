@@ -1,8 +1,23 @@
-import MM2TCore
+@testable import MM2TCore
 import Testing
 @testable import MM2TProviders
 
 @Suite struct LLMPromptsTests {
+    @Test func cleanupMarksALineThatContinuesTheSameSpeakerWithoutAPause() {
+        func line(_ id: String, _ speaker: String, _ start: Double, _ end: Double, _ text: String) -> LLMUtterance {
+            LLMUtterance(id: UtteranceID(id), speaker: SpeakerID(speaker), range: TimeRange(start: start, end: end), text: text, isHighlighted: false)
+        }
+        let request = LLMPrompts.cleanRequest([
+            line("u38", "r1", 380, 397.6, "反正我就突然想到因為那個年"),
+            line("u39", "me", 385, 386, "對啊"),
+            line("u40", "r1", 397.6, 417.4, "底應該是明年啦"),
+            line("u41", "r1", 420, 425, "我們再一起去吧"),
+        ], context: [], glossary: [])
+        #expect(request.contains("[u40] {{speaker:r1}} 00:06:37 （接續 u38）底應該是明年啦"))
+        #expect(request.contains("[u39] {{speaker:me}} 00:06:25 對啊"))
+        #expect(request.contains("00:07:00 我們再一起去吧"))
+    }
+
     @Test func collaborationPromptsShowValidSingleItemOperations() {
         let prompts = [CollabPrompts.command(source: .command, newID: "room-component", retryTarget: nil),
                        CollabPrompts.update]

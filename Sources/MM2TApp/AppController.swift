@@ -94,6 +94,7 @@ public final class AppController {
     @ObservationIgnored private let pipelineSetup: PipelineSetup
     @ObservationIgnored private let migrateVoiceprints: @Sendable (_ progress: @escaping @Sendable (Int, Int) async -> Void) async -> Void
     private nonisolated static let logger = Logger(subsystem: "dev.mm2t.app", category: "Voiceprints")
+    private nonisolated static let captionLogger = Logger(subsystem: "dev.mm2t.app", category: "Captions")
     @ObservationIgnored private var monitor: SystemSignalMonitor?
     @ObservationIgnored private var watchMeetings = false
     @ObservationIgnored private var hotkey: GlobalHotkeyMonitor?
@@ -262,9 +263,12 @@ public final class AppController {
                     hostedCaptionsAllowed: account?.plan?.name != "free",
                     hostedMeeting: current.transcriptionService == .mm2t ? meeting.description : nil
                 ) else { return nil }
+                captions.timer?.log("caption_provider_built")
                 captions.translationSession = meeting
                 await captions.configureTranslation(settings: current, catalog: catalog)
+                captions.timer?.log("caption_translation_configured")
                 let names = await voiceprints.spokenNames()
+                captions.timer?.log("caption_names_loaded")
                 return CaptionStream(
                     provider: provider,
                     languageCode: nil,
@@ -418,7 +422,12 @@ public final class AppController {
 
     public func prepareCaptionModel() async {
         guard let model = captionModelToPrepare else { return }
+        let start = ContinuousClock.now
+        Self.captionLogger.notice("event=caption_model_prepare_started model=\(String(describing: model), privacy: .public)")
         try? await pipelineSetup.catalog.localStreamingTranscription(model: model, alongsideBreeze: false)?.prepare()
+        let elapsed = start.duration(to: .now)
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        Self.captionLogger.notice("event=caption_model_prepare_finished model=\(String(describing: model), privacy: .public) elapsed_seconds=\(seconds, privacy: .public)")
     }
 
     /// Imports recordings a crash left behind, then starts watching for meetings.

@@ -26,9 +26,13 @@ extension ModelService {
         }
     }
 
+    var setupIcon: String? {
+        cli == nil ? nil : "plug-connected"
+    }
+
     var setupAction: LocalizedStringKey {
         switch self {
-        case .claudeCLI, .codexCLI, .antigravityCLI: "Check availability"
+        case .claudeCLI, .codexCLI, .antigravityCLI: "Test connection"
         case .local: "Choose a model"
         case .qwenASR: "Download"
         case .mm2t: "Sign in"
@@ -122,7 +126,7 @@ struct ModelsServicesPage: View {
                             Text(verbatim: Copy.issue(issue))
                             Spacer(minLength: 4)
                             if let service = issue.service {
-                                PillButton(service.setupAction) {
+                                PillButton(service.setupAction, icon: service.setupIcon) {
                                     if service == .qwenASR { app.setup.selectQwenASR(); return }
                                     let group: ServiceGroup = switch issue {
                                     case .summaryServiceNotConfigured: .summary

@@ -1,6 +1,96 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Live transcript" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時轉錄"
+          }
+        }
+      }
+    },
+    "Speaker %lld" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說話者 %lld"
+          }
+        }
+      }
+    },
+    "Live transcript isn’t available with the current transcription service." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前的轉錄服務無法使用即時轉錄。"
+          }
+        }
+      }
+    },
+    "Live transcript needs the speaker separation model." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時轉錄需要說話者分群模型。"
+          }
+        }
+      }
+    },
+    "On-device LLM" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機 LLM"
+          }
+        }
+      }
+    },
+    "Other" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他"
+          }
+        }
+      }
+    },
+    "Unused models" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未使用的模型"
+          }
+        }
+      }
+    },
+    "Remove this unused model?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移除這個未使用的模型嗎？"
+          }
+        }
+      }
+    },
+    "Couldn't remove the model" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法移除模型"
+          }
+        }
+      }
+    },
     "Cloud Sync" : {
       "localizations" : {
         "zh-Hant" : {
@@ -281,16 +371,6 @@
         }
       }
     },
-    "Check availability" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "檢查摘要可用性"
-          }
-        }
-      }
-    },
     "CLI not installed" : {
       "localizations" : {
         "zh-Hant" : {
@@ -527,16 +607,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請使用 Model Studio 新加坡區域的 API 金鑰。"
-          }
-        }
-      }
-    },
-    "Billed by each provider" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由各供應商計費"
           }
         }
       }
@@ -1461,26 +1531,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消"
-          }
-        }
-      }
-    },
-    "Captions" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕"
-          }
-        }
-      }
-    },
-    "Captions appear here as people speak." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有人說話時，字幕會出現在這裡。"
           }
         }
       }
@@ -4983,16 +5033,6 @@
         }
       }
     },
-    "Sign in to share meetings" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登入以分享會議"
-          }
-        }
-      }
-    },
     "Sign in to use your mm2t plan." : {
       "localizations" : {
         "zh-Hant" : {
@@ -5229,6 +5269,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始唸"
+          }
+        }
+      }
+    },
+    "Start Recording (%@)" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始記錄（%@）"
           }
         }
       }
@@ -5743,6 +5793,16 @@
         }
       }
     },
+    "This meeting hasn’t finished processing. Edit it after it finishes." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議尚未處理完成，處理完成後才能修改。"
+          }
+        }
+      }
+    },
     "This meeting has not been processed." : {
       "localizations" : {
         "zh-Hant" : {
@@ -6169,22 +6229,32 @@
         }
       }
     },
-    "Use your own API keys" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用自己的 API 金鑰"
-          }
-        }
-      }
-    },
     "Use your own servers" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用自架伺服器"
+          }
+        }
+      }
+    },
+    "Use your own services" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用自己的服務"
+          }
+        }
+      }
+    },
+    "Your API keys or models on this Mac" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自己的 API 金鑰，或這台 Mac 上的模型"
           }
         }
       }

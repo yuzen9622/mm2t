@@ -13,7 +13,14 @@ struct ExportMenu: View {
         IconButton("Export", icon: "upload", isOn: open) { open = true }
             .disabled(model.meeting == nil)
             .popover(isPresented: $open, arrowEdge: .bottom) {
-                MeetingExportOptions(model: model, close: { open = false }, failed: { failure = $0 })
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Export").font(Typo.title)
+                    MeetingExportOptions(model: model, close: { open = false }, failed: { failure = $0 })
+                }
+                .padding(20)
+                .frame(width: 320)
+                .background(Palette.panel)
+                .dropdownLayer()
             }
             .alert("Couldn’t export file", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("OK") {}
@@ -23,11 +30,13 @@ struct ExportMenu: View {
 
 struct MeetingExportOptions: View {
     let model: MeetingDetailModel
+    let cancel: (() -> Void)?
     let close: () -> Void
     let failed: (String) -> Void
 
-    init(model: MeetingDetailModel, close: @escaping () -> Void, failed: @escaping (String) -> Void) {
+    init(model: MeetingDetailModel, cancel: (() -> Void)? = nil, close: @escaping () -> Void, failed: @escaping (String) -> Void) {
         self.model = model
+        self.cancel = cancel
         self.close = close
         self.failed = failed
         _view = State(initialValue: model.selectedView)
@@ -54,38 +63,36 @@ struct MeetingExportOptions: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Export").font(Typo.title)
-            HStack {
-                Text("Content")
-                Spacer()
-                Dropdown(label: "Content", options: TranscriptView.allCases.map {
-                    DropdownOption(id: $0, title: Copy.view(for: $0))
-                }, selection: $view)
-            }
-            HStack {
-                Text("File format")
-                Spacer()
-                Dropdown(label: "File format", options: formats.map {
-                    DropdownOption(id: $0, title: $0.title, trailing: "." + $0.rawValue)
-                }, selection: $format)
+        VStack(alignment: .leading, spacing: 14) {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                GridRow {
+                    Text("Content")
+                    Dropdown(label: "Content", options: TranscriptView.allCases.map {
+                        DropdownOption(id: $0, title: Copy.view(for: $0))
+                    }, selection: $view, trigger: .field)
+                }
+                GridRow {
+                    Text("File format")
+                    Dropdown(label: "File format", options: formats.map {
+                        DropdownOption(id: $0, title: $0.title, trailing: "." + $0.rawValue)
+                    }, selection: $format, trigger: .field)
+                }
             }
             if view == .cleaned, model.meeting?.currentTranslation != nil {
                 Toggle("Include translation", isOn: $includeTranslation)
                     .toggleStyle(SwitchStyle())
                     .accessibilityRepresentation { Toggle("Include translation", isOn: $includeTranslation).toggleStyle(.switch) }
             }
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
+                if let cancel {
+                    PillButton("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                }
                 PillButton("Export…", icon: "download", kind: .primary, action: save)
                     .keyboardShortcut(.defaultAction)
             }
         }
         .font(Typo.body)
-        .padding(20)
-        .frame(width: 320)
-        .background(Palette.panel)
-        .dropdownLayer()
         .onChange(of: view) { if !formats.contains(format) { format = .markdown } }
     }
 

@@ -326,7 +326,7 @@ private struct CLILoginRow: View {
                 case .unavailable: Text("Could not verify CLI summary availability.")
                 }
                 Spacer()
-                PillButton("Check availability") { revision += 1 }
+                PillButton("Test connection", icon: "plug-connected") { revision += 1 }
             }
         }
         .task(id: "\(cli.rawValue)-\(revision)") {

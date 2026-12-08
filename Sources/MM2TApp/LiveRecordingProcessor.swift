@@ -58,6 +58,10 @@ public actor LiveRecordingProcessor {
     private var checkpointSeconds: TimeInterval = 0
     private var checkpointAudioSeconds: TimeInterval = 0
     private var diarizedSeconds: TimeInterval = 0
+    public typealias TranscriptSink = @Sendable ([LiveTranscriptLine]) async -> Void
+    private var transcriptSink: TranscriptSink?
+    private var transcriptTask: Task<Void, Never>?
+    private var pendingTranscript: CheckpointRequest?
 
     public init(pipeline: MeetingProcessingPipeline?, session: any StreamingDiarizationSession, scratch: URL,
                 checkpointsEnabled: Bool = true, originalMic: URL? = nil,
@@ -150,6 +154,39 @@ public actor LiveRecordingProcessor {
         try await pipeline?.warmMicVoiceprints(mic, energy: micEnergy.energy, audio: originalMic, using: recordingMicEmbedder)
     }
 
+    /// Whether speakers can be attributed while recording: the same pipeline that attaches them afterwards.
+    nonisolated var canShowTranscript: Bool { pipeline != nil }
+
+    func setTranscriptSink(_ sink: TranscriptSink?) { transcriptSink = sink }
+
+    /// Hands the newest words and the speakers settled so far to the sink without delaying the next piece.
+    /// Only the latest request is kept; a failure leaves the lines already shown.
+    func updateTranscript(_ transcription: Transcription, manifest: RecordingManifest) {
+        guard transcriptSink != nil, pipeline != nil, !failed, !isFinishing else { return }
+        pendingTranscript = CheckpointRequest(transcription: transcription, manifest: manifest, seconds: Double(frames) / 16_000)
+        guard transcriptTask == nil else { return }
+        transcriptTask = Task { await self.publishTranscripts() }
+    }
+
+    private func publishTranscripts() async {
+        defer { transcriptTask = nil }
+        while let request = pendingTranscript, let pipeline, let sink = transcriptSink, !failed, !isFinishing, !Task.isCancelled {
+            pendingTranscript = nil
+            guard let snapshot = try? await session.snapshot(tracks: audioURLs, final: false), !isFinishing, !failed else { return }
+            let covered = min(snapshot.processedSeconds[.me] ?? 0, snapshot.processedSeconds[.remote] ?? 0, request.seconds)
+            guard covered > 0 else { continue }
+            let manifest = request.manifest
+            let metadata = MeetingMetadata(title: manifest.title, startedAt: manifest.startedAt, duration: covered,
+                                           platform: manifest.platform,
+                                           timeZoneIdentifier: manifest.timeZoneIdentifier ?? TimeZone.current.identifier)
+            let prefix = Transcription(me: request.transcription.me.before(covered), remote: request.transcription.remote.before(covered))
+            let lines = await pipeline.liveTranscript(transcription: prefix, diarizations: snapshot.diarizations, echo: echo,
+                                                      metadata: metadata, audioURLs: audioURLs, micEnergy: micEnergy.energy)
+            guard !isFinishing, !failed, !Task.isCancelled else { return }
+            await sink(lines)
+        }
+    }
+
     public func checkpoint(_ transcription: Transcription, manifest: RecordingManifest) async {
         let seconds = Double(frames) / 16_000
         guard checkpointsEnabled, pipeline != nil, !failed, !isFinishing, !checkpointsStopped, seconds - lastSuccessfulInputSeconds >= 30 else { return }
@@ -228,6 +265,8 @@ public actor LiveRecordingProcessor {
         guard !isFinishing else { return }
         isFinishing = true
         pendingCheckpoint = nil
+        pendingTranscript = nil
+        await transcriptTask?.value
         await warmTask?.value
         defer { closeAudio() }
         guard !failed else { return }
@@ -259,6 +298,9 @@ public actor LiveRecordingProcessor {
         failed = true
         isFinishing = true
         pendingCheckpoint = nil
+        pendingTranscript = nil
+        transcriptTask?.cancel()
+        await transcriptTask?.value
         warmTask?.cancel()
         await warmTask?.value
         checkpointTask?.cancel()

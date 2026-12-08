@@ -120,6 +120,7 @@ import Testing
     }
 
     @Test func theGroupIsTheTeamsMacOSStyleGroup() {
-        #expect(WidgetLink.groupIdentifier(team: "4RMY49Z36V") == "4RMY49Z36V.dev.mm2t")
+        #expect(WidgetLink.groupIdentifier(team: "4RMY49Z36V", name: nil) == "4RMY49Z36V.dev.mm2t")
+        #expect(WidgetLink.groupIdentifier(team: "4RMY49Z36V", name: "dev.mm2t.debug") == "4RMY49Z36V.dev.mm2t.debug")
     }
 }

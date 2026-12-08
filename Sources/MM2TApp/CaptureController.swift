@@ -115,6 +115,8 @@ public final class CaptureController {
     public let meters = RecordingMeters()
     /// Live captions for the recording in progress; `.off` unless the user turned them on.
     public let captions = LiveCaptions()
+    /// The live page's transcript of the recording in progress, with speakers.
+    public let transcript = LiveTranscript()
     public private(set) var collaboration: CollabSession?
 
     @ObservationIgnored private let recorder: any Recorder
@@ -348,9 +350,18 @@ public final class CaptureController {
                 captions.onFinalized = { [weak collaboration] segment in collaboration?.finalized(segment) }
             }
             state = .recording(target)
+            transcript.begin()
             liveTask = Task { [weak self] in
-                guard let live = await self?.makeLive(configuration.directory), !Task.isCancelled else { return }
+                guard let live = await self?.makeLive(configuration.directory), !Task.isCancelled else {
+                    self?.transcript.markUnavailable(.transcription)
+                    return
+                }
                 self?.live = live
+                if await live.canShowTranscript {
+                    await live.showTranscript { [weak self] lines in await self?.transcript.publish(lines) }
+                } else {
+                    self?.transcript.markUnavailable(.speakers)
+                }
                 let interval = await live.pollingInterval
                 while !Task.isCancelled {
                     try? await Task.sleep(for: interval)
@@ -374,8 +385,14 @@ public final class CaptureController {
     /// failure only shows in `captions.status`.
     private func startCaptions(_ session: any RecordingSession, sampleRate: Int, meeting: MeetingID) {
         captions.clear()
+        let timer = CaptionTimer()
+        captions.timer = timer
         captionTask = Task { [weak self] in
-            guard let self, let stream = await self.makeCaptions(self.captions, meeting), !Task.isCancelled else { return }
+            guard let self else { return }
+            timer.log("caption_make_started")
+            let made = await self.makeCaptions(self.captions, meeting)
+            timer.log(made == nil ? "caption_make_returned_nil" : "caption_make_returned_stream")
+            guard let stream = made, !Task.isCancelled else { return }
             self.captionStream = stream
             await stream.start(audio: await session.audioStream(), sampleRate: sampleRate)
             if case .paused = self.state { await stream.pause() }
@@ -429,6 +446,7 @@ public final class CaptureController {
         guard case .recording(let target) = state, let session else { return }
         await session.pause()
         state = .paused(target)
+        transcript.pause()
         await captionStream?.pause()
     }
 
@@ -437,6 +455,7 @@ public final class CaptureController {
         await session.resume()
         meters.remoteSilentWhilePlaying = false
         state = .recording(target)
+        transcript.resume()
         await captionStream?.resume()
     }
 
@@ -477,6 +496,7 @@ public final class CaptureController {
         liveTask = nil
         let live = self.live
         self.live = nil
+        transcript.clear()
         self.session = nil
         self.recordingID = nil
         await live?.prepareForMove()

@@ -66,6 +66,19 @@ public final class OnboardingFlow {
     public var ownSummary: SummaryService = .gemini
     public var choosingOwnKeys: Bool { !repairsExistingSetup && choice == .ownKeys }
 
+    /// The on-device model post-meeting transcription uses, when it runs on this Mac.
+    public var localTranscriptionModel: OfflineModel? {
+        switch transcription {
+        case .local: settings.settings.localSpeechModel.map(OfflineModel.init)
+        case .qwenASR: .qwenASR
+        default: nil
+        }
+    }
+
+    private var localTranscriptionState: ModelDownloadState? {
+        localTranscriptionModel.map { setup.offlineModels[$0] ?? .notDownloaded }
+    }
+
     public var services: [ModelService] {
         let speech = transcription.connection
         let text = summary.connection
@@ -102,7 +115,14 @@ public final class OnboardingFlow {
         case .usage: true
         case .models: captionServiceReady
         case .services:
-            services.allSatisfy { setup.isConfigured($0, signedIn: account?.user != nil) }
+            services.allSatisfy { service in
+                // A local model only has to be chosen here; it downloads while setup goes on.
+                if service == transcription.connection, let state = localTranscriptionState {
+                    if case .downloading = state { return true }
+                    return state == .downloaded
+                }
+                return setup.isConfigured(service, signedIn: account?.user != nil)
+            }
                 && (summary != .openAICompatible || !settings.settings.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         case .permissions: setup.microphone == .granted
         case .voice: enrollment.hasVoice && modelsReady && captionServiceReady && canLeave(.services)
@@ -122,6 +142,7 @@ public final class OnboardingFlow {
             if isDownloading { return .finishingDownloads(modelProgress) }
             if case .failed = setup.models { return .downloadFailed }
             if requiresTranslationDownload, case .failed = setup.translationModels { return .downloadFailed }
+            if case .failed = localTranscriptionState { return .downloadFailed }
             if let issue = setup.issues.first(where: { $0.service != nil }) { return .issue(issue) }
             return modelsReady ? .needsVoice : .modelsNotDownloaded
         }
@@ -159,11 +180,12 @@ public final class OnboardingFlow {
 
     public var modelsReady: Bool {
         setup.models == .downloaded && (!requiresTranslationDownload || setup.translationModels == .downloaded)
+            && (localTranscriptionState ?? .downloaded) == .downloaded
     }
 
-    /// Both downloads in bytes, for "About N MB in total"; translation counts only the chosen
+    /// Every download in bytes, for "About N MB in total"; translation counts only the chosen
     /// language's models, and nothing while translation is off.
-    public var modelBytes: Int64 { setup.speakerModelBytes + (requiresTranslationDownload ? setup.translationModelBytes : 0) }
+    public var modelBytes: Int64 { progressParts.reduce(0) { $0 + $1.bytes } }
 
     /// Whether any download setup waits on is running.
     public var isDownloading: Bool {
@@ -188,7 +210,7 @@ public final class OnboardingFlow {
     private var progressParts: [(state: ModelDownloadState, bytes: Int64)] {
         [(setup.models, setup.speakerModelBytes)]
             + (!requiresTranslationDownload ? [] : [(setup.translationModels, setup.translationModelBytes)])
-
+            + (localTranscriptionModel.map { [(localTranscriptionState ?? .notDownloaded, setup.offlineModelBytes($0))] } ?? [])
     }
 
     public static func fraction(_ state: ModelDownloadState) -> Double {
@@ -209,7 +231,11 @@ public final class OnboardingFlow {
         let speakers = setup.models == .notDownloaded ? Task { await setup.downloadModels() } : nil
         let translation = requiresTranslationDownload && setup.translationModels == .notDownloaded
             ? Task { await setup.downloadTranslationModels() } : nil
+        let local = localTranscriptionModel.flatMap { model in
+            localTranscriptionState == .notDownloaded ? Task { await setup.downloadOfflineModel(model) } : nil
+        }
         await speakers?.value
         await translation?.value
+        await local?.value
     }
 }

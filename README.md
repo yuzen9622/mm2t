@@ -80,7 +80,9 @@ Your Mac stores recordings, voiceprints, and meeting notes, and matches voicepri
 
 
 
-https://github.com/user-attachments/assets/e316ca11-9b34-443b-9ba9-06be83063d87
+
+
+
 
 
 
