@@ -988,6 +988,14 @@ private extension RecordingMode {
         case .systemOnly: "wave-sine"
         }
     }
+
+    var title: String {
+        switch self {
+        case .online: String(localized: "Online meeting")
+        case .inPerson: String(localized: "In-person meeting")
+        case .systemOnly: String(localized: "System recording")
+        }
+    }
 }
 
 /// Starts a recording or opens the current live page.
@@ -1033,9 +1041,9 @@ private struct RecordButton: View {
                     .padding(.vertical, 9)
                     .accessibilityHidden(true)
                 Dropdown(label: "Recording options", options: [
-                    DropdownOption(id: Choice.record(.online), title: String(localized: "Online meeting")),
-                    DropdownOption(id: .record(.inPerson), title: String(localized: "In-person meeting")),
-                    DropdownOption(id: .record(.systemOnly), title: String(localized: "System recording")),
+                    DropdownOption(id: Choice.record(.online), title: RecordingMode.online.title),
+                    DropdownOption(id: .record(.inPerson), title: RecordingMode.inPerson.title),
+                    DropdownOption(id: .record(.systemOnly), title: RecordingMode.systemOnly.title),
                     DropdownOption(id: .upload, title: importing ? String(localized: "Importing recording…") : String(localized: "Upload recording"), enabled: !importing),
                 ], selection: Binding(get: { .record(mode) }, set: { choice in
                     switch choice {
@@ -1089,7 +1097,7 @@ private struct CompactRecordButton: View {
 
     var body: some View {
         let recording = capture.state.isCapturing
-        IconButton(recording ? "Recording" : "Start Recording", icon: mode.icon,
+        IconButton(recording ? "Recording" : "Start Recording (\(mode.title))", icon: mode.icon,
                    isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
     }

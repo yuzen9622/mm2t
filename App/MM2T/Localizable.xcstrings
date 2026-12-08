@@ -5323,6 +5323,16 @@
         }
       }
     },
+    "Start Recording (%@)" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始記錄（%@）"
+          }
+        }
+      }
+    },
     "Start Recording" : {
       "localizations" : {
         "zh-Hant" : {
