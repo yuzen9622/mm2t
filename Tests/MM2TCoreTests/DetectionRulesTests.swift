@@ -19,7 +19,7 @@ import Testing
         #expect(meeting?.isUnlisted == false)
     }
 
-    @Test(arguments: ["dev.mm2t.app", "com.apple.VoiceMemos", "com.apple.QuickTimePlayerX", "com.apple.Siri",
+    @Test(arguments: ["dev.mm2t.app", "dev.mm2t.app.debug", "com.apple.VoiceMemos", "com.apple.QuickTimePlayerX", "com.apple.Siri",
                       "com.apple.inputmethod.ironwood", "com.apple.corespeechd", "com.obsproject.obs-studio"])
     func anExcludedAppNeverPrompts(_ bundleID: String) {
         #expect(Self.detected(SystemSignals(micBundleIDs: [bundleID])) == nil)
