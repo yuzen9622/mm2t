@@ -7,6 +7,15 @@ public enum TranscriptEditError: Error, Equatable {
     case meetingIsProcessing
 }
 
+extension TranscriptEditError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .meetingIsProcessing: InterfaceLanguage.localized("This meeting hasn’t finished processing. Edit it after it finishes.", table: nil, bundle: nil, comment: nil)
+        case .unknownUtterance, .unknownParagraph: nil
+        }
+    }
+}
+
 /// The user's corrections to a meeting's words and title.
 public struct TranscriptEditing: Sendable {
     public let library: MeetingLibrary

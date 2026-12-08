@@ -526,7 +526,7 @@ public final class MeetingDetailModel {
             meeting = try await change(TranscriptEditing(library: library))
             errorMessage = nil
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.localizedDescription
             return
         }
         guard let target, let saved = meeting, let savedText = target.text(in: saved), !old.isEmpty, old != new else { return }

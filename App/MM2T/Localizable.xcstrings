@@ -5843,6 +5843,16 @@
         }
       }
     },
+    "This meeting hasn’t finished processing. Edit it after it finishes." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議尚未處理完成，處理完成後才能修改。"
+          }
+        }
+      }
+    },
     "This meeting has not been processed." : {
       "localizations" : {
         "zh-Hant" : {
