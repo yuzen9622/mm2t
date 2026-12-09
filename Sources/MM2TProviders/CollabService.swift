@@ -410,6 +410,13 @@ public actor CollabService {
                                      query: query, gzip: gzip, rawStatus: true), owner: owner)
     }
 
+    /// Mbot and Mac-command endpoints: any status comes back to the caller, like sync.
+    package func mbotRequest(_ method: String, path: [String], query: [URLQueryItem],
+                             body: Data?, owner: String) async throws -> (Data, Int) {
+        try await authorized(Request(path: path, method: method, body: body,
+                                     query: query, gzip: false, rawStatus: true), owner: owner)
+    }
+
     private func authorized(_ request: Request, owner: String? = nil) async throws -> (Data, Int) {
         let original = try currentTokens()
         if let owner, owner != signedInUser?.id { throw CollabError.notSignedIn }

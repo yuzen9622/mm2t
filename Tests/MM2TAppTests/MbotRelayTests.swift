@@ -1,0 +1,104 @@
+import Foundation
+@testable import MM2TApp
+@testable import MM2TCore
+import Testing
+
+@MainActor @Suite struct MbotRelayTests {
+    private struct Sent: Sendable { let path: [String]; let body: Data }
+    private struct Report {
+        let path: [String]
+        let body: [String: Any]
+    }
+    private func reports(_ backend: Backend) async -> [Report] {
+        await backend.sent.map { Report(path: $0.path, body: (try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any] ?? [:]) }
+    }
+
+    private actor Backend: MbotHTTP {
+        private(set) var sent: [Sent] = []
+        private var pending: [String]
+
+        init(commands: [String]) { pending = commands }
+
+        func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int) {
+            if method == "GET" {
+                let page = "{\"commands\":[\(pending.joined(separator: ","))]}"
+                pending = []
+                return (Data(page.utf8), 200)
+            }
+            sent.append(Sent(path: path, body: body ?? Data()))
+            return (Data("{}".utf8), 200)
+        }
+    }
+
+    private final class Calls {
+        var renamed: [(MeetingID, SpeakerID, String)] = []
+        var corrected: [(UtteranceID?, String, String)] = []
+        var started = 0
+    }
+
+    private func handlers(_ calls: Calls, folder: UUID?) -> MacCommandHandlers {
+        MacCommandHandlers(
+            recordingStart: { _ in calls.started += 1; return ["recording": .bool(true)] },
+            recordingStop: { ["recording": .bool(false)] },
+            recordingStatus: { ["recording": .bool(false)] },
+            speakerRename: { meeting, speaker, name in calls.renamed.append((meeting, speaker, name)); return ["name": .string(name)] },
+            speakerLearnVoice: { _, _, _ in throw SpeakerEditError.unnamed(SpeakerID("S1")) },
+            vocabularyAdd: { term in ["term": .string(term)] },
+            transcriptCorrect: { _, utterance, from, to in calls.corrected.append((utterance, from, to)); return ["changedUtterances": .int(5)] },
+            folder: { _ in folder })
+    }
+
+    private func command(_ id: String, _ kind: String, _ args: String) -> String {
+        "{\"commandId\":\"\(id)\",\"kind\":\"\(kind)\",\"args\":\(args)}"
+    }
+
+    @Test func runsEachCommandOnceAndReportsWhatHappened() async throws {
+        let meeting = UUID().uuidString
+        let folder = UUID()
+        let backend = Backend(commands: [
+            command("c1", "recording_start", "{\"title\":\"訪談\",\"folderIds\":null}"),
+            command("c2", "speaker_rename", "{\"meetingId\":\"\(meeting)\",\"speaker\":\"S2\",\"name\":\"王經理\",\"folderIds\":[\"\(folder.uuidString)\"]}"),
+            command("c3", "transcript_correct", "{\"meetingId\":\"\(meeting)\",\"scope\":\"meeting\",\"from\":\"星河二號\",\"to\":\"星河二代\",\"folderIds\":null}"),
+            command("c4", "speaker_learn_voice", "{\"meetingId\":\"\(meeting)\",\"speaker\":\"S1\",\"person\":\"阿明\",\"folderIds\":null}"),
+            command("c5", "format_disk", "{}"),
+        ])
+        let calls = Calls()
+        let relay = MbotRelay(http: backend, owner: { "user-1" }, handlers: handlers(calls, folder: folder), device: "Test Mac")
+        await relay.poll()
+        let reports = await reports(backend)
+        #expect(reports.map { $0.path.last! } == ["c1", "c2", "c3", "c4", "c5"])
+        #expect(reports.map { $0.body["status"] as? String } == ["done", "done", "done", "failed", "failed"])
+        #expect(calls.started == 1)
+        #expect(calls.renamed.map(\.2) == ["王經理"])
+        #expect(calls.corrected.first?.0 == nil)
+        #expect((reports[2].body["result"] as? [String: Any])?["changedUtterances"] as? Int == 5)
+        #expect((reports[3].body["result"] as? [String: Any])?["error"] as? String == "speaker_unnamed")
+        #expect((reports[4].body["result"] as? [String: Any])?["error"] as? String == "unsupported_command")
+        // A second round has nothing new to run.
+        await relay.poll()
+        #expect(await backend.sent.count == 5)
+    }
+
+    @Test func keepsFolderLimitedAgentsInsideTheirFolders() async throws {
+        let meeting = UUID().uuidString
+        let backend = Backend(commands: [
+            command("c1", "speaker_rename", "{\"meetingId\":\"\(meeting)\",\"speaker\":\"S2\",\"name\":\"王經理\",\"folderIds\":[\"\(UUID().uuidString)\"]}"),
+            command("c2", "transcript_correct", "{\"meetingId\":\"\(meeting)\",\"scope\":\"utterance\",\"from\":\"三米\",\"to\":\"三毫米\",\"folderIds\":null}"),
+        ])
+        let calls = Calls()
+        let relay = MbotRelay(http: backend, owner: { "user-1" }, handlers: handlers(calls, folder: nil), device: "Test Mac")
+        await relay.poll()
+        let reports = await reports(backend)
+        #expect(calls.renamed.isEmpty)
+        #expect(calls.corrected.isEmpty)
+        #expect((reports[0].body["result"] as? [String: Any])?["error"] as? String == "not_found")
+        #expect((reports[1].body["result"] as? [String: Any])?["error"] as? String == "invalid_request")
+    }
+
+    @Test func staysQuietWhenSignedOut() async {
+        let backend = Backend(commands: [command("c1", "recording_start", "{}")])
+        let relay = MbotRelay(http: backend, owner: { nil }, handlers: handlers(Calls(), folder: nil), device: "Test Mac")
+        await relay.poll()
+        #expect(await backend.sent.isEmpty)
+    }
+}

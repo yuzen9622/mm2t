@@ -6681,6 +6681,206 @@
           }
         }
       }
+    },
+    "Can't reach mm2t. Check your connection." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線到 mm2t，請檢查網路連線。"
+          }
+        }
+      }
+    },
+    "Cancelled" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消"
+          }
+        }
+      }
+    },
+    "Couldn't join" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法入會"
+          }
+        }
+      }
+    },
+    "Google Meet turned the guest away" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google Meet 拒絕了訪客入會"
+          }
+        }
+      }
+    },
+    "In the meeting · Capture paused" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已入會 · 收音已暫停"
+          }
+        }
+      }
+    },
+    "In the meeting · Capturing" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已入會 · 收音中"
+          }
+        }
+      }
+    },
+    "Joining" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入會中"
+          }
+        }
+      }
+    },
+    "Leave" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請它離開"
+          }
+        }
+      }
+    },
+    "Left" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已離會"
+          }
+        }
+      }
+    },
+    "Meeting link" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議連結"
+          }
+        }
+      }
+    },
+    "Not admitted" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未獲放行"
+          }
+        }
+      }
+    },
+    "Paste a Google Meet, Zoom or Microsoft Teams meeting link." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請貼上 Google Meet、Zoom 或 Microsoft Teams 的會議連結。"
+          }
+        }
+      }
+    },
+    "Room" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議空間"
+          }
+        }
+      }
+    },
+    "Scheduled" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已排程"
+          }
+        }
+      }
+    },
+    "Send Mbot to a Meeting" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "派 Mbot 入會"
+          }
+        }
+      }
+    },
+    "Sign in to send your Mbot." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入後才能派 Mbot。"
+          }
+        }
+      }
+    },
+    "This Mbot has already left the meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這隻 Mbot 已經離開會議。"
+          }
+        }
+      }
+    },
+    "Waiting to be admitted" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待放行"
+          }
+        }
+      }
+    },
+    "What should it do? (optional)" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要它做什麼？（選填）"
+          }
+        }
+      }
+    },
+    "mm2t couldn't do that. Try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mm2t 無法完成這項操作，請再試一次。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

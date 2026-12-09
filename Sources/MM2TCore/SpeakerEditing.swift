@@ -35,9 +35,11 @@ public struct SpeakerEditing: Sendable {
 
     /// Renaming touches no LLM output: names are substituted when views render. With `learn` off
     /// the speaker is only labelled. A speaker moved off another person takes back what this
-    /// meeting taught that person, so a wrong name does not stay in their voiceprint.
+    /// meeting taught that person, so a wrong name does not stay in their voiceprint, unless
+    /// `keepVoiceprints` asks for a label in this meeting only (an agent's one-meeting rename).
     @discardableResult
-    public func rename(_ speaker: SpeakerID, in meetingID: MeetingID, to target: Target, learn: Bool = true) async throws -> Meeting {
+    public func rename(_ speaker: SpeakerID, in meetingID: MeetingID, to target: Target, learn: Bool = true,
+                       keepVoiceprints: Bool = false) async throws -> Meeting {
         var meeting = try await editableMeeting(meetingID)
         let index = try speakerIndex(speaker, in: meeting)
         let previous = meeting.speakers[index].person
@@ -50,7 +52,7 @@ public struct SpeakerEditing: Sendable {
         case .newPerson(let name):
             person = try await voiceprints.addPerson(name: name, embeddings: embeddings)
         }
-        if let previous, previous != person {
+        if let previous, previous != person, !keepVoiceprints {
             try await voiceprints.removeEmbeddings(meeting.speakers[index].learnableEmbeddings, from: previous)
         }
         let id = meeting.speakers[index].id

@@ -100,6 +100,8 @@ public final class AppController {
     @ObservationIgnored private var hotkey: GlobalHotkeyMonitor?
     @ObservationIgnored private var voiceHotkey: GlobalHotkeyMonitor?
     @ObservationIgnored private let recordingTitle: String
+    /// Runs agents' commands for this Mac while an account is signed in.
+    @ObservationIgnored private var mbotRelay: MbotRelay?
     /// Set while the shortcut field in Settings is listening, so pressing the current shortcut
     /// there to replace it does not also start or stop a recording.
     public var suspendsRecordShortcut: Bool {
@@ -434,6 +436,13 @@ public final class AppController {
     public func launch(watchMeetings: Bool = true) async {
         await cloudSync?.start()
         collabAccount?.observeSignIn()
+        if let account = collabAccount, mbotRelay == nil {
+            let relay = makeMbotRelay(account: account, title: recordingTitle)
+            mbotRelay = relay
+            let previous = account.onUserChanged
+            account.onUserChanged = { previous?(); relay.accountChanged() }
+            relay.accountChanged()
+        }
         Task(priority: .utility) {
             await prepareCaptionModel()
         }

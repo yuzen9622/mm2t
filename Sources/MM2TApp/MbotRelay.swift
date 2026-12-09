@@ -1,0 +1,331 @@
+import Foundation
+import MM2TCore
+import MM2TProviders
+
+/// The backend calls the relay and the Mbot sheet make, signed in as the account owner.
+package protocol MbotHTTP: Sendable {
+    func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int)
+}
+
+extension CollabService: MbotHTTP {}
+
+/// A command an agent queued for this Mac, as the backend hands it over.
+package struct MacCommand: Decodable, Sendable, Equatable {
+    package struct Args: Decodable, Sendable, Equatable {
+        package var title: String?
+        package var meetingId: String?
+        package var speaker: String?
+        package var name: String?
+        package var person: String?
+        package var term: String?
+        package var scope: String?
+        package var utteranceId: String?
+        package var from: String?
+        package var to: String?
+        /// The folders the agent may touch; nil means every meeting.
+        package var folderIds: [String]?
+    }
+
+    package let commandId: String
+    package let kind: String
+    package let args: Args
+}
+
+/// A JSON value for results the Mac reports back.
+package enum MacValue: Encodable, Sendable, Equatable {
+    case string(String), int(Int), bool(Bool)
+
+    package func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let value): try container.encode(value)
+        case .int(let value): try container.encode(value)
+        case .bool(let value): try container.encode(value)
+        }
+    }
+}
+
+package typealias MacResult = [String: MacValue]
+
+/// A command that cannot be done, with a code the agent can explain.
+package struct MacRefusal: Error, Equatable {
+    package let code: String
+    package init(_ code: String) { self.code = code }
+}
+
+/// What this Mac does for each command. AppController wires the real capture, library and settings.
+@MainActor package struct MacCommandHandlers {
+    package var recordingStart: (_ title: String?) async throws -> MacResult
+    package var recordingStop: () async throws -> MacResult
+    package var recordingStatus: () async throws -> MacResult
+    package var speakerRename: (_ meeting: MeetingID, _ speaker: SpeakerID, _ name: String) async throws -> MacResult
+    package var speakerLearnVoice: (_ meeting: MeetingID, _ speaker: SpeakerID, _ person: String) async throws -> MacResult
+    package var vocabularyAdd: (_ term: String) async throws -> MacResult
+    package var transcriptCorrect: (_ meeting: MeetingID, _ utterance: UtteranceID?, _ from: String, _ to: String) async throws -> MacResult
+    /// The folder a meeting is filed in, to keep a folder-limited agent inside its grant.
+    package var folder: (_ meeting: MeetingID) -> UUID?
+}
+
+/// Polls the backend for commands agents queued for this Mac, runs each once and reports what really happened.
+/// Polling also tells the backend this Mac is online.
+@MainActor package final class MbotRelay {
+    private let http: any MbotHTTP
+    private let owner: () -> String?
+    private let handlers: MacCommandHandlers
+    private let device: String
+    private let interval: Duration
+    private var loop: Task<Void, Never>?
+
+    package init(http: any MbotHTTP, owner: @escaping () -> String?, handlers: MacCommandHandlers,
+                 device: String = Host.current().localizedName ?? "Mac", interval: Duration = .seconds(3)) {
+        self.http = http
+        self.owner = owner
+        self.handlers = handlers
+        self.device = device
+        self.interval = interval
+    }
+
+    /// Runs while an account is signed in; signing out stops it.
+    package func accountChanged() {
+        if owner() == nil { loop?.cancel(); loop = nil; return }
+        guard loop == nil else { return }
+        loop = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                await self.poll()
+                try? await Task.sleep(for: self.interval)
+            }
+        }
+    }
+
+    package func stop() { loop?.cancel(); loop = nil }
+
+    /// One round: claim the waiting commands and report each result. Network errors wait for the next round.
+    package func poll() async {
+        guard let owner = owner() else { return }
+        guard let (data, status) = try? await http.mbotRequest("GET", path: ["mac", "commands"],
+                                                                query: [URLQueryItem(name: "device", value: device)], body: nil, owner: owner),
+              status == 200,
+              let page = try? JSONDecoder().decode(Page.self, from: data) else { return }
+        for command in page.commands {
+            let (outcome, result) = await run(command)
+            let body = try? JSONEncoder().encode(Report(status: outcome, result: result))
+            _ = try? await http.mbotRequest("POST", path: ["mac", "commands", command.commandId], query: [], body: body, owner: owner)
+        }
+    }
+
+    package func run(_ command: MacCommand) async -> (String, MacResult) {
+        do {
+            return ("done", try await perform(command))
+        } catch let refusal as MacRefusal {
+            return ("failed", ["error": .string(refusal.code)])
+        } catch {
+            return ("failed", ["error": .string(Self.code(for: error))])
+        }
+    }
+
+    private func perform(_ command: MacCommand) async throws -> MacResult {
+        let args = command.args
+        switch command.kind {
+        case "recording_start": return try await handlers.recordingStart(args.title)
+        case "recording_stop": return try await handlers.recordingStop()
+        case "recording_status": return try await handlers.recordingStatus()
+        case "vocabulary_add":
+            guard let term = args.term?.trimmingCharacters(in: .whitespacesAndNewlines), !term.isEmpty else { throw MacRefusal("invalid_request") }
+            return try await handlers.vocabularyAdd(term)
+        case "speaker_rename":
+            let meeting = try granted(args)
+            guard let speaker = args.speaker, let name = args.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
+            else { throw MacRefusal("invalid_request") }
+            return try await handlers.speakerRename(meeting, SpeakerID(speaker), name)
+        case "speaker_learn_voice":
+            let meeting = try granted(args)
+            guard let speaker = args.speaker, let person = args.person?.trimmingCharacters(in: .whitespacesAndNewlines), !person.isEmpty
+            else { throw MacRefusal("invalid_request") }
+            return try await handlers.speakerLearnVoice(meeting, SpeakerID(speaker), person)
+        case "transcript_correct":
+            let meeting = try granted(args)
+            guard let from = args.from, !from.isEmpty, let to = args.to else { throw MacRefusal("invalid_request") }
+            let utterance = args.scope == "utterance" ? args.utteranceId.map(UtteranceID.init) : nil
+            if args.scope == "utterance", utterance == nil { throw MacRefusal("invalid_request") }
+            return try await handlers.transcriptCorrect(meeting, utterance, from, to)
+        default:
+            throw MacRefusal("unsupported_command")
+        }
+    }
+
+    /// The meeting, if the agent's grant reaches it. A folder-limited agent cannot touch unfiled meetings either.
+    private func granted(_ args: MacCommand.Args) throws -> MeetingID {
+        guard let raw = args.meetingId, let uuid = UUID(uuidString: raw) else { throw MacRefusal("invalid_request") }
+        let id = MeetingID(uuid)
+        if let folders = args.folderIds {
+            guard let folder = handlers.folder(id), folders.contains(where: { $0.lowercased() == folder.uuidString.lowercased() })
+            else { throw MacRefusal("not_found") }
+        }
+        return id
+    }
+
+    private static func code(for error: Error) -> String {
+        switch error {
+        case LibraryError.unknownMeeting: "not_found"
+        case SpeakerEditError.meetingIsProcessing, TranscriptEditError.meetingIsProcessing: "transcript_pending"
+        case SpeakerEditError.unknownSpeaker, TranscriptEditError.unknownUtterance: "unknown_speaker_or_line"
+        case SpeakerEditError.cannotEditMe: "cannot_edit_me"
+        case SpeakerEditError.unnamed: "speaker_unnamed"
+        default: "mac_error"
+        }
+    }
+
+    private struct Page: Decodable { let commands: [MacCommand] }
+    private struct Report: Encodable { let status: String; let result: MacResult }
+}
+
+extension AppController {
+    /// The relay as this app runs it: recording through the capture controller, edits through the library,
+    /// voiceprints only where the agent asked to learn.
+    func makeMbotRelay(account: CollabAccount, title: String) -> MbotRelay {
+        let capture = capture, library = library, voiceprints = voiceprints, settings = settings, folders = folders
+        func state() -> MacResult {
+            ["recording": .bool(capture.state.isCapturing), "state": .string(String(describing: capture.state))]
+        }
+        let handlers = MacCommandHandlers(
+            recordingStart: { requested in
+                if capture.state.isCapturing { return state().merging(["alreadyRecording": .bool(true)]) { $1 } }
+                await capture.startNow(title: requested?.isEmpty == false ? requested! : title)
+                if case .failed = capture.state { throw MacRefusal("recording_failed") }
+                return state()
+            },
+            recordingStop: {
+                guard capture.state.isCapturing else { return state().merging(["wasRecording": .bool(false)]) { $1 } }
+                await capture.stop()
+                return state()
+            },
+            recordingStatus: { state() },
+            speakerRename: { meeting, speaker, name in
+                let editing = SpeakerEditing(library: library, voiceprints: voiceprints)
+                let target: SpeakerEditing.Target = await voiceprints.person(named: name).map { .existing($0.id) } ?? .newPerson(name: name)
+                // One meeting only: no samples are taught or taken back.
+                try await editing.rename(speaker, in: meeting, to: target, learn: false, keepVoiceprints: true)
+                return ["meetingId": .string(meeting.rawValue.uuidString), "speaker": .string(speaker.rawValue), "name": .string(name)]
+            },
+            speakerLearnVoice: { meeting, speaker, person in
+                let editing = SpeakerEditing(library: library, voiceprints: voiceprints)
+                let target: SpeakerEditing.Target = await voiceprints.person(named: person).map { .existing($0.id) } ?? .newPerson(name: person)
+                try await editing.rename(speaker, in: meeting, to: target, learn: true)
+                return ["meetingId": .string(meeting.rawValue.uuidString), "speaker": .string(speaker.rawValue), "learned": .bool(true)]
+            },
+            vocabularyAdd: { term in
+                let before = settings.settings.vocabulary.count
+                settings.settings.addVocabulary(term, source: .manual)
+                return ["term": .string(term), "added": .bool(settings.settings.vocabulary.count > before)]
+            },
+            transcriptCorrect: { meeting, utterance, from, to in
+                let editing = TranscriptEditing(library: library)
+                let original = try await library.meeting(meeting)
+                let corrected: Meeting
+                if let utterance {
+                    guard let line = original.utterances.first(where: { $0.id == utterance }), line.text.contains(from)
+                    else { throw MacRefusal("text_not_found") }
+                    corrected = try await editing.edit(utterance, in: meeting, to: line.text.replacingOccurrences(of: from, with: to))
+                } else {
+                    // The meeting-wide path also updates the cleaned text, translation, summary and per-person notes.
+                    corrected = try await editing.propagate([VocabularyCorrection(incorrect: from, correct: to)], in: meeting)
+                }
+                let changed = zip(original.utterances, corrected.utterances).filter { $0.text != $1.text }.count
+                return ["meetingId": .string(meeting.rawValue.uuidString), "changedUtterances": .int(changed)]
+            },
+            folder: { folders.folder(of: $0) })
+        return MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers)
+    }
+}
+
+/// The signed-in user's Mbots: send one into a meeting, follow its state, pause capture or ask it to leave.
+@MainActor @Observable public final class MbotAttendances {
+    public struct Attendance: Decodable, Identifiable, Equatable, Sendable {
+        public let attendanceId: String
+        public let platform: String
+        public let meetingUrl: String
+        public let botName: String
+        public let status: String
+        public let reason: String?
+        public let capture: String
+        public let roomUrl: String?
+        public var id: String { attendanceId }
+        public var live: Bool { ["scheduled", "joining", "waiting_admission", "in_call"].contains(status) }
+    }
+
+    public private(set) var items: [Attendance] = []
+    public private(set) var error: String?
+    public private(set) var busy = false
+    @ObservationIgnored private let http: any MbotHTTP
+    @ObservationIgnored private let owner: () -> String?
+
+    package init(http: any MbotHTTP, owner: @escaping () -> String?) {
+        self.http = http
+        self.owner = owner
+    }
+
+    public func refresh() async {
+        guard let page: Page = await call("GET", ["mbot", "attendances"], nil) else { return }
+        items = page.attendances
+    }
+
+    /// Returns true once the backend accepted the meeting link.
+    @discardableResult
+    public func dispatch(url: String, instructions: String) async -> Bool {
+        let text = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = try? JSONEncoder().encode(Dispatch(meetingUrl: url.trimmingCharacters(in: .whitespacesAndNewlines), instructions: text.isEmpty ? nil : text))
+        guard let _: Attendance = await call("POST", ["mbot", "attendances"], body) else { return false }
+        await refresh()
+        return true
+    }
+
+    public func leave(_ id: String) async {
+        let _: Attendance? = await call("POST", ["mbot", "attendances", id, "leave"], Data("{}".utf8))
+        await refresh()
+    }
+
+    public func setCapture(_ id: String, paused: Bool) async {
+        let body = try? JSONEncoder().encode(["capture": paused ? "paused" : "recording"])
+        let _: Attendance? = await call("POST", ["mbot", "attendances", id, "capture"], body)
+        await refresh()
+    }
+
+    private func call<T: Decodable>(_ method: String, _ path: [String], _ body: Data?) async -> T? {
+        guard let owner = owner() else { error = String(localized: "Sign in to send your Mbot."); return nil }
+        busy = true
+        defer { busy = false }
+        do {
+            let (data, status) = try await http.mbotRequest(method, path: path, query: [], body: body, owner: owner)
+            guard (200..<300).contains(status) else {
+                let code = (try? JSONDecoder().decode(Failure.self, from: data))?.error
+                error = Self.message(code)
+                return nil
+            }
+            error = nil
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            self.error = String(localized: "Can't reach mm2t. Check your connection.")
+            return nil
+        }
+    }
+
+    private static func message(_ code: String?) -> String {
+        switch code {
+        case "unsupported_meeting_url": String(localized: "Paste a Google Meet, Zoom or Microsoft Teams meeting link.")
+        case "meeting_ended": String(localized: "This Mbot has already left the meeting.")
+        default: String(localized: "mm2t couldn't do that. Try again.")
+        }
+    }
+
+    private struct Page: Decodable { let attendances: [Attendance] }
+    private struct Dispatch: Encodable { let meetingUrl: String; let instructions: String? }
+    private struct Failure: Decodable { let error: String }
+}
+
+extension AppController {
+    /// Nil when this build has no mm2t account service.
+    public func makeMbotAttendances() -> MbotAttendances? {
+        guard let account = collabAccount else { return nil }
+        return MbotAttendances(http: account.service, owner: { account.user?.id })
+    }
+}
