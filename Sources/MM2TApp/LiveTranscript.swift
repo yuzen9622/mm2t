@@ -24,10 +24,27 @@ public final class LiveTranscript {
 
     public private(set) var status: Status = .off
     public private(set) var lines: [LiveTranscriptLine] = []
+    private var microphonePhrases: [[TimedWord]] = []
+    private var attributedThrough: TimeInterval = 0
+    public var conversationLines: [LiveTranscriptLine] {
+        lines + microphonePhrases.compactMap { words in
+            guard let first = words.first, let last = words.last else { return nil }
+            return LiveTranscriptLine(start: first.range.start, end: last.range.end, speaker: .me, text: Alignment.joined(words))
+        }
+    }
+
+    func appendMicrophone(_ words: [TimedWord]) {
+        guard status != .off else { return }
+        let pending = words.filter { $0.range.end > attributedThrough }
+        if !pending.isEmpty { microphonePhrases.append(pending) }
+    }
+
     /// Recording seconds up to the end of the last line shown; captions after it are still provisional.
     /// Not how far the audio is settled: words before that may be in no line yet.
     public private(set) var shownUntil: TimeInterval = 0
     @ObservationIgnored private var numbers: [String: Int] = [:]
+    private var captionsAreRemote = false
+    @ObservationIgnored private var matchedCaptionCache: (lastID: Int?, prefixes: [Int: Int])?
     /// Wall-clock of the recording's start and its pauses, to place recording seconds on the
     /// same clock as caption segments. A pause with no end is still going on.
     @ObservationIgnored private var startedAt: Date?
@@ -110,24 +127,119 @@ public final class LiveTranscript {
         provisional(segments: captions.segments, partial: captions.partial, partialMarks: captions.partialMarks)
     }
 
+    public struct PendingCaption: Identifiable {
+        public let id: Int
+        public let line: LiveTranscriptLine
+        public let translation: String?
+    }
+
+    /// Finished captions not yet covered by speaker attribution, including caption-only sessions.
+    public func pendingCaptions(from captions: LiveCaptions) -> [PendingCaption] {
+        guard let startedAt, let boundary = wallClock(ofRecordingSecond: shownUntil) else { return [] }
+        if captionsAreRemote, matchedCaptionCache == nil || matchedCaptionCache?.lastID != captions.segments.last?.id {
+            matchedCaptionCache = (captions.segments.last?.id, matchedPrefixes(of: captions.segments, in: lines))
+        }
+        let confirmedCaptionPrefixes = matchedCaptionCache?.prefixes ?? [:]
+        return captions.segments.compactMap { segment in
+            guard let tail = Self.tail(of: segment.text, marks: segment.marks, started: segment.started,
+                                       ended: segment.ended, after: boundary) else { return nil }
+            let remaining = segment.text.count - (confirmedCaptionPrefixes[segment.id] ?? 0)
+            let text = String(tail.suffix(min(tail.count, remaining))).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            let start = recordingSecond(at: max(boundary, segment.started), since: startedAt)
+            let end = recordingSecond(at: segment.ended, since: startedAt)
+            let line = LiveTranscriptLine(start: start, end: end, speaker: .unnamed("caption"), text: text)
+            return PendingCaption(id: segment.id, line: line,
+                                  translation: text == segment.text ? captions.shownTranslation(of: segment) : nil)
+        }
+    }
+
+    private func recordingSecond(at date: Date, since start: Date) -> TimeInterval {
+        let paused = pauses.reduce(0.0) { sum, pause in
+            sum + max(0, min(date, pause.end ?? date).timeIntervalSince(pause.start))
+        }
+        return max(0, date.timeIntervalSince(start) - paused)
+    }
+
+    public func pendingPartial(from captions: LiveCaptions) -> String {
+        guard !captions.partial.isEmpty, let boundary = wallClock(ofRecordingSecond: shownUntil) else { return "" }
+        return Self.tail(of: captions.partial, marks: captions.partialMarks, started: captions.partialMarks.first?.time,
+                         ended: .distantFuture, after: boundary) ?? ""
+    }
+
     func markUnavailable(_ reason: Reason) {
         guard status != .off else { return }
         status = .unavailable(reason)
     }
 
-    func publish(_ lines: [LiveTranscriptLine]) {
+    func publish(_ lines: [LiveTranscriptLine], covered: TimeInterval = 0, captionsAreRemote: Bool = false) {
         guard status == .listening else { return }
         // Numbers are handed out in order of first appearance in the text, not in snapshot order.
         for line in lines { if case .unnamed(let key) = line.speaker { _ = number(of: key) } }
         self.lines = lines
+        attributedThrough = max(attributedThrough, covered)
+        microphonePhrases = microphonePhrases.map { $0.filter { $0.range.end > attributedThrough } }.filter { !$0.isEmpty }
         shownUntil = max(shownUntil, lines.map(\.end).max() ?? 0)
+        self.captionsAreRemote = captionsAreRemote
+        matchedCaptionCache = nil
+    }
+
+    /// Windowed ASR can deliver an entire sentence after its audio has already been attributed.
+    /// Consume exact matches in speech order so a second, repeated sentence keeps its own bubble.
+    private func matchedPrefixes(of segments: [LiveCaptions.Segment], in lines: [LiveTranscriptLine]) -> [Int: Int] {
+        guard !segments.isEmpty, let oldest = segments.first, let startedAt else { return [:] }
+        let earliest = recordingSecond(at: oldest.started, since: startedAt) - LiveTranscriber.pieceSeconds
+        let remote = lines.filter { $0.speaker != .me && $0.end >= earliest }
+        var index = remote.startIndex
+        var offset = 0
+        var result: [Int: Int] = [:]
+        for segment in segments {
+            let start = recordingSecond(at: segment.started, since: startedAt)
+            let end = recordingSecond(at: segment.ended, since: startedAt)
+            // Short acknowledgements do not contain enough text to disambiguate delayed captions.
+            guard segment.text.count >= 12 else { continue }
+            let anchor = String(segment.text.prefix(12))
+            for candidate in index..<remote.endIndex {
+                let line = remote[candidate]
+                guard line.start <= end else { break }
+                let text = line.text.dropFirst(candidate == index ? offset : 0)
+                guard let match = text.range(of: anchor) else { continue }
+                let continues = candidate == index && offset > 0 &&
+                    text[..<match.lowerBound].allSatisfy(\.isWhitespace)
+                guard continues || line.end >= start - LiveTranscriber.pieceSeconds else { continue }
+                var remainder = segment.text[...]
+                var cursor = candidate
+                var suffix = text[match.lowerBound...]
+                while true {
+                    let common = zip(suffix, remainder).prefix(while: { $0 == $1 }).count
+                    remainder = remainder.dropFirst(common)
+                    index = cursor
+                    offset = remote[cursor].text.distance(from: remote[cursor].text.startIndex, to: suffix.startIndex) + common
+                    guard common == suffix.count, !remainder.isEmpty, cursor + 1 < remote.count,
+                          remote[cursor + 1].start <= end else { break }
+                    let next = remote[cursor + 1].text[...]
+                    let words = remainder.drop(while: \.isWhitespace)
+                    guard !words.isEmpty, next.first == words.first else { break }
+                    remainder = words
+                    cursor += 1
+                    suffix = next
+                }
+                result[segment.id] = segment.text.count - remainder.count
+                break
+            }
+        }
+        return result
     }
 
     func clear() {
         status = .off
         lines = []
+        microphonePhrases = []
+        attributedThrough = 0
         numbers = [:]
         shownUntil = 0
+        captionsAreRemote = false
+        matchedCaptionCache = nil
         startedAt = nil
         pauses = []
     }

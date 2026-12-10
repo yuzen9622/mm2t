@@ -47,6 +47,13 @@ public actor LiveTranscriber {
     private let configurationIsCurrent: @MainActor @Sendable () -> Bool
     private var invalidated = false
 
+    private var microphonePreview: (@Sendable ([TimedWord]) async -> Void)?
+
+    /// In an online meeting, display recognized microphone speech while its speaker snapshot is pending.
+    func showMicrophonePreview(_ sink: @escaping @Sendable ([TimedWord]) async -> Void) {
+        microphonePreview = sink
+    }
+
     private var nextBoundaryCheck = 0
     private var trackContext: [Track: String] = [:]
     private var audioContext: [Track: [Int16]] = [:]
@@ -94,6 +101,10 @@ public actor LiveTranscriber {
 
     /// Receives the transcript so far, with speakers, after each piece. Display only.
     public func showTranscript(_ sink: @escaping LiveRecordingProcessor.TranscriptSink) async {
+        await processing?.setTranscriptSink { lines, _ in await sink(lines) }
+    }
+
+    func showTranscript(_ sink: @escaping LiveRecordingProcessor.CoveredTranscriptSink) async {
         await processing?.setTranscriptSink(sink)
     }
 
@@ -275,6 +286,10 @@ public actor LiveTranscriber {
                 }
                 let separationSeconds = Self.seconds(since: started) - prepareSeconds - recognitionSeconds
                 commit(pieceAudio, result: result, rate: rate)
+                if !final, !isFinishing, let microphonePreview, !result.0.words.isEmpty {
+                    let micWords = echo?.droppingEcho(from: result.0.words) ?? result.0.words
+                    if !micWords.isEmpty { await microphonePreview(micWords) }
+                }
                 consecutiveFailures = 0
                 retryAfter = nil
                 Self.logger.info("event=live_piece elapsed_seconds=\(Self.seconds(since: started), privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public) prepare_seconds=\(prepareSeconds, privacy: .public) recognition_seconds=\(recognitionSeconds, privacy: .public) separation_seconds=\(separationSeconds, privacy: .public) final=\(final, privacy: .public)")
@@ -350,8 +365,11 @@ public actor LiveTranscriber {
     /// Give Breeze a complete phrase when possible. A pause must be shared by both tracks.
     /// In a noisy room use Silero to distinguish background noise from continuing speech.
     private func speechBoundary(_ whisper: WhisperCpp?, available: Int, remoteFrames: Int, rate: Int, final: Bool) async throws -> Int? {
-        let start = cut + 30 * rate
-        let limit = cut + 40 * rate
+        // On-device call transcription can publish microphone phrases at natural pauses.
+        // Keep the longer context for saved recordings and metered requests.
+        let previews = !final && microphonePreview != nil && chain.routes.first?.source == .local
+        let start = cut + (previews ? 4 : 30) * rate
+        let limit = cut + (previews ? 12 : 40) * rate
         let stop = min(available, limit)
         guard stop >= start + rate / 2 else { return final ? available : nil }
         guard final || stop >= nextBoundaryCheck else { return nil }

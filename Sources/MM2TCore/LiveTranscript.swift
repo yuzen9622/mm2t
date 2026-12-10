@@ -15,14 +15,16 @@ public struct LiveTranscriptLine: Identifiable, Equatable, Sendable {
     public let id: Int
     public let start: TimeInterval
     public let speaker: Speaker
+    public let appearance: SpeakerAppearance?
     /// Where its last word ends, in recording seconds.
     public let end: TimeInterval
     public let text: String
 
-    public init(start: TimeInterval, end: TimeInterval? = nil, speaker: Speaker, text: String) {
+    public init(start: TimeInterval, end: TimeInterval? = nil, speaker: Speaker, text: String, appearance: SpeakerAppearance? = nil) {
         id = Int((start * 1000).rounded())
         self.start = start
         self.end = max(end ?? start, start)
+        self.appearance = appearance
         self.speaker = speaker
         self.text = text
     }
@@ -33,9 +35,11 @@ extension MeetingProcessingPipeline {
     /// transcript must cover no more than the diarization has settled.
     public func liveTranscript(transcription: Transcription, diarizations: [Track: Diarization], echo: EchoProfile?,
                                metadata: MeetingMetadata, audioURLs: [Track: URL], micEnergy: SpeechEnergy?) async -> [LiveTranscriptLine] {
-        let draft = await recordingDraft(transcription: transcription, diarizations: diarizations, echo: echo,
-                                         metadata: metadata, highlights: [], audioURLs: audioURLs, micEnergy: micEnergy)
-        let names = await voiceprints.names()
+        let draft = await attributedRecording(transcription: transcription, diarizations: diarizations, echo: echo,
+                                              metadata: metadata, highlights: [], audioURLs: audioURLs, micEnergy: micEnergy)
+        let people = await voiceprints.allPersons()
+        let directory = SpeakerAppearanceDirectory(people)
+        let names = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
         return draft.utterances.map { utterance in
             let id = draft.resolve(utterance.speaker)
             let speaker: LiveTranscriptLine.Speaker
@@ -46,7 +50,8 @@ extension MeetingProcessingPipeline {
             } else {
                 speaker = .unnamed(id.rawValue)
             }
-            return LiveTranscriptLine(start: utterance.range.start, end: utterance.range.end, speaker: speaker, text: utterance.text)
+            return LiveTranscriptLine(start: utterance.range.start, end: utterance.range.end, speaker: speaker, text: utterance.text,
+                                      appearance: directory.appearance(for: id, in: draft))
         }
     }
 }

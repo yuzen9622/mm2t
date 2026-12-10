@@ -234,11 +234,15 @@ public final class AppController {
                         (try? credentialKinds.map { try credentials.read($0) }) == initialCredentials
                 }
                 let processing: LiveRecordingProcessor?
-                let diarizer = pipeline?.diarizer ?? catalog.localSpeakerModels()?.diarizer
-                if let factory = diarizer as? any StreamingDiarizerFactory,
+                // A missing summary provider must not prevent matching a previously labelled voice.
+                let speakerPipeline: MeetingProcessingPipeline?
+                if let pipeline { speakerPipeline = pipeline }
+                else if case .ready(let speakers) = pipelineSetup.speakerSeparationPipeline() { speakerPipeline = speakers }
+                else { speakerPipeline = nil }
+                if let factory = speakerPipeline?.diarizer as? any StreamingDiarizerFactory,
                    let session = try? await factory.makeStreamingSession() {
-                    processing = LiveRecordingProcessor(pipeline: pipeline, session: session,
-                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: current.summaryService != .mm2t, originalMic: mic,
+                    processing = LiveRecordingProcessor(pipeline: speakerPipeline, session: session,
+                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: pipeline != nil && current.summaryService != .mm2t, originalMic: mic,
                         configurationIsCurrent: configurationIsCurrent)
                 } else { processing = nil }
                 let names = await voiceprints.spokenNames()

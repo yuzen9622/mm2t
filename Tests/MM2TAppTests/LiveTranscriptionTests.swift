@@ -85,6 +85,19 @@ private actor ConfigurationSpeakerSession: StreamingDiarizationSession {
         #expect(result.remote.words.map(\.range.start) == [0, 34.65])
     }
 
+    @Test func onlineLocalMicPreviewsTheOpeningPhraseWhileTheRemoteTrackIsSilent() async throws {
+        let files = try recording(mic: Self.tone(9, quietEnds: [6]), remote: Array(repeating: 0, count: 9 * Self.rate))
+        let stt = PieceSTT()
+        let live = LiveTranscriber(mic: files.mic, remote: files.remote, chain: TranscriptionChain([.init(.local, stt)]),
+                                   hints: [], scratch: files.directory.appending(path: "pieces"))
+        let previews = Box<[TimedWord]>([])
+        await live.showMicrophonePreview { previews.set($0) }
+        await live.advance()
+        #expect(!previews.get.isEmpty)
+        #expect(await live.transcribedSeconds < 9)
+        #expect(stt.files.get.count == 1)
+    }
+
     @Test func movingTheWAVDoesNotRestartAnInMemoryLocalDecode() async throws {
         let files = try recording(mic: Self.tone(42), remote: Array(repeating: 0, count: 42 * Self.rate))
         let stt = HeldTrackSTT()

@@ -62,7 +62,7 @@ private final class Lines: @unchecked Sendable {
         let session = TwoVoiceSession(turns: [.me: [("S1", 1, 5), ("S2", 6, 10)]])
         let (processor, mic, remote) = try await processor(session: session)
         let sink = Lines()
-        await processor.setTranscriptSink { sink.add($0) }
+        await processor.setTranscriptSink { lines, _ in sink.add(lines) }
         await processor.append(mic: mic, remote: remote, range: 0..<40 * 16_000)
         let words = [TimedWord("大家好", 1, 3), TimedWord("我先報告", 6, 8)]
         await processor.updateTranscript(transcription(me: words), manifest: manifest)
@@ -82,7 +82,7 @@ private final class Lines: @unchecked Sendable {
         let session = TwoVoiceSession(turns: [.remote: [("R1", 0, 12)]])
         let (processor, mic, remote) = try await processor(session: session)
         let sink = Lines()
-        await processor.setTranscriptSink { sink.add($0) }
+        await processor.setTranscriptSink { lines, _ in sink.add(lines) }
         await processor.append(mic: mic, remote: remote, range: 0..<40 * 16_000)
         await processor.updateTranscript(transcription(remote: [TimedWord("請看第一頁", 2, 4)]), manifest: manifest)
         #expect(await eventually { sink.latest?.count == 1 })
@@ -95,7 +95,7 @@ private final class Lines: @unchecked Sendable {
         let session = TwoVoiceSession(turns: [.remote: [("R1", 0, 30)]])
         let (processor, mic, remote) = try await processor(session: session)
         let sink = Lines()
-        await processor.setTranscriptSink { sink.add($0) }
+        await processor.setTranscriptSink { lines, _ in sink.add(lines) }
         await processor.append(mic: mic, remote: remote, range: 0..<10 * 16_000)
         await processor.updateTranscript(transcription(remote: [TimedWord("已處理", 1, 3), TimedWord("尚未處理", 20, 22)]), manifest: manifest)
         #expect(await eventually { sink.latest != nil })
@@ -103,11 +103,23 @@ private final class Lines: @unchecked Sendable {
         await processor.finish()
     }
 
+    @Test func theCurrentTurnAppearsAsSoonAsItsAudioHasBeenAttributed() async throws {
+        let session = TwoVoiceSession(turns: [.remote: [("R1", 0, 10)]])
+        let (processor, mic, remote) = try await processor(session: session)
+        let sink = Lines()
+        await processor.setTranscriptSink { lines, _ in sink.add(lines) }
+        await processor.append(mic: mic, remote: remote, range: 0..<10 * 16_000)
+        let word = TimedWord("Friday", 9, 9.9)
+        await processor.updateTranscript(transcription(remote: [word]), manifest: manifest)
+        #expect(await eventually { sink.latest?.first?.text == "Friday" })
+        await processor.finish()
+    }
+
     @Test func aStoppedProcessorPublishesNothingMore() async throws {
         let session = TwoVoiceSession(turns: [.remote: [("R1", 0, 12)]])
         let (processor, mic, remote) = try await processor(session: session)
         let sink = Lines()
-        await processor.setTranscriptSink { sink.add($0) }
+        await processor.setTranscriptSink { lines, _ in sink.add(lines) }
         await processor.append(mic: mic, remote: remote, range: 0..<40 * 16_000)
         await processor.finish()
         await processor.updateTranscript(transcription(remote: [TimedWord("太晚", 2, 4)]), manifest: manifest)
@@ -170,6 +182,56 @@ private final class Lines: @unchecked Sendable {
         let segments = [segment(0, "舊的", 30, 38), segment(1, "跨界", 38, 42), segment(2, "新的", 45, 50)]
         #expect(transcript.provisional(segments: segments, partial: "") == "跨界新的")
         #expect(transcript.provisional(segments: segments, partial: "還在說") == "跨界新的還在說")
+    }
+
+    @Test func onlineMicrophoneWordsAppearUntilSpeakerAttributionCoversTheirAudio() {
+        let transcript = LiveTranscript()
+        transcript.begin()
+        transcript.appendMicrophone([TimedWord("Hello", 1, 2), TimedWord("everyone", 3, 4)])
+        #expect(transcript.conversationLines.map(\.text) == ["Hello everyone"])
+        #expect(transcript.conversationLines.first?.speaker == .me)
+        transcript.publish([.init(start: 1, end: 2, speaker: .person("Alex"), text: "Hello")], covered: 2.5)
+        #expect(transcript.conversationLines.map(\.text) == ["Hello", "everyone"])
+        transcript.publish([], covered: 4)
+        transcript.appendMicrophone([TimedWord("late", 1, 2)])
+        #expect(transcript.conversationLines.isEmpty)
+        transcript.begin()
+        transcript.appendMicrophone([TimedWord("New meeting", 0, 1)])
+        #expect(transcript.conversationLines.map(\.text) == ["New meeting"])
+    }
+
+    @Test func delayedRemoteCaptionsYieldToNamedTextAndKeepOnlyTheUnconfirmedTail() {
+        let time = Box(Self.t0.addingTimeInterval(29))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.final("The library opens at nine."))
+        time.set(Self.t0.addingTimeInterval(60))
+        transcript.publish([.init(start: 5, end: 26, speaker: .person("Alex Chen"),
+                                  text: "The library opens at nine. We have twenty seats available.")],
+                           captionsAreRemote: true)
+        #expect(transcript.pendingCaptions(from: captions).isEmpty)
+        captions.receive(.final("We have twenty seats available. Who will handle the waiting list?"))
+        #expect(transcript.pendingCaptions(from: captions).map(\.line.text) == ["Who will handle the waiting list?"])
+        transcript.publish([.init(start: 5, end: 26, speaker: .person("Alex Chen"),
+                                  text: "The library opens at nine. We have twenty seats available. Who"),
+                            .init(start: 27, end: 35, speaker: .person("Alex Chen"), text: "will handle the waiting list?")],
+                           captionsAreRemote: true)
+        #expect(transcript.pendingCaptions(from: captions).isEmpty)
+    }
+
+    @Test func oneAttributedSentenceCannotConsumeTwoIdenticalCaptions() {
+        let time = Box(Self.t0.addingTimeInterval(22))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let phrase = "Please send the list."
+        captions.receive(.final(phrase))
+        time.set(Self.t0.addingTimeInterval(25))
+        captions.receive(.final(phrase))
+        transcript.publish([.init(start: 12, end: 20, speaker: .person("Alex Chen"), text: phrase)],
+                           captionsAreRemote: true)
+        #expect(transcript.pendingCaptions(from: captions).map(\.id) == [1])
     }
 
     @Test func pausedTimeDoesNotCountAsRecordedTime() {

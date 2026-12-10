@@ -357,8 +357,15 @@ public final class CaptureController {
                     return
                 }
                 self?.live = live
+                if target.mode == .online {
+                    await live.showMicrophonePreview { [weak self] words in
+                        await self?.previewMicrophone(words, meeting: recordingID)
+                    }
+                }
                 if await live.canShowTranscript {
-                    await live.showTranscript { [weak self] lines in await self?.transcript.publish(lines) }
+                    await live.showTranscript { [weak self] lines, covered in
+                        await self?.publishTranscript(lines, covered: covered, for: target, meeting: recordingID)
+                    }
                 } else {
                     self?.transcript.markUnavailable(.speakers)
                 }
@@ -479,6 +486,16 @@ public final class CaptureController {
         }
         collaboration = nil
         return closingCollaboration
+    }
+
+    private func previewMicrophone(_ words: [TimedWord], meeting: MeetingID) {
+        guard recordingID == meeting, state.isCapturing else { return }
+        transcript.appendMicrophone(words)
+    }
+
+    private func publishTranscript(_ lines: [LiveTranscriptLine], covered: TimeInterval, for target: RecordingTarget, meeting: MeetingID) {
+        guard recordingID == meeting, state.isCapturing else { return }
+        transcript.publish(lines, covered: covered, captionsAreRemote: target.mode != .inPerson)
     }
 
     /// Finishes both tracks, moves them into the library and hands the meeting to processing.

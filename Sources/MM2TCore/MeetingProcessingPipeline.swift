@@ -74,12 +74,8 @@ public struct MeetingProcessingPipeline: Sendable {
     public func recordingDraft(transcription: Transcription, diarizations: [Track: Diarization],
                                echo: EchoProfile?, metadata: MeetingMetadata, highlights: [Highlight],
                                audioURLs: [Track: URL] = [:], micEnergy: SpeechEnergy? = nil) async -> Meeting {
-        var meeting = Meeting(id: MeetingID(), metadata: metadata,
-                              audio: RecordingAudio(micFile: "mic.wav", remoteFile: "remote.wav"), highlights: highlights)
-        meeting.transcription = Transcription(me: transcription.me.inTraditionalChinese, remote: transcription.remote.inTraditionalChinese)
-        await diarize(&meeting, recorded: diarizations, echo: echo, audioURLs: audioURLs, micEnergy: micEnergy)
-        await matchVoiceprints(&meeting)
-        align(&meeting)
+        var meeting = await attributedRecording(transcription: transcription, diarizations: diarizations,
+            echo: echo, metadata: metadata, highlights: highlights, audioURLs: audioURLs, micEnergy: micEnergy)
         // A continuing speaker may extend the last utterance. Only a closed prefix is offered
         // to rolling summaries, so the next snapshot can refer to exactly the same source IDs.
         var closedThrough = max(0, metadata.duration - Alignment.maxPause)
@@ -91,6 +87,19 @@ public struct MeetingProcessingPipeline: Sendable {
         // express how far background work has caught up during a quiet part of the meeting.
         meeting.metadata.duration = closedThrough
         meeting.status = .pending(next: .inferNames)
+        return meeting
+    }
+
+    /// The live chat can display the latest matched speaker while that turn is still growing.
+    func attributedRecording(transcription: Transcription, diarizations: [Track: Diarization],
+                             echo: EchoProfile?, metadata: MeetingMetadata, highlights: [Highlight],
+                             audioURLs: [Track: URL], micEnergy: SpeechEnergy?) async -> Meeting {
+        var meeting = Meeting(id: MeetingID(), metadata: metadata,
+                              audio: RecordingAudio(micFile: "mic.wav", remoteFile: "remote.wav"), highlights: highlights)
+        meeting.transcription = Transcription(me: transcription.me.inTraditionalChinese, remote: transcription.remote.inTraditionalChinese)
+        await diarize(&meeting, recorded: diarizations, echo: echo, audioURLs: audioURLs, micEnergy: micEnergy)
+        await matchVoiceprints(&meeting)
+        align(&meeting)
         return meeting
     }
 

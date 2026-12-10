@@ -59,7 +59,8 @@ public actor LiveRecordingProcessor {
     private var checkpointAudioSeconds: TimeInterval = 0
     private var diarizedSeconds: TimeInterval = 0
     public typealias TranscriptSink = @Sendable ([LiveTranscriptLine]) async -> Void
-    private var transcriptSink: TranscriptSink?
+    typealias CoveredTranscriptSink = @Sendable ([LiveTranscriptLine], TimeInterval) async -> Void
+    private var transcriptSink: CoveredTranscriptSink?
     private var transcriptTask: Task<Void, Never>?
     private var pendingTranscript: CheckpointRequest?
 
@@ -157,7 +158,7 @@ public actor LiveRecordingProcessor {
     /// Whether speakers can be attributed while recording: the same pipeline that attaches them afterwards.
     nonisolated var canShowTranscript: Bool { pipeline != nil }
 
-    func setTranscriptSink(_ sink: TranscriptSink?) { transcriptSink = sink }
+    func setTranscriptSink(_ sink: CoveredTranscriptSink?) { transcriptSink = sink }
 
     /// Hands the newest words and the speakers settled so far to the sink without delaying the next piece.
     /// Only the latest request is kept; a failure leaves the lines already shown.
@@ -183,7 +184,7 @@ public actor LiveRecordingProcessor {
             let lines = await pipeline.liveTranscript(transcription: prefix, diarizations: snapshot.diarizations, echo: echo,
                                                       metadata: metadata, audioURLs: audioURLs, micEnergy: micEnergy.energy)
             guard !isFinishing, !failed, !Task.isCancelled else { return }
-            await sink(lines)
+            await sink(lines, covered)
         }
     }
 
