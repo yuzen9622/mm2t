@@ -42,7 +42,7 @@ struct OnboardingGlow: ViewModifier {
     }
 }
 
-/// Only this overlay observes the microphone meter, leaving the window content out of its updates.
+/// The capsule reacts to either track, including recordings with only system audio.
 struct RecordingGlow: View {
     let capture: CaptureController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,7 +71,7 @@ struct RecordingGlow: View {
                     if !Task.isCancelled { paused = true }
                 }
             }
-            .onChange(of: active ? capture.meters.me.meter() : 0, initial: true) { _, level in scene.inputLevel = level }
+            .onChange(of: active ? max(capture.meters.me.meter(), capture.meters.remote.meter()) : 0, initial: true) { _, level in scene.inputLevel = level }
             .onChange(of: reduceMotion, initial: true) { _, reduced in scene.reduceMotion = reduced }
             .onChange(of: scheme, initial: true) { _, scheme in
                 scene.dark.floatValue = scheme == .dark ? 1 : 0

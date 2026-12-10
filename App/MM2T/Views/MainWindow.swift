@@ -112,6 +112,7 @@ enum ContentColumn {
 
 struct MainWindow: View {
     let app: AppController
+    @State private var liveSidebarCollapsed = true
     @State private var choosingRecording = false
     @State private var importingRecording = false
     @State private var importError: String?
@@ -173,9 +174,6 @@ struct MainWindow: View {
                     .clipped()
                     .transition(arrival)
             }
-        }
-        .overlay {
-            if stage == .app { RecordingGlow(capture: app.capture) }
         }
         .foregroundStyle(Palette.text)
         .font(Typo.body)
@@ -271,7 +269,7 @@ struct MainWindow: View {
 
     @ViewBuilder private var appContent: some View {
         let navigation = MainNavigation.shared
-        let collapsed = navigation.sidebarCollapsed
+        let collapsed = showsLive ? liveSidebarCollapsed : navigation.sidebarCollapsed
         Group {
             HStack(spacing: 0) {
                 if !collapsed {
@@ -287,7 +285,7 @@ struct MainWindow: View {
                     Group {
                         if showsLive {
                             LivePage(app: app, collapse: { navigation.liveOpen = false })
-                                .environment(\.headerLeadingInset, collapsed ? Self.collapsedChromeEnd - 24 : 0)
+                                .environment(\.headerLeadingInset, collapsed ? Self.trafficLightsEnd + 32 + 12 - 24 : 0)
                                 .entrance(from: .bottom, distance: 12)
                         } else {
                             content
@@ -309,12 +307,14 @@ struct MainWindow: View {
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     if collapsed {
-                        IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { navigation.sidebarCollapsed = false }
-                        CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
-                                            action: recordOrOpenLive)
-                            .transition(.opacity)
+                        IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { setSidebarCollapsed(false) }
+                        if !showsLive {
+                            CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
+                                                action: recordOrOpenLive)
+                                .transition(.opacity)
+                        }
                     } else {
-                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { navigation.sidebarCollapsed = true }
+                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { setSidebarCollapsed(true) }
                     }
                 }
                 .padding(.leading, Self.trafficLightsEnd)
@@ -405,6 +405,11 @@ struct MainWindow: View {
                 navigation.searchOpen = false
             }
         }
+    }
+
+    private func setSidebarCollapsed(_ collapsed: Bool) {
+        if showsLive { liveSidebarCollapsed = collapsed }
+        else { MainNavigation.shared.sidebarCollapsed = collapsed }
     }
 
     private func recordOrOpenLive() {

@@ -1,22 +1,152 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Source language" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來源語言"
+          }
+        }
+      }
+    },
+    "Couldn’t update meeting guidance." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法更新會中提示。"
+          }
+        }
+      }
+    },
+    "Set up a summary model to get meeting guidance." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先設定摘要模型，以取得會中提示。"
+          }
+        }
+      }
+    },
+    "No open questions right now." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前沒有待回應的問題。"
+          }
+        }
+      }
+    },
+    "Reading the conversation…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在整理對話…"
+          }
+        }
+      }
+    },
+    "Waiting for a participant to speak…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待其他人發言…"
+          }
+        }
+      }
+    },
+    "Guidance needs a live transcript." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會中提示需要即時逐字稿。"
+          }
+        }
+      }
+    },
+    "Follow-up question" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以追問"
+          }
+        }
+      }
+    },
+    "Suggested reply" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建議回覆"
+          }
+        }
+      }
+    },
+    "Meeting guidance" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會中提示"
+          }
+        }
+      }
+    },
+    "Live translation" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時翻譯"
+          }
+        }
+      }
+    },
+    "Recognizing…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "辨識中…"
+          }
+        }
+      }
+    },
+    "Speaker" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaker"
+          }
+        }
+      }
+    },
+    "Live" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時"
+          }
+        }
+      }
+    },
     "Live transcript" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "即時轉錄"
-          }
-        }
-      }
-    },
-    "Speaker %lld" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "說話者 %lld"
           }
         }
       }

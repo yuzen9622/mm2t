@@ -112,6 +112,14 @@ public final class AppController {
 
     public let collabAccount: CollabAccount?
 
+    public func updateLiveGuidance(for lines: [LiveTranscriptLine]) async {
+        let transcript = capture.transcript
+        guard capture.state.isCapturing else { return }
+        await transcript.guidance.refresh(lines) { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
+            try pipelineSetup.buildLLM(settings.settings, accountURL: url)
+        }
+    }
+
     public func makeAssistant() -> AssistantModel {
         AssistantModel(engine: AssistantEngine(library: library, index: searchIndex, voiceprints: voiceprints, folders: folders,
                                                todos: { [todoStatus] in await todoStatus.snapshot }),
@@ -262,14 +270,15 @@ public final class AppController {
             },
             makeCaptions: { captions, meeting in
                 let current = settings.settings
-                guard current.liveCaptions, let provider = pipelineSetup.buildCaptions(
+                // The meeting page can translate settled turns even with streaming captions off.
+                captions.translationSession = meeting
+                await captions.configureTranslation(settings: current, catalog: catalog)
+                guard !Task.isCancelled, current.liveCaptions, let provider = pipelineSetup.buildCaptions(
                     current, accountURL: accountURL,
                     hostedCaptionsAllowed: account?.plan?.name != "free",
                     hostedMeeting: current.transcriptionService == .mm2t ? meeting.description : nil
                 ) else { return nil }
                 captions.timer?.log("caption_provider_built")
-                captions.translationSession = meeting
-                await captions.configureTranslation(settings: current, catalog: catalog)
                 captions.timer?.log("caption_translation_configured")
                 let names = await voiceprints.spokenNames()
                 captions.timer?.log("caption_names_loaded")
@@ -504,6 +513,13 @@ public final class AppController {
         settings.settings.captionTranslation = choice
         setup.refreshTranslation()
         await refreshCaptionTranslation(preparingModels: choice != .off)
+    }
+
+    public func setLiveTranslationSource(_ source: CaptionLanguage?, for meeting: MeetingID) async {
+        let captions = capture.captions
+        guard captions.translationSession == meeting, captions.sourceOverride != source else { return }
+        captions.sourceOverride = source
+        await refreshCaptionTranslation(preparingModels: false)
     }
 
     public func appleCaptionModelReady(for target: CaptionTarget, meeting: MeetingID?) async {

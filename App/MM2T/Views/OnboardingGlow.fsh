@@ -100,5 +100,7 @@ vec4 waveField(vec2 p, vec2 extent, float clock, float darkMode, vec2 cursor, fl
 
 void main() {
   vec2 p = vec2(v_tex_coord.x, 1.0 - v_tex_coord.y) * size;
-  gl_FragColor = waveField(p, size, time, dark, pointer, highlight, perimeter, driftOffset, audio);
+  // Fit the same recording swells and halftone into the shorter control bar.
+  float scale = perimeter > 0.5 ? max(1.0, 96.0 / max(size.y, 1.0)) : 1.0;
+  gl_FragColor = waveField(p * scale, size * scale, time, dark, pointer, highlight, perimeter, driftOffset, audio);
 }

@@ -21,6 +21,7 @@ struct TranslationEnableRow: View {
 struct CaptionTranslationRow: View {
     let app: AppController
     var setupMeeting: MeetingID?
+    var inlineTarget = false
     private var showsTargets: Bool { setupMeeting != nil || app.settings.settings.translationEnabled }
     @State private var appleLanguages: [AppleCaptionLanguage]?
     @State private var refresh = 0
@@ -35,6 +36,18 @@ struct CaptionTranslationRow: View {
     private var choice: CaptionTranslation { app.settings.settings.captionTranslation }
 
     var body: some View {
+        Group {
+            if inlineTarget { targetPicker } else { settingsRows }
+        }
+        .task(id: CatalogRequest(engine: showsTargets ? engine : nil, revision: refresh)) {
+            if showsTargets && engine == .apple { await loadAppleLanguages() } else { appleLanguages = nil }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if engine == .apple { refresh += 1 }
+        }
+    }
+
+    private var settingsRows: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Translation model")
@@ -54,16 +67,7 @@ struct CaptionTranslationRow: View {
                 HStack {
                     Text("Translate captions")
                     Spacer()
-                    Dropdown(label: "Translate captions", options: targetOptions,
-                             selection: Binding(get: { choice }, set: { new in
-                                 Task {
-                                     await app.setCaptionTranslation(new, forRecording: setupMeeting)
-                                     if engine == .apple, choice == new { appleRequest = new == .off ? nil : UUID() }
-                                 }
-                             }),
-                             placeholder: engine == .apple && appleLanguages == nil ? String(localized: "Checking…") : String(localized: "Unavailable"),
-                             showsSelectedLeading: false)
-                        .disabled(engine == .apple && (appleLanguages == nil || !AppleCaptionTranslator.isAvailable))
+                    targetPicker
                 }
             }
             if engine == .apple {
@@ -90,12 +94,25 @@ struct CaptionTranslationRow: View {
                 modelDownload
             }
         }
-        .task(id: CatalogRequest(engine: showsTargets ? engine : nil, revision: refresh)) {
-            if showsTargets && engine == .apple { await loadAppleLanguages() } else { appleLanguages = nil }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if engine == .apple { refresh += 1 }
-        }
+    }
+
+    private var targetPicker: some View {
+        Dropdown(label: "Translate captions", options: targetOptions,
+                 selection: Binding(get: { choice }, set: { new in
+                     Task {
+                         await app.setCaptionTranslation(new, forRecording: setupMeeting)
+                         if engine == .apple, choice == new {
+                             appleRequest = new == .off ? nil : UUID()
+                             if inlineTarget, let setupMeeting, let target = new.target,
+                                appleLanguages?.first(where: { $0.target == target })?.missingSources.isEmpty == false {
+                                 MainNavigation.shared.openTranslationSettings(for: setupMeeting)
+                             }
+                         }
+                     }
+                 }),
+                 placeholder: engine == .apple && appleLanguages == nil ? String(localized: "Checking…") : String(localized: "Unavailable"),
+                 showsSelectedLeading: false)
+            .disabled(engine == .apple && (appleLanguages == nil || !AppleCaptionTranslator.isAvailable))
     }
 
     private var engineOptions: [DropdownOption<CaptionEngine>] {

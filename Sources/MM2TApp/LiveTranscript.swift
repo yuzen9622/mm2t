@@ -50,6 +50,8 @@ public final class LiveTranscript {
     @ObservationIgnored private var startedAt: Date?
     @ObservationIgnored private var pauses: [(start: Date, end: Date?)] = []
 
+    public let guidance = LiveGuidance()
+
     public init() {}
 
     /// "Speaker n" for a voice nobody matched. Numbers follow first appearance and never change
@@ -232,6 +234,7 @@ public final class LiveTranscript {
     }
 
     func clear() {
+        guidance.reset()
         status = .off
         lines = []
         microphonePhrases = []

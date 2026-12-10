@@ -68,8 +68,22 @@ public final class LiveCaptions {
     @ObservationIgnored private var partialStarted: Date?
     @ObservationIgnored private var fixedTranslationSource: CaptionLanguage?
     @ObservationIgnored private var translation: LiveTranslation?
-    @ObservationIgnored private var translationRevision = UUID()
+    public private(set) var translationRevision = UUID()
+    /// Keyed by the actual utterance, since new snapshots can revise a line at the same time.
+    public private(set) var lineTranslations: [String: String] = [:]
+    public func translateLines(_ lines: [LiveTranscriptLine]) async {
+        guard let translation else { return }
+        for line in lines.reversed() {
+            guard !Task.isCancelled, self.translation === translation else { return }
+            guard lineTranslations[line.text] == nil else { continue }
+            if let result = await translation.translatedLine(line.text), !Task.isCancelled, self.translation === translation {
+                lineTranslations[line.text] = result
+            }
+        }
+    }
+
     public internal(set) var translationSession: MeetingID?
+    public internal(set) var sourceOverride: CaptionLanguage?
     @ObservationIgnored var translationOverride: Bool?
     public private(set) var preparingTranslation = false
 
@@ -149,12 +163,14 @@ public final class LiveCaptions {
         isBarHidden = false
         translationSession = nil
         translationOverride = nil
+        sourceOverride = nil
         resetTranslation()
     }
 
     // MARK: Translation
 
     private func resetTranslation() {
+        lineTranslations = [:]
         translationRevision = UUID()
         preparingTranslation = false
         translation?.stop()
@@ -180,10 +196,11 @@ public final class LiveCaptions {
         defer { if revision == translationRevision { preparingTranslation = false } }
         guard wantsTranslation, let target else { return }
         let engine = settings.captionEngine
-        guard let translator = await catalog.captionTranslator(for: target, engine: engine, source: nil),
+        let source = sourceOverride
+        guard let translator = await catalog.captionTranslator(for: target, engine: engine, source: source),
               revision == translationRevision, !Task.isCancelled else { return }
         timer?.log("caption_translator_ready")
-        translate(with: translator, to: target, engine: engine)
+        translate(with: translator, to: target, engine: engine, source: source)
         translation?.partialChanged()
     }
 

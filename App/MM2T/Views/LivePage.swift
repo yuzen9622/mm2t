@@ -11,6 +11,8 @@ struct LivePage: View {
     @State private var selected = Tab.shared
     private enum Tab: CaseIterable { case shared, transcript }
     @State private var follow = AssistantFollowScroll()
+    @State private var showsGuidance = false
+    @State private var retry = 0
 
     @Environment(\.headerLeadingInset) private var headerLeadingInset
 
@@ -41,6 +43,7 @@ struct LivePage: View {
                     .padding(.horizontal, 24)
                     .padding(.bottom, 10)
                     CollabHostView(page: .shared, url: room.hostUrl).id(room.roomId)
+                    controls
                 } else {
                     transcriptBody
                 }
@@ -53,122 +56,171 @@ struct LivePage: View {
         .onChange(of: MainNavigation.shared.collaborationRequest) { selected = .shared }
     }
 
-    @ViewBuilder private var transcriptBody: some View {
+    private var captions: LiveCaptions { capture.captions }
+
+    private var transcriptBody: some View {
+        GeometryReader { geometry in
+            let compact = geometry.size.width < 660
+            HStack(spacing: 16) {
+                VStack(spacing: 0) {
+                    if compact {
+                        HStack {
+                            Spacer()
+                            PillButton("Meeting guidance", icon: "messages") { showsGuidance = true }
+                                .popover(isPresented: $showsGuidance) { guidance.frame(width: 300, height: 360).padding(12) }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    conversation
+                    controls
+                }
+                if !compact {
+                    guidance
+                        .frame(width: min(320, geometry.size.width * 0.31))
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 12)
+                }
+            }
+        }
+        .task(id: GuidanceRequest(lines: guidanceLines, retry: retry)) {
+            await app.updateLiveGuidance(for: guidanceLines)
+        }
+        .task(id: TranslationRequest(lines: linesToTranslate, revision: captions.translationRevision, target: captions.translationTarget)) {
+            if captions.translationTarget != nil { await captions.translateLines(linesToTranslate) }
+        }
+    }
+
+    // For a call the caption stream is the remote track. In a room it may also contain
+    // my voice, so only the speaker-attributed turns are eligible for guidance.
+    private var remoteCaptions: Bool {
+        guard let target = capture.state.target else { return false }
+        return target.mode != .inPerson
+    }
+    private var guidanceLines: [LiveTranscriptLine] {
+        let pending = remoteCaptions ? transcript.pendingCaptions(from: captions).suffix(12).map(\.line) : []
+        return Array((transcript.lines.suffix(12) + pending).suffix(12))
+    }
+
+    private var linesToTranslate: [LiveTranscriptLine] {
+        guard captions.translationTarget != nil else { return [] }
+        let pending = transcript.pendingCaptions(from: captions).filter {
+            $0.translation == nil && !captions.awaitingTranslation.contains($0.id)
+        }
+        return transcript.conversationLines + pending.map(\.line)
+    }
+
+    private struct GuidanceRequest: Equatable { let lines: [LiveTranscriptLine], retry: Int }
+    private struct TranslationRequest: Equatable {
+        let lines: [LiveTranscriptLine], revision: UUID, target: CaptionTarget?
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text(verbatim: capture.state.target?.name ?? String(localized: "Recording"))
+                .font(Typo.body).foregroundStyle(Palette.secondary).lineLimit(1)
+            Icon("chevron-right", size: 12).foregroundStyle(Palette.muted)
+            Text("Live").font(Typo.bodyStrong)
+            Spacer(minLength: 4)
+            if let meeting = captions.translationSession {
+                HStack(spacing: 5) {
+                    Toggle("Live translation", isOn: Binding(
+                        get: { captions.translationTarget != nil || captions.preparingTranslation },
+                        set: { _ in Task { if await app.toggleLiveTranslation() { MainNavigation.shared.openTranslationSettings(for: meeting) } } }
+                    ))
+                    .toggleStyle(.switch).controlSize(.small).fixedSize()
+                    .accessibilityLabel("Live translation")
+                    Dropdown(label: "Source language", options: [
+                        DropdownOption(id: nil, title: String(localized: "Automatic")),
+                        DropdownOption(id: CaptionLanguage.traditionalChinese, title: CaptionTarget.traditionalChinese.name),
+                        DropdownOption(id: CaptionLanguage.english, title: CaptionTarget.english.name)
+                    ], selection: Binding(get: { captions.sourceOverride }, set: { source in
+                        Task { await app.setLiveTranslationSource(source, for: meeting) }
+                    }))
+                    Image(systemName: "arrow.right").foregroundStyle(Palette.secondary).accessibilityHidden(true)
+                    CaptionTranslationRow(app: app, setupMeeting: meeting, inlineTarget: true)
+                }
+                .font(Typo.caption)
+                .disabled(!capture.state.isCapturing)
+            }
+            IconButton("Collapse to Capsule", icon: "arrows-diagonal-minimize-2", action: collapse)
+        }
+        .padding(.horizontal, 16)
+        .padding(.leading, headerLeadingInset + 8)
+        .frame(height: 60)
+        .zIndex(1)
+    }
+
+    @ViewBuilder private var conversation: some View {
         switch transcript.status {
         case .off:
-            EmptyView()
-        case .unavailable(let reason):
-            Group {
+            Spacer()
+        case .unavailable(let reason) where transcript.conversationLines.isEmpty && (!captions.isActive || captions.segments.isEmpty && captions.partial.isEmpty):
+            VStack(spacing: 8) {
+                Icon("messages", size: 28)
                 switch reason {
                 case .transcription: Text("Live transcript isn’t available with the current transcription service.")
                 case .speakers: Text("Live transcript needs the speaker separation model.")
                 }
             }
-            .foregroundStyle(Palette.secondary)
-            .padding(.horizontal, 24)
-        case .listening:
-            if transcript.lines.isEmpty, tail.isEmpty { listeningPlaceholder } else { transcriptLines }
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            switch capture.state {
-            case .starting:
-                Text("Starting…").font(Typo.heading)
-            case .stopping:
-                Text("Saving…").font(Typo.heading)
-            default:
-                if isPaused {
-                    Icon("player-pause-filled", size: 13).foregroundStyle(Palette.orange).accessibilityLabel("Paused")
+            .font(Typo.body).foregroundStyle(Palette.secondary).padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .listening, .unavailable:
+            GeometryReader { geometry in
+                let lines = transcript.conversationLines
+                let pending = transcript.pendingCaptions(from: captions)
+                let tail = transcript.pendingPartial(from: captions)
+                if lines.isEmpty && pending.isEmpty && tail.isEmpty {
+                    VStack(spacing: 10) {
+                        Icon("messages", size: 28)
+                        if case .unavailable(let reason) = captions.status {
+                            Text(verbatim: reason)
+                        } else {
+                            Text("Listening…")
+                        }
+                    }
+                    .font(Typo.body)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    RecordingDot()
-                }
-                Text(Duration.seconds(capture.meters.elapsed), format: .time(pattern: .minuteSecond))
-                    .font(Typo.heading)
-                    .monospacedDigit()
-            }
-            if let name = capture.state.target?.name {
-                Text(verbatim: name).font(Typo.body).foregroundStyle(Palette.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 12)
-            PillButton(isPaused ? "Resume" : "Pause", icon: isPaused ? "player-play" : "player-pause") {
-                Task { if isPaused { await capture.resume() } else { await capture.pause() } }
-            }
-            .disabled(!capture.state.isCapturing)
-            PillButton("Stop", icon: "player-stop") { Task { await capture.stop() } }
-                .disabled(!capture.state.isCapturing)
-            IconButton("Collapse to Capsule", icon: "arrows-diagonal-minimize-2", action: collapse)
-        }
-        .padding(.horizontal, 24)
-        .padding(.leading, headerLeadingInset)
-        .frame(height: 60)
-        .zIndex(1)
-    }
-
-    /// Captions heard since the last settled line, until the formal lines cover them.
-    private var tail: String { transcript.provisional(from: app.capture.captions) }
-
-    private var isPaused: Bool {
-        if case .paused = capture.state { true } else { false }
-    }
-
-    /// One row per utterance, the speaker above the words, scrolling with the newest line.
-    private var transcriptLines: some View {
-        FadingScrollView(ground: Palette.window) {
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(transcript.lines) { line in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: name(of: line.speaker))
-                            .font(Typo.captionStrong)
-                            .foregroundStyle(line.speaker == .me ? Palette.orange : Palette.secondary)
-                        Text(verbatim: line.text)
-                            .foregroundStyle(Palette.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    FadingScrollView(ground: Palette.window) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                                LiveBubble(speaker: line.speaker, appearance: line.appearance, text: line.text,
+                                           translation: captions.lineTranslations[line.text], width: geometry.size.width)
+                            }
+                            ForEach(pending) { caption in
+                                LiveBubble(speaker: remoteCaptions || transcript.status != .listening ? caption.line.speaker : nil,
+                                           appearance: caption.line.appearance, text: caption.line.text,
+                                           translation: caption.translation ?? captions.lineTranslations[caption.line.text], width: geometry.size.width)
+                            }
+                            if !tail.isEmpty {
+                                LiveBubble(speaker: nil, text: tail, translation: tail == captions.partial ? captions.partialTranslation : nil, width: geometry.size.width)
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .frame(minHeight: geometry.size.height, alignment: .bottom)
+                        .background(FollowScrollObserver(follow: $follow))
+                    }
+                    .overlay(alignment: .bottom) {
+                        if !follow.follows {
+                            PillButton("Jump to Live", icon: "chevron-right") { follow.sent() }
+                                .padding(.bottom, 8)
+                        }
                     }
                 }
-                if !tail.isEmpty {
-                    Text(verbatim: tail)
-                        .foregroundStyle(Palette.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
             }
-            .font(Typo.reading)
-            .lineSpacing(Typo.readingLineSpacing)
-            .textSelection(.enabled)
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, 24)
-            .padding(.top, 12)
-            .padding(.bottom, 80)
-            .frame(maxWidth: .infinity)
-            .background(FollowScrollObserver(follow: $follow))
-        }
-        .overlay(alignment: .bottom) {
-            if !follow.follows {
-                // Same as the assistant: following resumes once the view is back at its end.
-                PillButton("Jump to Live", icon: "chevron-right") { follow.sent() }
-                    .padding(.bottom, 20)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeOut(duration: 0.12), value: follow.follows)
-    }
-
-    private func name(of speaker: LiveTranscriptLine.Speaker) -> String {
-        switch speaker {
-        case .me: String(localized: "Me")
-        case .person(let name): name
-        case .unnamed(let key): String(localized: "Speaker \(transcript.number(of: key))")
         }
     }
 
-    private var listeningPlaceholder: some View {
-        VStack(spacing: 10) {
-            Icon("messages", size: 30).foregroundStyle(Palette.muted)
-            Text("Listening…").foregroundStyle(Palette.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var guidance: some View {
+        LiveGuidancePanel(guidance: transcript.guidance, available: transcript.status == .listening || (remoteCaptions && captions.isActive),
+                          retry: { transcript.guidance.allowRetry(); retry += 1 })
+    }
+
+    private var controls: some View {
+        LiveRecordingBar(capture: capture)
+            .padding(.horizontal, 16).padding(.vertical, 10)
     }
 }
