@@ -351,20 +351,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     /// Adds one term per line or comma. A term the user types is theirs from then on, even if it
     /// was learned or dismissed before; a learned term is skipped when known or dismissed.
-    public mutating func addVocabulary(_ text: String, source: TermSource) {
+    /// Returns the terms that were not in the vocabulary before.
+    @discardableResult
+    public mutating func addVocabulary(_ text: String, source: TermSource) -> [String] {
+        var added: [String] = []
         for term in text.split(whereSeparator: { $0.isNewline || $0 == "," || $0 == "，" }).map({ $0.trimmingCharacters(in: .whitespaces) })
         where !term.isEmpty {
             let existing = vocabulary.first { Self.same($0, term) }
             switch source {
             case .manual:
                 dismissedVocabulary.removeAll { Self.same($0, term) }
-                if let existing { learnedVocabulary.removeAll { $0 == existing } } else { vocabulary.append(term) }
+                if let existing { learnedVocabulary.removeAll { $0 == existing } } else { vocabulary.append(term); added.append(term) }
             case .learned:
                 guard existing == nil, !dismissedVocabulary.contains(where: { Self.same($0, term) }) else { continue }
                 vocabulary.append(term)
                 learnedVocabulary.append(term)
+                added.append(term)
             }
         }
+        return added
     }
 
     public mutating func removeVocabulary(_ terms: [String]) {

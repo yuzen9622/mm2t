@@ -6681,6 +6681,46 @@
           }
         }
       }
+    },
+    "“%@” updated everywhere" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」已同步修改"
+          }
+        }
+      }
+    },
+    "“%@” added to vocabulary" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」已自動加入詞彙"
+          }
+        }
+      }
+    },
+    ", " : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "、"
+          }
+        }
+      }
+    },
+    "Undo" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復原"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

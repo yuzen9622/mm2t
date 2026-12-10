@@ -602,7 +602,8 @@ public final class AppController {
         MeetingDetailModel(
             id: id, library: library, voiceprints: voiceprints, queue: queue, labels: labels, playback: playback,
             todos: todoStatus, reminders: reminders, account: collabAccount,
-            learn: { [settings] term in settings.settings.addVocabulary(term, source: .learned) })
+            learn: { [settings] term in !settings.settings.addVocabulary(term, source: .learned).isEmpty },
+            unlearn: { [settings] term in settings.settings.removeVocabulary(term) })
     }
 
     /// Meetings are not offered for recording until setup is done, and the record shortcut, like

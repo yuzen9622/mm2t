@@ -108,6 +108,11 @@ struct MeetingDetailView: View {
             }
             .motion(Motion.page, value: showSpeakers)
         }
+        .overlay(alignment: .bottom) {
+            EditNotices(notices: model.notices) { notice in Task { await model.undo(notice) } }
+                .onHover { model.holdNotices($0) }
+                .padding(.bottom, model.selectedView.document == nil && model.playback != nil ? 84 : 24)
+        }
         .task(id: [app.queue.revision, app.cloudSyncRevision]) {
             if !openedAtUtterance, todoKey != nil { model.selectedView = .summary }
             await model.load(at: openedAtUtterance ? nil : utterance)
@@ -268,6 +273,39 @@ struct MeetingDetailView: View {
                 }
             }
         }
+    }
+}
+
+/// Brief confirmations that a correction reached the rest of the meeting or the vocabulary.
+private struct EditNotices: View {
+    let notices: [EditNotice]
+    let undo: (EditNotice) -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(notices) { notice in
+                let terms = notice.terms.joined(separator: String(localized: ", "))
+                HStack(spacing: 8) {
+                    Icon(notice.kind == .synced ? "circle-check" : "book-2", size: 16)
+                        .foregroundStyle(notice.kind == .synced ? Palette.success : Palette.orange)
+                    Text(notice.kind == .synced ? "“\(terms)” updated everywhere" : "“\(terms)” added to vocabulary")
+                        .font(Typo.bodyStrong)
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                    Button("Undo") { undo(notice) }
+                        .buttonStyle(.plain)
+                        .font(Typo.bodyStrong)
+                        .foregroundStyle(Palette.orange)
+                        .padding(.leading, 4)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Palette.panel, in: Capsule())
+                .shadow(color: Palette.shadow, radius: 14, y: 4)
+                .entrance(from: .bottom, distance: 10)
+            }
+        }
+        .motion(Motion.reveal, value: notices)
     }
 }
 

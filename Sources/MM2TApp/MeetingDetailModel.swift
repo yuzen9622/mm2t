@@ -56,18 +56,29 @@ public final class MeetingDetailModel {
     public private(set) var canProcess = false
     public var playback: (any MeetingPlayback)? { hasAudio ? player : nil }
     @ObservationIgnored private var loadedAudio = false
-    @ObservationIgnored private let learn: @MainActor (String) -> Void
+    @ObservationIgnored private let learn: @MainActor (String) -> Bool
+    /// Brief confirmations of what a correction changed beyond the line the user edited, oldest first.
+    public private(set) var notices: [EditNotice] = []
+    @ObservationIgnored var noticeDuration: Duration = .seconds(5)
+    @ObservationIgnored private var undos: [UUID: NoticeUndo] = [:]
+    /// While the pointer rests on the notices they stay; those that ran out leave shortly after it moves away.
+    @ObservationIgnored private var noticesHeld = false
+    @ObservationIgnored private var expiredNotices: Set<UUID> = []
+    @ObservationIgnored private let unlearn: @MainActor (String) -> Void
     @ObservationIgnored private var correctionRevisions: [CorrectionTarget: UUID] = [:]
     @ObservationIgnored public let todos: TodoStatus?
     @ObservationIgnored public let reminders: RemindersSync?
 
-    /// `learn` receives the names and terms corrected in a saved transcript passage.
+    /// `learn` receives the names and terms corrected in a saved transcript passage and answers
+    /// whether the term was new to the vocabulary; `unlearn` takes such a term back out.
     public init(id: MeetingID, library: MeetingLibrary, voiceprints: VoiceprintStore, queue: ProcessingQueue,
                 labels: PresentationLabels, playback: (any MeetingPlayback)?,
                 todos: TodoStatus? = nil, reminders: RemindersSync? = nil, account: CollabAccount? = nil,
-                learn: @escaping @MainActor (String) -> Void = { _ in }) {
+                learn: @escaping @MainActor (String) -> Bool = { _ in false },
+                unlearn: @escaping @MainActor (String) -> Void = { _ in }) {
         self.account = account
         self.learn = learn
+        self.unlearn = unlearn
         self.todos = todos
         self.reminders = reminders
         self.id = id
@@ -263,6 +274,8 @@ public final class MeetingDetailModel {
         defer { isRegenerating = false }
         await documentWriter?.value
         guard documentDrafts.isEmpty, !isProcessing else { return }
+        for task in documentLearning.values { task.cancel() }
+        documentBaselines = [:]
         await queue.run(.regenerate, on: id)
         await load()
     }
@@ -401,6 +414,9 @@ public final class MeetingDetailModel {
 
     public func updateDocument(_ text: String, kind: MeetingDocumentKind) {
         guard let meeting, canEditSpeakers else { return }
+        if documentBaselines[kind] == nil { documentBaselines[kind] = export(kind.view, as: .markdown) }
+        documentLearning[kind]?.cancel()
+        correctionRevisions[.document(kind)] = nil
         let original = documentDrafts[kind]?.original ?? meeting
         documentDrafts[kind] = DocumentDraft(text: text, original: original)
         writePendingDocuments()
@@ -425,6 +441,7 @@ public final class MeetingDetailModel {
                     meeting = try await library.saveMarkdown(draft.text, kind: kind, editing: draft.original)
                     if documentDrafts[kind]?.text == draft.text {
                         documentDrafts[kind] = nil
+                        scheduleDocumentLearning(kind)
                     } else if let meeting {
                         documentDrafts[kind]?.original = meeting
                     }
@@ -432,6 +449,32 @@ public final class MeetingDetailModel {
                     documentDrafts[kind]?.failure = error.localizedDescription
                 }
             }
+        }
+    }
+
+    @ObservationIgnored private var documentBaselines: [MeetingDocumentKind: String] = [:]
+    @ObservationIgnored private var documentLearning: [MeetingDocumentKind: Task<Void, Never>] = [:]
+    /// How long typing in a document must pause before its corrections are learned and carried elsewhere.
+    @ObservationIgnored var documentLearningDelay: Duration = .seconds(1.5)
+
+    /// Once the user stops typing, the words they corrected in the document are fixed everywhere else too.
+    private func scheduleDocumentLearning(_ kind: MeetingDocumentKind) {
+        documentLearning[kind]?.cancel()
+        documentLearning[kind] = Task {
+            try? await Task.sleep(for: documentLearningDelay)
+            // A draft saved meanwhile schedules its own learning.
+            guard !Task.isCancelled, documentDrafts[kind] == nil, let baseline = documentBaselines[kind] else { return }
+            guard let saved = meeting?.editedMarkdown(kind),
+                  let passage = VocabularyLearning.changedPassage(from: baseline, to: saved) else {
+                documentBaselines[kind] = nil
+                return
+            }
+            let revision = UUID()
+            correctionRevisions[.document(kind)] = revision
+            await learnAndPropagate(from: passage.old, to: passage.new, target: .document(kind), savedText: saved, revision: revision)
+            // Typing again cancels this; the next pause then compares against the same baseline, so
+            // this burst's correction is not lost.
+            if !Task.isCancelled { documentBaselines[kind] = nil }
         }
     }
 
@@ -501,15 +544,21 @@ public final class MeetingDetailModel {
     }
 
     public func rename(to title: String) async {
-        await editTranscript(from: "", to: "") { try await $0.rename(self.id, to: title) }
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let old = meeting?.metadata.title, !title.isEmpty, title != old else { return }
+        await editTranscript(from: old, to: title, target: .title) { try await $0.rename(self.id, to: title) }
     }
 
     private enum CorrectionTarget: Hashable {
         case raw(UtteranceID)
         case cleaned(Int)
+        case title
+        case document(MeetingDocumentKind)
 
         func text(in meeting: Meeting) -> String? {
             switch self {
+            case .title: return meeting.metadata.title
+            case .document(let kind): return meeting.editedMarkdown(kind)
             case .raw(let id): return meeting.utterance(id)?.text
             case .cleaned(let index):
                 guard let paragraphs = meeting.outputs.cleaned?.paragraphs, paragraphs.indices.contains(index) else { return nil }
@@ -530,23 +579,93 @@ public final class MeetingDetailModel {
             return
         }
         guard let target, let saved = meeting, let savedText = target.text(in: saved), !old.isEmpty, old != new else { return }
+        await learnAndPropagate(from: old, to: new, target: target, savedText: savedText, revision: revision)
+    }
+
+    /// Learns the terms `old` → `new` corrected and fixes the same misheard terms everywhere else in the
+    /// meeting, unless `target` changed again while the model was answering.
+    private func learnAndPropagate(from old: String, to new: String, target: CorrectionTarget, savedText: String, revision: UUID) async {
         // The edit is already durable. A model failure must not undo it or turn into a save error.
         guard let corrections = try? await queue.vocabularyCorrections(from: old, to: new),
               let current = try? await library.meeting(id),
               target.text(in: current) == savedText,
               correctionRevisions[target] == revision, !Task.isCancelled else { return }
         let validated = VocabularyLearning.validated(corrections, from: old, to: new)
-        for correction in validated { learn(correction.correct) }
+        var terms: [String] = []
+        for term in validated.map(\.correct) where !terms.contains(term) { terms.append(term) }
+        let learned = terms.filter { learn($0) }
+        defer { post(.learned, terms: learned, undo: .learned(learned)) }
         guard !validated.isEmpty, canEditSpeakers else { return }
         do {
-            let propagated = try await TranscriptEditing(library: library)
+            let propagation = try await TranscriptEditing(library: library)
                 .propagate(validated, in: id, leaving: Set(documentDrafts.keys))
-            carryActionItemState(from: current, to: propagated)
-            meeting = propagated
+            replaceMeeting(current, with: propagation.meeting)
+            if propagation.meeting != current { post(.synced, terms: terms, undo: .synced(propagation)) }
         } catch TranscriptEditError.meetingIsProcessing {
             // Processing started after the user's edit was saved; that edit stands on its own.
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Shows `new`, a version of the meeting saved by carrying or taking back a correction.
+    private func replaceMeeting(_ old: Meeting, with new: Meeting) {
+        carryActionItemState(from: old, to: new)
+        meeting = new
+        // A draft begun meanwhile was based on the older document; the user's words win.
+        for kind in documentDrafts.keys {
+            documentDrafts[kind]?.original = new
+            documentDrafts[kind]?.failure = nil
+        }
+        if !documentDrafts.isEmpty { writePendingDocuments() }
+    }
+
+    private enum NoticeUndo {
+        case synced(TermPropagation)
+        case learned([String])
+    }
+
+    private func post(_ kind: EditNotice.Kind, terms: [String], undo: NoticeUndo) {
+        guard !terms.isEmpty else { return }
+        let notice = EditNotice(kind: kind, terms: terms)
+        notices.append(notice)
+        undos[notice.id] = undo
+        expire(notice.id, after: noticeDuration)
+    }
+
+    private func expire(_ id: UUID, after delay: Duration) {
+        Task {
+            try? await Task.sleep(for: delay)
+            guard !noticesHeld else { expiredNotices.insert(id); return }
+            notices.removeAll { $0.id == id }
+            undos[id] = nil
+        }
+    }
+
+    public func holdNotices(_ held: Bool) {
+        noticesHeld = held
+        guard !held else { return }
+        for id in expiredNotices { expire(id, after: noticeDuration / 3) }
+        expiredNotices = []
+    }
+
+    /// Takes back what `notice` announced: the other places go back to their old wording, or the
+    /// term leaves the vocabulary and is not learned again.
+    public func undo(_ notice: EditNotice) async {
+        notices.removeAll { $0.id == notice.id }
+        guard let undo = undos.removeValue(forKey: notice.id) else { return }
+        switch undo {
+        case .learned(let terms):
+            for term in terms { unlearn(term) }
+        case .synced(let propagation):
+            guard canEditSpeakers else { return }
+            do {
+                let current = try await library.meeting(id)
+                let reverted = try await TranscriptEditing(library: library).revert(propagation, in: id)
+                replaceMeeting(current, with: reverted)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -576,4 +695,13 @@ public final class MeetingDetailModel {
         }
         await load()
     }
+}
+
+/// A correction reaching past the line the user edited: the term was fixed elsewhere in the meeting,
+/// or added to the vocabulary.
+public struct EditNotice: Identifiable, Equatable, Sendable {
+    public enum Kind: Sendable { case synced, learned }
+    public let id = UUID()
+    public let kind: Kind
+    public let terms: [String]
 }
