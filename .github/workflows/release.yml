@@ -194,7 +194,7 @@ jobs:
           # Sparkle ships its helpers ad-hoc signed; the export must re-sign them or notarization fails.
           sparkle="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
           widget="$app/Contents/PlugIns/mm2tWidget.appex"
-          for code in "$app" "$widget" "$sparkle" "$sparkle/Autoupdate" "$sparkle/Updater.app" "$sparkle"/XPCServices/*.xpc; do
+          for code in "$app" "$widget" "$app/Contents/MacOS/crispasr" "$app/Contents/Frameworks/libc2pa_c.dylib" "$sparkle" "$sparkle/Autoupdate" "$sparkle/Updater.app" "$sparkle"/XPCServices/*.xpc; do
             info=$(codesign -dv --verbose=2 "$code" 2>&1)
             if ! grep -q "TeamIdentifier=$TEAM_ID" <<< "$info" || ! grep -q "(runtime)" <<< "$info" || ! grep -q "^Timestamp=" <<< "$info"; then
               echo "::error::$code is not signed by $TEAM_ID with the hardened runtime and a timestamp"
