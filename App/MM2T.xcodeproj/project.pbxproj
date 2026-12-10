@@ -111,6 +111,7 @@
 				A10000000000000000000501 /* Frameworks */,
 				A10000000000000000000802 /* Resources */,
 				A10000000000000000000805 /* Embed Foundation Extensions */,
+				C00000000000000000000001 /* Embed CrispASR */,
 			);
 			buildRules = (
 			);
@@ -208,6 +209,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C00000000000000000000001 /* Embed CrispASR */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/Tools/embed-crispasr.sh", "$(SRCROOT)/../Vendor/CrispASR/crispasr-0.8.58-arm64.tgz");
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/crispasr", "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/libc2pa_c.dylib", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/CrispASR/LICENSE", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/CrispASR/THIRD_PARTY_NOTICES.txt");
+			name = "Embed CrispASR";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/Tools/embed-crispasr.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000801 /* Sources */ = {

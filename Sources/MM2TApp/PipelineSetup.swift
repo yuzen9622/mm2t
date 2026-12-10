@@ -28,7 +28,7 @@ public enum HostedPlanJob: String, CaseIterable, Sendable {
 }
 
 public enum OfflineModel: String, Hashable, Sendable, CaseIterable {
-    case transcription, parakeet, nemotron, whisperCPU, qwenASR
+    case transcription, parakeet, nemotron, whisperCPU, qwenASR, cohere
 
     public init(_ speech: LocalSpeechModel) {
         switch speech {
@@ -76,6 +76,7 @@ public protocol ProviderCatalog: Sendable {
     func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
                              pieceSeconds: Int) -> any TranscriptionProvider
     func hostedLLM(url: URL, authorization: HostedAuthorization) -> any LLMProvider
+    func cohere(language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     func localTranscription(model: LocalSpeechModel, language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     /// Live caption translation into `target` on this Mac; nil until the models it needs are on disk.
@@ -84,6 +85,7 @@ public protocol ProviderCatalog: Sendable {
 }
 
 public extension ProviderCatalog {
+    func cohere(language: TranscriptionLanguage) -> (any TranscriptionProvider)? { nil }
     func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)? { nil }
 
     func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
@@ -162,7 +164,7 @@ public struct PipelineSetup: Sendable {
             diarizationOrder: AppSettings.diarizationOrder,
             transcription: TranscriptionChain(routes), llm: llm,
             thresholds: catalog.thresholds, vocabulary: vocabulary, summaryInstructions: summaryInstructions,
-            runsConcurrently: true, transcribesConcurrently: true, micCleaner: EchoRemover(),
+            runsConcurrently: true, transcribesConcurrently: !(routes.first?.provider is CohereTranscription), micCleaner: EchoRemover(),
             recordingRecognition: { id, mic, remote, hints in
                 guard let chain = LiveTranscriber.recordingChain(TranscriptionChain(routes)),
                       let rate = try? WAVFormat.read(mic, frames: 0..<1).sampleRate,
@@ -192,6 +194,7 @@ public struct PipelineSetup: Sendable {
         }
         switch settings.transcriptionService {
         case .local: return localRoute()
+        case .cohere: return catalog.cohere(language: language).map { .init(.local, $0) }
         case .qwenASR: return catalog.qwenASR(language: language).map { .init(.local, $0) }
         case .grok, .soniox, .microsoft:
             let service = settings.transcriptionService.connection

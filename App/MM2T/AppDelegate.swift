@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     settings.captionService = .local
                 }
                 if let service = UserDefaults.standard.string(forKey: "MM2TReplayTranscriptionModel").flatMap(TranscriptionService.init(rawValue:)),
-                   service == .qwenASR || service == .mm2t {
+                   service == .qwenASR || service == .cohere || service == .mm2t {
                     settings.transcriptionService = service
                     settings.captionService = .local
                 }

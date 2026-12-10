@@ -7,7 +7,7 @@ import MM2TSystem
 import Observation
 
 public enum ModelService: String, CaseIterable, Identifiable, Sendable {
-    case mm2t, elevenLabs, gemini, grok, soniox, microsoft, openAI, claude, deepSeek, qwen, openAICompatible, transcriptionServer, local, qwenASR, claudeCLI, codexCLI, antigravityCLI
+    case mm2t, elevenLabs, gemini, grok, soniox, microsoft, openAI, claude, deepSeek, qwen, openAICompatible, transcriptionServer, local, qwenASR, cohere, claudeCLI, codexCLI, antigravityCLI
 
     public var cli: AssistantCLI? { AssistantCLI(rawValue: rawValue) }
 
@@ -24,7 +24,7 @@ public enum ModelService: String, CaseIterable, Identifiable, Sendable {
         case .gemini: .geminiAPIKey
         case .openAICompatible: .openAICompatibleAPIKey
         case .transcriptionServer: .selfHostedToken
-        case .mm2t, .local, .qwenASR, .claudeCLI, .codexCLI, .antigravityCLI: nil
+        case .mm2t, .local, .qwenASR, .cohere, .claudeCLI, .codexCLI, .antigravityCLI: nil
         }
     }
 
@@ -56,6 +56,7 @@ extension TranscriptionService {
         case .microsoft: .microsoft
         case .elevenLabs: .elevenLabs
         case .local: .local
+        case .cohere: .cohere
         case .qwenASR: .qwenASR
         case .server: .transcriptionServer
         }
@@ -364,7 +365,7 @@ public final class SetupModel {
         self.permissions = permissions
         self.installer = installer
         let supportedSpeech = LocalSpeechModel.allCases.filter { $0.isSupported(on: settings.machine) }
-        let availableModels = Set(supportedSpeech.map(OfflineModel.init)).union([.qwenASR])
+        let availableModels = Set(supportedSpeech.map(OfflineModel.init)).union(settings.machine.supportsCohere ? [.qwenASR, .cohere] : [.qwenASR])
         self.offlineInstallers = offlineInstallers.filter { availableModels.contains($0.key) }
         self.translationInstaller = translationInstaller
         self.suitability = suitability
@@ -454,7 +455,7 @@ public final class SetupModel {
 
     public func fit(for model: OfflineModel) -> OfflineFit {
         switch model {
-        case .whisperCPU, .qwenASR: .suited
+        case .whisperCPU, .qwenASR, .cohere: .suited
         default: suitability.transcription
         }
     }
@@ -477,6 +478,14 @@ public final class SetupModel {
         settings.chooseSpeechModel(choice, for: field)
         recheck()
         return Task { await downloadOfflineModel(OfflineModel(choice)) }
+    }
+
+    @discardableResult
+    public func selectCohere() -> Task<Void, Never> {
+        guard settings.machine.supportsCohere else { return Task {} }
+        settings.settings.transcriptionService = .cohere
+        recheck()
+        return Task { await downloadOfflineModel(.cohere) }
     }
 
     @discardableResult
@@ -575,6 +584,7 @@ public final class SetupModel {
     public func isConfigured(_ service: ModelService, signedIn: Bool) -> Bool {
         switch service {
         case .local: settings.settings.localSpeechModel.map { offlineModels[OfflineModel($0)] == .downloaded } == true
+        case .cohere: offlineModels[.cohere] == .downloaded
         case .qwenASR: offlineModels[.qwenASR] == .downloaded
         case .claudeCLI, .codexCLI, .antigravityCLI: service.cli.map { cliStatus[$0] == .signedIn } == true
         case .mm2t: signedIn

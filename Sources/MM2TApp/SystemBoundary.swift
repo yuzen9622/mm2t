@@ -86,6 +86,11 @@ extension TranslationModels: ModelInstalling {
     }
 }
 
+extension CohereFiles: ModelInstalling {
+    public var isDownloaded: Bool { installed }
+    public var downloadBytes: Int64 { snapshot.approximateBytes }
+}
+
 extension QwenASRFiles: ModelInstalling {
     public var isDownloaded: Bool { installed }
     public var downloadBytes: Int64 { snapshot.approximateBytes }
@@ -176,6 +181,12 @@ public final class LiveProviderCatalog: ProviderCatalog {
         OpenAICompatibleLLM(baseURL: baseURL, apiKey: apiKey, model: model)
     }
     public func localSpeakerModels() -> LocalSpeakerModels? { models.isDownloaded ? speakerModels : nil }
+    public func cohere(language: TranscriptionLanguage) -> (any TranscriptionProvider)? {
+        let files = CohereFiles(in: models.directory)
+        guard machine.supportsCohere, files.installed, let executable = Bundle.main.url(forAuxiliaryExecutable: "crispasr") else { return nil }
+        return CohereTranscription(model: files.model, executable: executable, language: language)
+    }
+
     public func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)? {
         let files = QwenASRFiles(in: models.directory)
         return files.installed ? QwenASR(files: files, language: language) : nil

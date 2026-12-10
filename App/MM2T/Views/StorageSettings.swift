@@ -44,6 +44,9 @@ struct StorageSettings: View {
             else { ProgressView().controlSize(.small) }
             PillButton("Refresh") { revision += 1 }
         }
+        .onChange(of: app.setup.offlineModels[.cohere]) { _, state in
+            if state == .downloaded { revision += 1 }
+        }
         .onChange(of: app.setup.offlineModels[.qwenASR]) { _, state in
             if state == .downloaded { revision += 1 }
         }

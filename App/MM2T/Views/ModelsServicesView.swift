@@ -10,6 +10,7 @@ extension ModelService {
         case .codexCLI: AssistantCLI.codexCLI.title
         case .antigravityCLI: AssistantCLI.antigravityCLI.title
         case .local: String(localized: "Local")
+        case .cohere: "Cohere Transcribe 2 2B Q8"
         case .qwenASR: "Qwen3-ASR 1.7B Q8"
         case .mm2t: String(localized: "mm2t plan")
         case .elevenLabs: "ElevenLabs"
@@ -34,7 +35,7 @@ extension ModelService {
         switch self {
         case .claudeCLI, .codexCLI, .antigravityCLI: "Test connection"
         case .local: "Choose a model"
-        case .qwenASR: "Download"
+        case .qwenASR, .cohere: "Download"
         case .mm2t: "Sign in"
         case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen: "Add key"
         case .openAICompatible, .transcriptionServer: "Set up"
@@ -127,6 +128,7 @@ struct ModelsServicesPage: View {
                             Spacer(minLength: 4)
                             if let service = issue.service {
                                 PillButton(service.setupAction, icon: service.setupIcon) {
+                                    if service == .cohere { app.setup.selectCohere(); return }
                                     if service == .qwenASR { app.setup.selectQwenASR(); return }
                                     let group: ServiceGroup = switch issue {
                                     case .summaryServiceNotConfigured: .summary
@@ -152,6 +154,7 @@ struct ModelsServicesPage: View {
                         OfflineModelView(model: OfflineModel(model), setup: app.setup)
                     }
                     jobRow(.transcription, title: "Post-meeting transcription", icon: "microphone", choice: transcriptionLabel)
+                    if settings.transcriptionService == .cohere { OfflineModelView(model: .cohere, setup: app.setup) }
                     if settings.transcriptionService == .qwenASR { OfflineModelView(model: .qwenASR, setup: app.setup) }
                     jobRow(.summaries, title: "Summaries and assistant", icon: "file-text", choice: summaryLabel)
                 }
@@ -180,7 +183,7 @@ struct ModelsServicesPage: View {
                     ProviderPicker(providers: providers, selection: Binding(get: { selectedProvider }, set: { provider in
                         selectedProvider = provider
                         if provider == .local {
-                            if settings.transcriptionService != .qwenASR { app.settings.settings.transcriptionService = .local }
+                            if settings.transcriptionService != .qwenASR && settings.transcriptionService != .cohere { app.settings.settings.transcriptionService = .local }
                         } else if let provider, provider.cli == nil, configured(provider) {
                             useProvider(provider, group: service)
                         }
@@ -201,6 +204,7 @@ struct ModelsServicesPage: View {
         case .mm2t: "mm2t"
         case .local: settings.localSpeechModel?.name ?? String(localized: "Choose a model")
         case .elevenLabs, .grok, .soniox, .microsoft: settings.transcriptionService.connection.title
+        case .cohere: ModelService.cohere.title
         case .qwenASR: ModelService.qwenASR.title
         case .server: settings.selfHostedURL?.host() ?? ModelService.transcriptionServer.title
         }
@@ -288,7 +292,7 @@ struct ModelsServicesPage: View {
         if job == .transcription {
             switch settings.transcriptionService {
             case .mm2t: return .group(.plan)
-            case .local, .qwenASR: return .local(LocalTranscriptChoice.current(settings))
+            case .local, .qwenASR, .cohere: return .local(LocalTranscriptChoice.current(settings))
             case .server: return .group(.transcriptionServer)
             default: return .cloud(settings.transcriptionService)
             }

@@ -55,6 +55,11 @@ public final class OnboardingFlow {
         self.settings = settings
         self.enrollment = enrollment
         self.account = account
+        if settings.hadSavedSettings {
+            ownTranscription = settings.settings.transcriptionService
+        } else if settings.machine.supportsCohere {
+            ownTranscription = .cohere
+        }
         step = firstIncompleteStep
     }
 
@@ -70,6 +75,7 @@ public final class OnboardingFlow {
     public var localTranscriptionModel: OfflineModel? {
         switch transcription {
         case .local: settings.settings.localSpeechModel.map(OfflineModel.init)
+        case .cohere: .cohere
         case .qwenASR: .qwenASR
         default: nil
         }

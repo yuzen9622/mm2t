@@ -28,7 +28,7 @@ struct ServiceEditor: View {
             switch service {
             case .claudeCLI, .codexCLI, .antigravityCLI:
                 if let cli = service.cli { CLILoginRow(cli: cli, setup: app.setup, onReady: onKeySaved) }
-            case .local, .qwenASR:
+            case .local, .qwenASR, .cohere:
                 LocalTranscriptionPicker(app: app)
             case .mm2t:
                 if let account = app.collabAccount { CollabAccountSettings(account: account, showsPlan: true) }
@@ -51,19 +51,21 @@ struct ServiceEditor: View {
 
 enum LocalTranscriptChoice: Hashable {
     case speech(LocalSpeechModel)
-    case qwen
+    case qwen, cohere
 
     static func current(_ settings: AppSettings) -> Self? {
-        settings.transcriptionService == .qwenASR ? .qwen : settings.localSpeechModel.map(Self.speech)
+        if settings.transcriptionService == .cohere { return .cohere }
+        return settings.transcriptionService == .qwenASR ? .qwen : settings.localSpeechModel.map(Self.speech)
     }
 
     @MainActor static func choices(_ setup: SetupModel) -> [Self] {
-        setup.speechModelChoices.map(Self.speech) + [.qwen]
+        (setup.offlineModels[.cohere] != nil ? [Self.cohere] : []) + setup.speechModelChoices.map(Self.speech) + [.qwen]
     }
 
     var title: String {
         switch self {
         case .speech(let model): model.name
+        case .cohere: ModelService.cohere.title
         case .qwen: ModelService.qwenASR.title
         }
     }
@@ -71,6 +73,7 @@ enum LocalTranscriptChoice: Hashable {
     var offlineModel: OfflineModel {
         switch self {
         case .speech(let model): OfflineModel(model)
+        case .cohere: .cohere
         case .qwen: .qwenASR
         }
     }
@@ -84,6 +87,7 @@ enum LocalTranscriptChoice: Hashable {
         switch self {
         case .speech(let model):
             app.setup.selectSpeechModel(model, for: \.localSpeechModel)
+        case .cohere: app.setup.selectCohere()
         case .qwen:
             app.setup.selectQwenASR()
         }

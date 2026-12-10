@@ -6,6 +6,23 @@ import Testing
 
 @MainActor
 @Suite struct OnboardingFlowTests {
+    @Test func cohereIsPreselectedOnlyForFreshNativeAppleSiliconOnboarding() async throws {
+        let fresh = try World(freshSettings: true)
+        #expect(fresh.app.onboarding.ownTranscription == .cohere)
+        #expect(fresh.app.onboarding.localTranscriptionModel == .cohere)
+        let captions = fresh.app.settings.settings.localCaptionModel
+        await fresh.app.setup.selectCohere().value
+        #expect(fresh.app.settings.settings.transcriptionService == .cohere)
+        #expect(fresh.app.settings.settings.localCaptionModel == captions)
+        #expect(fresh.app.setup.isConfigured(.cohere, signedIn: false))
+        #expect(try World().app.onboarding.ownTranscription == .elevenLabs)
+        for translated in [false, true] {
+            let unsupported = try World(freshSettings: true, machine: .init(isAppleSilicon: translated, memoryBytes: 16 << 30, isTranslated: translated))
+            #expect(unsupported.app.onboarding.ownTranscription == .elevenLabs)
+            #expect(unsupported.app.setup.offlineModels[.cohere] == nil)
+        }
+    }
+
     /// A first run: nothing granted, no models, no voice, no keys.
     private func firstRun() throws -> World {
         let world = try World(keys: false)

@@ -33,6 +33,7 @@ public enum ModelCatalog {
         var result: [(String, ModelCategory)] = []
         for model in LocalSpeechModel.allCases { result.append((relative(model.snapshot(in: models).directory), .transcription)) }
         result.append((relative(LocalTranscriptionModel.breezeGGML(in: models).snapshot.directory), .transcription))
+        result.append((relative(CohereFiles(in: models).snapshot.directory), .transcription))
         result.append((relative(QwenASRFiles(in: models).folder), .transcription))
         result.append((relative(LocalLLMModel.qwen35(in: models).snapshot.directory), .llm))
         let translation = TranslationModels.mozilla(in: models)

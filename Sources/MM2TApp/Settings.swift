@@ -5,8 +5,8 @@ import MM2TLocal
 import Observation
 
 public enum TranscriptionService: String, Codable, Sendable, CaseIterable {
-    case mm2t, elevenLabs, grok, soniox, microsoft, server, local, qwenASR
-    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .server && $0 != .local && $0 != .qwenASR }
+    case mm2t, elevenLabs, grok, soniox, microsoft, server, local, qwenASR, cohere
+    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .server && $0 != .local && $0 != .qwenASR && $0 != .cohere }
 }
 
 public enum CaptionService: String, Codable, Sendable, CaseIterable {
@@ -159,7 +159,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let remote: TranscriptionSource = switch transcriptionService {
         case .mm2t: .mm2t
         case .elevenLabs, .grok, .soniox, .microsoft: .cloud
-        case .local, .qwenASR: .local
+        case .local, .qwenASR, .cohere: .local
         case .server: .selfHosted
         }
         return captionSourceOrder.reduce(into: []) { sources, stored in
@@ -172,7 +172,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     mutating func initializeCaptionSources(for service: TranscriptionService) {
         switch service {
         case .elevenLabs, .grok, .soniox, .microsoft: captionSourceOrder = [.local, .cloud]
-        case .local, .qwenASR: captionSourceOrder = [.local]
+        case .local, .qwenASR, .cohere: captionSourceOrder = [.local]
         case .server: captionSourceOrder = [.local, .selfHosted]
         case .mm2t: captionSourceOrder = [.mm2t, .local]
         }
@@ -452,10 +452,12 @@ public final class SettingsStore {
 
     private static let modelFields = [\AppSettings.localCaptionModel, \AppSettings.localSpeechModel]
     @ObservationIgnored private var nativeSelections: [WritableKeyPath<AppSettings, LocalSpeechModel?>: LocalSpeechModel] = [:]
+    public let hadSavedSettings: Bool
     public let machine: MachineProfile
 
     public init(defaults: UserDefaults = .standard, machine: MachineProfile = .current, installedBreeze: Bool? = nil) {
         self.defaults = defaults
+        self.hadSavedSettings = defaults.object(forKey: Self.key) != nil
         self.machine = machine
         let decoder = JSONDecoder()
         if machine.isAppleSilicon { decoder.userInfo[AppSettings.installedBreeze] = installedBreeze }
