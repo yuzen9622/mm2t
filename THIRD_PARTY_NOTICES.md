@@ -1245,3 +1245,9 @@ of the date such litigation is filed.
 
 
 ```
+
+## Cohere Transcribe 2
+
+Apple Silicon builds embed the CLI and `libc2pa_c.dylib` from [CrispASR 0.8.58](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.58). The upstream MIT license and dependency notices ship under `Contents/Resources/CrispASR/`. The build verifies the upstream arm64 archive before signing its components.
+
+The optional [Q8_0 GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) is a quantization of [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0), licensed under Apache 2.0. The app downloads these weights separately.
