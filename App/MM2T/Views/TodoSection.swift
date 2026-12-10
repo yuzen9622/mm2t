@@ -79,7 +79,7 @@ private struct TodoRowView: View {
             }
             .buttonStyle(Pressable())
             .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
-            if let name = row.speakerName { Avatar(name: name, isNamed: true) }
+            if let name = row.speakerName { Avatar(name: name, appearance: row.speakerID.map(model.appearance(for:))) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.text)
                     .strikethrough(done)

@@ -4,13 +4,13 @@ import SwiftUI
 
 struct VoiceprintsView: View {
     let model: VoiceprintsModel
-    @State private var editing: PersonRow?
-    @State private var newName = ""
+    @Binding var editing: PersonRow?
     @State private var deleting: PersonRow?
 
     var body: some View {
         VStack(spacing: 0) {
             ScreenHeader {}
+            if let message = model.errorMessage { Text(verbatim: message).foregroundStyle(Palette.danger) }
             if model.rows.isEmpty {
                 EmptyState(icon: "users", title: "Name the speakers in a meeting and mm2t starts recognizing their voices.")
             } else {
@@ -18,10 +18,9 @@ struct VoiceprintsView: View {
                     LazyVStack(spacing: 10) {
                         ForEach(model.rows) { person in
                             PersonCard(id: person.id, name: person.name, count: person.voiceprintCount,
-                                       channels: person.channels, rename: {
-                                newName = person.name
-                                editing = person
-                            }, delete: { deleting = person })
+                                       channels: person.channels, portraitID: person.portraitID, selectPortrait: { portrait in
+                                Task { await model.setPortrait(portrait, for: person.id) }
+                            }, edit: { editing = person }, delete: { deleting = person })
                             .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .opacity))
                         }
                     }
@@ -32,11 +31,6 @@ struct VoiceprintsView: View {
             }
         }
         .task { await model.reload() }
-        .alert("Rename", isPresented: .init(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { person in
-            TextField("Name", text: $newName)
-            Button("Save") { Task { await model.rename(person.id, to: newName) } }
-            Button("Cancel", role: .cancel) {}
-        }
         .confirmationDialog("Delete this person?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             presenting: deleting) { person in
             Button("Delete \(person.name) and Their Voiceprints", role: .destructive) { Task { await model.delete(person.id) } }
@@ -51,12 +45,27 @@ struct PersonCard: View {
     let name: String
     let count: Int
     let channels: Set<VoiceChannel>
-    let rename: () -> Void
+    let portraitID: String?
+    let selectPortrait: (String?) -> Void
+    @State private var choosingPortrait = false
+    let edit: () -> Void
     let delete: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            PersonSigil(id: id)
+            Button { choosingPortrait = true } label: {
+                Avatar(name: name, size: 48, appearance: .init(person: id, portraitID: portraitID))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Choose Avatar"))
+            .accessibilityValue(Text(verbatim: name))
+            .help("Choose Avatar")
+            .popover(isPresented: $choosingPortrait) {
+                SpeakerPortraitPicker(selected: portraitID) { choice in
+                    choosingPortrait = false
+                    selectPortrait(choice)
+                }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(Typo.bodyStrong).fixedSize(horizontal: false, vertical: true)
                 VoiceprintSummary(count: count, channels: channels)
@@ -70,11 +79,70 @@ struct PersonCard: View {
                     }
                     .frame(height: 140)
                 }
-            IconButton("Rename…", icon: "pencil", action: rename)
+            PillButton("Edit", icon: "pencil", action: edit)
             IconButton("Delete…", icon: "trash", action: delete)
         }
         .card()
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+}
+
+struct PersonEditor: View {
+    let person: PersonRow
+    let model: VoiceprintsModel
+    let dismiss: () -> Void
+    @State private var name: String
+    @State private var portrait: String?
+    @State private var saving = false
+    @State private var saveError: String?
+
+    init(person: PersonRow, model: VoiceprintsModel, dismiss: @escaping () -> Void) {
+        self.person = person
+        self.model = model
+        self.dismiss = dismiss
+        _name = State(initialValue: person.name)
+        _portrait = State(initialValue: person.portraitID)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Edit Person").font(Typo.title)
+            SpeakerPortraitPicker(selected: portrait) { portrait = $0 }
+                .frame(maxWidth: .infinity)
+            VoiceprintSummary(count: person.voiceprintCount, channels: person.channels)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Name").font(Typo.captionStrong)
+                FieldBox { TextField("Name", text: $name) }
+            }
+            if let saveError { Text(verbatim: saveError).font(Typo.caption).foregroundStyle(Palette.danger) }
+            HStack {
+                Spacer()
+                PillButton("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
+                PillButton("Confirm", kind: .primary, action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .disabled(saving)
+        .padding(24)
+        .frame(width: 400)
+        .background { PersonWatermark(id: person.id) }
+        .background(Palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        Task {
+            do {
+                try await model.editProfile(person.id, name: name, portraitID: portrait)
+                dismiss()
+            } catch {
+                saveError = error.localizedDescription
+                saving = false
+            }
+        }
     }
 }
 

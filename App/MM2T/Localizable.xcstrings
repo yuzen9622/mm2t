@@ -2412,6 +2412,26 @@
         }
       }
     },
+    "Confirm" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認"
+          }
+        }
+      }
+    },
+    "Edit Person" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯人物"
+          }
+        }
+      }
+    },
     "Edit" : {
       "localizations" : {
         "zh-Hant" : {
@@ -4529,6 +4549,466 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新命名「%@」"
+          }
+        }
+      }
+    },
+    "Baseball cap" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "棒球帽男孩"
+          }
+        }
+      }
+    },
+    "Cowlick" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翹髮男孩"
+          }
+        }
+      }
+    },
+    "Bowl cut" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍋蓋頭男孩"
+          }
+        }
+      }
+    },
+    "Twin braids" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雙麻花辮女孩"
+          }
+        }
+      }
+    },
+    "Side bow" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蝴蝶結女孩"
+          }
+        }
+      }
+    },
+    "Hairband" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "髮箍女孩"
+          }
+        }
+      }
+    },
+    "Pigtails" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雙馬尾女孩"
+          }
+        }
+      }
+    },
+    "Undercut" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剃側髮青年"
+          }
+        }
+      }
+    },
+    "Topknot" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丸子頭青年"
+          }
+        }
+      }
+    },
+    "Shaggy fringe" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "碎層瀏海青年"
+          }
+        }
+      }
+    },
+    "Pixie cut" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "精靈短髮青年"
+          }
+        }
+      }
+    },
+    "Side braid" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "側辮青年"
+          }
+        }
+      }
+    },
+    "Long ringlets" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長捲髮青年"
+          }
+        }
+      }
+    },
+    "Silver temples" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兩鬢斑白中年人"
+          }
+        }
+      }
+    },
+    "Crew cut and beard" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平頭短鬍中年人"
+          }
+        }
+      }
+    },
+    "Flat cap" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扁帽中年人"
+          }
+        }
+      }
+    },
+    "Low chignon" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低髮髻中年人"
+          }
+        }
+      }
+    },
+    "Shoulder-length layers" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "及肩層次髮中年人"
+          }
+        }
+      }
+    },
+    "Headscarf" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頭巾中年人"
+          }
+        }
+      }
+    },
+    "Textured crop and glasses" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短碎髮眼鏡中年人"
+          }
+        }
+      }
+    },
+    "Swept silver hair" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "銀色側梳長者"
+          }
+        }
+      }
+    },
+    "Receding hair and specs" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高額眼鏡長者"
+          }
+        }
+      }
+    },
+    "Newsboy cap" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "報童帽長者"
+          }
+        }
+      }
+    },
+    "Rolled silver curls" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復古銀捲髮長者"
+          }
+        }
+      }
+    },
+    "Silver fringe" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "銀色短瀏海長者"
+          }
+        }
+      }
+    },
+    "Silver side braid" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "銀色側辮長者"
+          }
+        }
+      }
+    },
+    "Children" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小孩"
+          }
+        }
+      }
+    },
+    "Young Adults" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青年"
+          }
+        }
+      }
+    },
+    "Middle Age" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中年"
+          }
+        }
+      }
+    },
+    "Older Adults" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "年長"
+          }
+        }
+      }
+    },
+    "Age Group" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "年齡層"
+          }
+        }
+      }
+    },
+    "Choose Avatar" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇頭像"
+          }
+        }
+      }
+    },
+    "Short crop" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短髮青年"
+          }
+        }
+      }
+    },
+    "Long waves" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長髮青年"
+          }
+        }
+      }
+    },
+    "Short curls" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲髮孩童"
+          }
+        }
+      }
+    },
+    "Square glasses" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "戴眼鏡的中年人"
+          }
+        }
+      }
+    },
+    "Silver curls" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短髮長者"
+          }
+        }
+      }
+    },
+    "Silver beard" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蓄鬍長者"
+          }
+        }
+      }
+    },
+    "Double buns" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雙丸子頭女孩"
+          }
+        }
+      }
+    },
+    "Buzz cut" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寸頭男孩"
+          }
+        }
+      }
+    },
+    "High ponytail" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高馬尾年輕女性"
+          }
+        }
+      }
+    },
+    "Tied curls" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "束髮青年"
+          }
+        }
+      }
+    },
+    "Chin-length bob" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "齊耳短髮中年女性"
+          }
+        }
+      }
+    },
+    "Side part and mustache" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "側分蓄鬍中年男性"
+          }
+        }
+      }
+    },
+    "Silver bun" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "銀髮包頭年長女性"
+          }
+        }
+      }
+    },
+    "Bald with silver sides" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "禿頂年長男性"
           }
         }
       }

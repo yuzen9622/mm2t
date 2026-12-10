@@ -166,7 +166,7 @@ private struct AssistantTurnView: View {
                             Text(source.date, format: .dateTime.year().month().day()).font(Typo.caption).foregroundStyle(Palette.muted)
                             if let quote = source.quote {
                                 HStack(alignment: .top, spacing: 6) {
-                                    Avatar(name: source.speaker ?? "", isNamed: source.speaker != nil, size: 16)
+                                    Avatar(name: source.speaker ?? "", size: 16)
                                     Text(verbatim: quote).font(Typo.body).foregroundStyle(Palette.secondary).lineLimit(2)
                                 }
                             }

@@ -1,3 +1,5 @@
+import MM2TApp
+import MM2TCore
 import SwiftUI
 
 /// Every tappable thing presses the same way: a small squeeze that springs back.
@@ -347,43 +349,47 @@ extension View {
     func tipLayer(prefersBelow: Bool = false) -> some View { modifier(TipLayer(prefersBelow: prefersBelow)) }
 }
 
-/// A speaker as a circled initial; orange once named, gray while still a letter code.
 struct Avatar: View {
     let name: String
-    let isNamed: Bool
     var size: CGFloat = 26
+    var appearance: SpeakerAppearance? = nil
 
     var body: some View {
+        let identity = appearance ?? SpeakerAppearance(key: name)
+        let tint = Color(hue: identity.hue, saturation: 0.34, brightness: 0.96)
         ZStack {
-            Circle().fill(Palette.card)
-            Circle().fill(isNamed ? Palette.orangeSoft : Palette.field)
-            Text(String(name.prefix(1)))
-                .font(.system(size: size * 0.44, weight: .medium, design: .rounded))
-                .foregroundStyle(isNamed ? Palette.orange : Palette.secondary)
+            Circle().fill(tint)
+            if let image = SpeakerPortrait.image(identity.portraitID) {
+                Image(nsImage: image).resizable().scaledToFit().clipShape(Circle()).padding(size * 0.085)
+            } else {
+                Group {
+                    if let initial = name.trimmingCharacters(in: .whitespacesAndNewlines).first {
+                        Text(verbatim: String(initial))
+                    } else {
+                        Image(systemName: "person.fill")
+                    }
+                }
+                    .font(.system(size: size * 0.46, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color(hue: identity.hue, saturation: 0.53, brightness: 0.34))
+            }
         }
         .frame(width: size, height: size)
-            .accessibilityLabel(name)
+        .accessibilityLabel(name)
     }
 }
 
 /// Overlapping avatars that spread apart under the pointer; the one being pointed at grows and
 /// shows the person's name.
 struct AvatarStack: View {
-    struct Person: Identifiable, Hashable {
-        let id: String
-        let name: String
-        let isNamed: Bool
-    }
-
-    let people: [Person]
+    let people: [MeetingRow.Participant]
     @State private var expanded = false
-    @State private var focus: String?
+    @State private var focus: SpeakerID?
 
     var body: some View {
         HStack(spacing: expanded ? 5 : -7) {
             ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
-                Avatar(name: person.name, isNamed: person.isNamed)
-                    .overlay(Circle().strokeBorder(Palette.card, lineWidth: 2))
+                Avatar(name: person.name, appearance: person.appearance)
+                    .overlay(Circle().strokeBorder(Palette.card, lineWidth: 1))
                     .scaleEffect(focus == person.id ? 1.14 : 1)
                     .zIndex(focus == person.id ? 2 : Double(people.count - index) / 100)
                     .tip(verbatim: person.name, show: focus == person.id)

@@ -3,6 +3,21 @@ import Testing
 @testable import MM2TCore
 
 @Suite struct VoiceprintStoreTests {
+    @Test func portraitFollowsPersonAcrossReloadAndRenameAndCanBeCleared() async throws {
+        let url = try temporaryDirectory().appending(path: "voices.json")
+        let store = try VoiceprintStore(fileURL: url)
+        let id = try await store.addPerson(name: "Alex")
+        let other = try await store.addPerson(name: "Alex")
+        #expect(await store.person(id)?.portraitID == nil)
+        try await store.setPortrait("14-bald", for: id)
+        try await store.rename(id, to: "Lin")
+        let reopened = try VoiceprintStore(fileURL: url)
+        #expect(await reopened.person(id)?.portraitID == "14-bald")
+        #expect(await reopened.person(other)?.portraitID == nil)
+        try await reopened.setPortrait(nil, for: id)
+        #expect(try await VoiceprintStore(fileURL: url).person(id)?.portraitID == nil)
+    }
+
     @Test func matchesAgainstAnyOfAPersonsVectorsWithTwoThresholds() async throws {
         let url = try temporaryDirectory().appending(path: "v.json")
         let store = try VoiceprintStore(fileURL: url)

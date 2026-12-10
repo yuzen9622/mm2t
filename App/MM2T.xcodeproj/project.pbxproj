@@ -16,6 +16,46 @@
 		A10000000000000000000105 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000301 /* THIRD_PARTY_NOTICES.md */; };
 		A10000000000000000000108 /* MM2TWidgetData in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000206 /* MM2TWidgetData */; };
 		A10000000000000000000109 /* mm2tWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000305 /* mm2tWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C0B000000000000000000000 /* 01-crop.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000000; };
+		C0B000000000000000000001 /* 02-wave.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000001; };
+		C0B000000000000000000002 /* 03-curls.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000002; };
+		C0B000000000000000000003 /* 04-frames.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000003; };
+		C0B000000000000000000004 /* 05-silver.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000004; };
+		C0B000000000000000000005 /* 06-beard.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000005; };
+		C0B000000000000000000006 /* 07-double-buns.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000006; };
+		C0B000000000000000000007 /* 08-buzz.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000007; };
+		C0B000000000000000000008 /* 09-ponytail.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000008; };
+		C0B000000000000000000009 /* 10-locs.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000009; };
+		C0B00000000000000000000A /* 11-bob.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000000A; };
+		C0B00000000000000000000B /* 12-moustache.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000000B; };
+		C0B00000000000000000000C /* 13-silver-bun.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000000C; };
+		C0B00000000000000000000D /* 14-bald.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000000D; };
+		C0B00000000000000000000E /* 15-visor.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000000E; };
+		C0B00000000000000000000F /* 16-cowlick.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000000F; };
+		C0B000000000000000000010 /* 17-bowl.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000010; };
+		C0B000000000000000000011 /* 18-braids.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000011; };
+		C0B000000000000000000012 /* 19-bow.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000012; };
+		C0B000000000000000000013 /* 20-headband.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000013; };
+		C0B000000000000000000014 /* 21-pigtails.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000014; };
+		C0B000000000000000000015 /* 22-undercut.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000015; };
+		C0B000000000000000000016 /* 23-topknot.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000016; };
+		C0B000000000000000000017 /* 24-shag.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000017; };
+		C0B000000000000000000018 /* 25-pixie.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000018; };
+		C0B000000000000000000019 /* 26-long-braid.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000019; };
+		C0B00000000000000000001A /* 27-ringlets.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000001A; };
+		C0B00000000000000000001B /* 28-temples.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000001B; };
+		C0B00000000000000000001C /* 29-crew.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000001C; };
+		C0B00000000000000000001D /* 30-flatcap.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000001D; };
+		C0B00000000000000000001E /* 31-chignon.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000001E; };
+		C0B00000000000000000001F /* 32-lob.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A00000000000000000001F; };
+		C0B000000000000000000020 /* 33-scarf.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000020; };
+		C0B000000000000000000021 /* 34-pixie.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000021; };
+		C0B000000000000000000022 /* 35-silver-wave.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000022; };
+		C0B000000000000000000023 /* 36-receding.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000023; };
+		C0B000000000000000000024 /* 37-newsboy.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000024; };
+		C0B000000000000000000025 /* 38-roll.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000025; };
+		C0B000000000000000000026 /* 39-short-fringe.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000026; };
+		C0B000000000000000000027 /* 40-silver-plait.svg in Resources */ = {isa = PBXBuildFile; fileRef = C0A000000000000000000027; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -48,6 +88,46 @@
 		A10000000000000000000302 /* mm2t.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = mm2t.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000303 /* Config */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Config; sourceTree = "<group>"; };
 		A10000000000000000000305 /* mm2tWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = mm2tWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0A000000000000000000000 /* 01-crop.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "01-crop.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000001 /* 02-wave.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "02-wave.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000002 /* 03-curls.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "03-curls.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000003 /* 04-frames.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "04-frames.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000004 /* 05-silver.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "05-silver.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000005 /* 06-beard.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "06-beard.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000006 /* 07-double-buns.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "07-double-buns.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000007 /* 08-buzz.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "08-buzz.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000008 /* 09-ponytail.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "09-ponytail.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000009 /* 10-locs.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "10-locs.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000000A /* 11-bob.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "11-bob.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000000B /* 12-moustache.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "12-moustache.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000000C /* 13-silver-bun.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "13-silver-bun.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000000D /* 14-bald.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "14-bald.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000000E /* 15-visor.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "15-visor.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000000F /* 16-cowlick.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "16-cowlick.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000010 /* 17-bowl.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "17-bowl.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000011 /* 18-braids.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "18-braids.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000012 /* 19-bow.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "19-bow.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000013 /* 20-headband.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "20-headband.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000014 /* 21-pigtails.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "21-pigtails.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000015 /* 22-undercut.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "22-undercut.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000016 /* 23-topknot.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "23-topknot.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000017 /* 24-shag.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "24-shag.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000018 /* 25-pixie.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "25-pixie.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000019 /* 26-long-braid.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "26-long-braid.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000001A /* 27-ringlets.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "27-ringlets.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000001B /* 28-temples.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "28-temples.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000001C /* 29-crew.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "29-crew.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000001D /* 30-flatcap.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "30-flatcap.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000001E /* 31-chignon.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "31-chignon.svg"; sourceTree = "<group>"; };
+		C0A00000000000000000001F /* 32-lob.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "32-lob.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000020 /* 33-scarf.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "33-scarf.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000021 /* 34-pixie.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "34-pixie.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000022 /* 35-silver-wave.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "35-silver-wave.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000023 /* 36-receding.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "36-receding.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000024 /* 37-newsboy.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "37-newsboy.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000025 /* 38-roll.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "38-roll.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000026 /* 39-short-fringe.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "39-short-fringe.svg"; sourceTree = "<group>"; };
+		C0A000000000000000000027 /* 40-silver-plait.svg */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "40-silver-plait.svg"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -79,10 +159,58 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C0C000000000000000000001 /* Speaker portraits */ = {
+			isa = PBXGroup;
+			children = (
+				C0A000000000000000000000 /* 01-crop.svg */,
+				C0A000000000000000000001 /* 02-wave.svg */,
+				C0A000000000000000000002 /* 03-curls.svg */,
+				C0A000000000000000000003 /* 04-frames.svg */,
+				C0A000000000000000000004 /* 05-silver.svg */,
+				C0A000000000000000000005 /* 06-beard.svg */,
+				C0A000000000000000000006 /* 07-double-buns.svg */,
+				C0A000000000000000000007 /* 08-buzz.svg */,
+				C0A000000000000000000008 /* 09-ponytail.svg */,
+				C0A000000000000000000009 /* 10-locs.svg */,
+				C0A00000000000000000000A /* 11-bob.svg */,
+				C0A00000000000000000000B /* 12-moustache.svg */,
+				C0A00000000000000000000C /* 13-silver-bun.svg */,
+				C0A00000000000000000000E /* 15-visor.svg */,
+				C0A00000000000000000000F /* 16-cowlick.svg */,
+				C0A000000000000000000010 /* 17-bowl.svg */,
+				C0A000000000000000000011 /* 18-braids.svg */,
+				C0A000000000000000000012 /* 19-bow.svg */,
+				C0A000000000000000000013 /* 20-headband.svg */,
+				C0A000000000000000000014 /* 21-pigtails.svg */,
+				C0A000000000000000000015 /* 22-undercut.svg */,
+				C0A000000000000000000016 /* 23-topknot.svg */,
+				C0A000000000000000000017 /* 24-shag.svg */,
+				C0A000000000000000000018 /* 25-pixie.svg */,
+				C0A000000000000000000019 /* 26-long-braid.svg */,
+				C0A00000000000000000001A /* 27-ringlets.svg */,
+				C0A00000000000000000001B /* 28-temples.svg */,
+				C0A00000000000000000001C /* 29-crew.svg */,
+				C0A00000000000000000001D /* 30-flatcap.svg */,
+				C0A00000000000000000001E /* 31-chignon.svg */,
+				C0A00000000000000000001F /* 32-lob.svg */,
+				C0A000000000000000000020 /* 33-scarf.svg */,
+				C0A000000000000000000021 /* 34-pixie.svg */,
+				C0A000000000000000000022 /* 35-silver-wave.svg */,
+				C0A000000000000000000023 /* 36-receding.svg */,
+				C0A000000000000000000024 /* 37-newsboy.svg */,
+				C0A000000000000000000025 /* 38-roll.svg */,
+				C0A000000000000000000026 /* 39-short-fringe.svg */,
+				C0A000000000000000000027 /* 40-silver-plait.svg */,
+				C0A00000000000000000000D /* 14-bald.svg */,
+			);
+			path = "DesignAssets/speaker-portraits";
+			sourceTree = "<group>";
+		};
 		A10000000000000000000601 = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000401 /* MM2T */,
+				C0C000000000000000000001 /* Speaker portraits */,
 				A10000000000000000000402 /* Widget */,
 				A10000000000000000000304 /* MM2T.icon */,
 				A10000000000000000000303 /* Config */,
@@ -198,6 +326,46 @@
 			files = (
 				A10000000000000000000105 /* THIRD_PARTY_NOTICES.md in Resources */,
 				A10000000000000000000107 /* MM2T.icon in Resources */,
+				C0B000000000000000000000 /* 01-crop.svg in Resources */,
+				C0B000000000000000000001 /* 02-wave.svg in Resources */,
+				C0B000000000000000000002 /* 03-curls.svg in Resources */,
+				C0B000000000000000000003 /* 04-frames.svg in Resources */,
+				C0B000000000000000000004 /* 05-silver.svg in Resources */,
+				C0B000000000000000000005 /* 06-beard.svg in Resources */,
+				C0B000000000000000000006 /* 07-double-buns.svg in Resources */,
+				C0B000000000000000000007 /* 08-buzz.svg in Resources */,
+				C0B000000000000000000008 /* 09-ponytail.svg in Resources */,
+				C0B000000000000000000009 /* 10-locs.svg in Resources */,
+				C0B00000000000000000000A /* 11-bob.svg in Resources */,
+				C0B00000000000000000000B /* 12-moustache.svg in Resources */,
+				C0B00000000000000000000C /* 13-silver-bun.svg in Resources */,
+				C0B00000000000000000000E /* 15-visor.svg in Resources */,
+				C0B00000000000000000000F /* 16-cowlick.svg in Resources */,
+				C0B000000000000000000010 /* 17-bowl.svg in Resources */,
+				C0B000000000000000000011 /* 18-braids.svg in Resources */,
+				C0B000000000000000000012 /* 19-bow.svg in Resources */,
+				C0B000000000000000000013 /* 20-headband.svg in Resources */,
+				C0B000000000000000000014 /* 21-pigtails.svg in Resources */,
+				C0B000000000000000000015 /* 22-undercut.svg in Resources */,
+				C0B000000000000000000016 /* 23-topknot.svg in Resources */,
+				C0B000000000000000000017 /* 24-shag.svg in Resources */,
+				C0B000000000000000000018 /* 25-pixie.svg in Resources */,
+				C0B000000000000000000019 /* 26-long-braid.svg in Resources */,
+				C0B00000000000000000001A /* 27-ringlets.svg in Resources */,
+				C0B00000000000000000001B /* 28-temples.svg in Resources */,
+				C0B00000000000000000001C /* 29-crew.svg in Resources */,
+				C0B00000000000000000001D /* 30-flatcap.svg in Resources */,
+				C0B00000000000000000001E /* 31-chignon.svg in Resources */,
+				C0B00000000000000000001F /* 32-lob.svg in Resources */,
+				C0B000000000000000000020 /* 33-scarf.svg in Resources */,
+				C0B000000000000000000021 /* 34-pixie.svg in Resources */,
+				C0B000000000000000000022 /* 35-silver-wave.svg in Resources */,
+				C0B000000000000000000023 /* 36-receding.svg in Resources */,
+				C0B000000000000000000024 /* 37-newsboy.svg in Resources */,
+				C0B000000000000000000025 /* 38-roll.svg in Resources */,
+				C0B000000000000000000026 /* 39-short-fringe.svg in Resources */,
+				C0B000000000000000000027 /* 40-silver-plait.svg in Resources */,
+				C0B00000000000000000000D /* 14-bald.svg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

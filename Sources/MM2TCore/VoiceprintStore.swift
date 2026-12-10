@@ -3,6 +3,7 @@ import Foundation
 public struct Person: Codable, Hashable, Sendable, Identifiable {
     public let id: PersonID
     public internal(set) var name: String
+    public internal(set) var portraitID: String?
     public internal(set) var embeddings: [Embedding]
     /// The app's user, enrolled by reading a passage aloud. At most one person has this set.
     public internal(set) var isUser: Bool?
@@ -132,6 +133,17 @@ public actor VoiceprintStore {
     public func removeEmbeddings(_ embeddings: [Embedding], from id: PersonID) throws {
         guard person(id) != nil else { return }
         try update(id) { person in person.embeddings.removeAll(where: embeddings.contains) }
+    }
+
+    public func editProfile(_ id: PersonID, name: String, portraitID: String?) throws {
+        try update(id) { person in
+            person.name = name
+            person.portraitID = portraitID
+        }
+    }
+
+    public func setPortrait(_ portraitID: String?, for id: PersonID) throws {
+        try update(id) { $0.portraitID = portraitID }
     }
 
     public func rename(_ id: PersonID, to name: String) throws {

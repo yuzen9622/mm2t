@@ -128,6 +128,7 @@ struct MainWindow: View {
     @State private var utterance: UtteranceID?
     @State private var todoKey: String?
     @State private var destinationID = UUID()
+    @State private var personEditor: PersonRow?
     @State private var vocabularyEditor: VocabularyView.Editor?
     /// Whether the last section change went up the sidebar, so the title rolls the way the selection moved.
     @State private var movedUp = false
@@ -331,9 +332,19 @@ struct MainWindow: View {
             .environment(filingDrag)
             .dropdownLayer()
             .tipLayer()
-            .disabled(vocabularyEditor != nil)
-            .accessibilityHidden(vocabularyEditor != nil)
+            .disabled(vocabularyEditor != nil || personEditor != nil)
+            .accessibilityHidden(vocabularyEditor != nil || personEditor != nil)
             .overlay { vocabularyDialog }
+            .overlay {
+                if let person = personEditor {
+                    ZStack {
+                        Palette.backdrop.ignoresSafeArea().onTapGesture { }
+                        PersonEditor(person: person, model: app.people) { personEditor = nil }
+                            .id(person.id)
+                            .shadow(color: Palette.shadow, radius: 24, y: 8)
+                    }
+                }
+            }
             .sheet(item: $rowCommand) { command in
                 MeetingCommandSheet(app: app, command: command) {
                     rowCommand = nil
@@ -630,6 +641,7 @@ struct MainWindow: View {
         if meeting != nil {
             MainNavigation.shared.settingsOpen = false
             vocabularyEditor = nil
+            personEditor = nil
         }
         let order = SidebarItem.allCases
         movedUp = order.firstIndex(of: item)! < order.firstIndex(of: section)!
@@ -679,7 +691,7 @@ struct MainWindow: View {
                         .transition(.opacity)
                 }
             case .people:
-                VoiceprintsView(model: app.people).transition(.opacity)
+                VoiceprintsView(model: app.people, editing: $personEditor).transition(.opacity)
             case .vocabulary:
                 VocabularyView(store: app.settings, editor: $vocabularyEditor).transition(.opacity)
             }

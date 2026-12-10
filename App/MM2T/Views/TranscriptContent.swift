@@ -60,7 +60,7 @@ struct TranscriptContent: View {
         switch model.selectedView {
         case .raw:
             return presentation.raw.map {
-                LyricLine(id: $0.id.rawValue, speakerName: $0.speakerName, start: $0.start, text: $0.text, isMarkdown: false,
+                LyricLine(id: $0.id.rawValue, speakerName: $0.speakerName, appearance: model.appearance(for: $0.speaker), start: $0.start, text: $0.text, isMarkdown: false,
                           isOverlapping: $0.isOverlapping, isHighlighted: $0.isHighlighted,
                           words: $0.words, spans: [TimeRange(start: $0.start, end: $0.end)])
             }
@@ -69,7 +69,7 @@ struct TranscriptContent: View {
             var previous: TimeInterval = 0
             return rows.map { row in
                 previous = row.jump?.time ?? previous
-                return LyricLine(id: row.id, speakerName: row.speakerName ?? "", start: previous, text: row.text, isMarkdown: true,
+                return LyricLine(id: row.id, speakerName: row.speakerName ?? "", appearance: row.speakerID.map(model.appearance(for:)), start: previous, text: row.text, isMarkdown: true,
                                  spans: row.spans)
             }
         case .perPerson, .summary:
@@ -80,7 +80,7 @@ struct TranscriptContent: View {
     @ViewBuilder private func lyrics(_ lines: [LyricLine], current: Int?, translations: [String: String], focus: String?) -> some View {
         ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
             lyric(line, index: index, current: current,
-                  showsSpeaker: index == 0 || lines[index - 1].speakerName != line.speakerName,
+                  showsSpeaker: index == 0 || lines[index - 1].appearance != line.appearance || lines[index - 1].speakerName != line.speakerName,
                   translation: translations[line.id], focused: focus == line.id)
                 .id(line.id)
         }

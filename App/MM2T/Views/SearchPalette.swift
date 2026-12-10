@@ -323,7 +323,7 @@ private struct SearchPalette: View {
                     Text(verbatim: kind).font(Typo.caption).foregroundStyle(Palette.muted).fixedSize()
                 } else if hit.kind != .title {
                     let name = hit.speaker.flatMap { model.names[$0] }
-                    Avatar(name: name ?? "", isNamed: name != nil, size: 16).frame(width: 15)
+                    Avatar(name: name ?? "", size: 16).frame(width: 15)
                 }
                 SearchSnippet(hit: hit).frame(height: 26)
                 if let time = hit.time {
@@ -337,7 +337,7 @@ private struct SearchPalette: View {
                 .font(Typo.caption).foregroundStyle(Palette.muted).padding(.leading, 23)
         case .person(_, let name):
             HStack(spacing: 8) {
-                Avatar(name: name, isNamed: true, size: 24)
+                Avatar(name: name, size: 24)
                 Text(verbatim: name).font(Typo.body).foregroundStyle(Palette.text).lineLimit(1)
                 Spacer(minLength: 0)
             }

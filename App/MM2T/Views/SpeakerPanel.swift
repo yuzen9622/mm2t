@@ -12,7 +12,7 @@ struct SpeakerPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(model.speakers) { speaker in
-                SpeakerRowView(speaker: speaker, others: model.speakers.filter { $0.id != speaker.id && !$0.isMe },
+                SpeakerRowView(speaker: speaker, appearance: model.appearance(for: speaker.id), others: model.speakers.filter { $0.id != speaker.id && !$0.isMe },
                                canClaim: model.canClaimAsMe(speaker.id),
                                rename: { renaming = speaker },
                                claim: { Task { await model.claimAsMe(speaker.id) } },
@@ -79,6 +79,7 @@ struct SpeakerPanel: View {
 
 struct SpeakerRowView: View {
     let speaker: SpeakerRow
+    let appearance: SpeakerAppearance
     let others: [SpeakerRow]
     var canClaim = false
     let rename: () -> Void
@@ -94,7 +95,7 @@ struct SpeakerRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 9) {
-                Avatar(name: speaker.displayName, isNamed: speaker.isMe || speaker.person != nil)
+                Avatar(name: speaker.displayName, appearance: appearance)
                 Text(speaker.displayName).font(Typo.bodyStrong).lineLimit(1)
                 Spacer(minLength: 4)
                 if !speaker.isMe { menu }
@@ -185,7 +186,7 @@ struct RenameSheet: View {
                 FadingScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(people) { person in
-                            PersonPick(name: person.name) {
+                            PersonPick(name: person.name, appearance: .init(person: person.id, portraitID: person.portraitID)) {
                                 commit(.existing(person.id), learn)
                                 dismiss()
                             }
@@ -224,13 +225,14 @@ struct RenameSheet: View {
 
 struct PersonPick: View {
     let name: String
+    var appearance: SpeakerAppearance?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Avatar(name: name, isNamed: true)
+                Avatar(name: name, appearance: appearance)
                 Text(name)
                 Spacer()
             }

@@ -26,6 +26,7 @@ public struct MeetingRow: Hashable, Sendable, Identifiable {
         public let id: SpeakerID
         public let name: String
         public let isNamed: Bool
+        public let appearance: SpeakerAppearance
     }
 }
 
@@ -49,7 +50,9 @@ public final class MeetingListModel {
     /// Lists every meeting, newest first.
     public func reload() async {
         do {
-            let names = await voiceprints.names()
+            let people = await voiceprints.allPersons()
+            let names = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
+            let directory = SpeakerAppearanceDirectory(people)
             let meetings = try await library.list()
             var loaded: [MeetingRow] = []
             for meeting in meetings {
@@ -61,7 +64,7 @@ public final class MeetingListModel {
                     duration: meeting.metadata.duration, platform: meeting.metadata.platform,
                     status: status, canProcess: canProcess,
                     headline: meeting.outputs.summary?.headline.map(presentation.substitute),
-                    participants: Self.participants(meeting, presentation)))
+                    participants: Self.participants(meeting, presentation, directory: directory)))
             }
             rows = loaded
             errorMessage = nil
@@ -92,15 +95,17 @@ public final class MeetingListModel {
     }
 
     /// Everyone who spoke, the user first, then remote speakers in order of first appearance.
-    static func participants(_ meeting: Meeting, _ presentation: MeetingPresentation) -> [MeetingRow.Participant] {
+    static func participants(_ meeting: Meeting, _ presentation: MeetingPresentation,
+                             directory: SpeakerAppearanceDirectory) -> [MeetingRow.Participant] {
         var seen: [SpeakerID] = []
         for utterance in meeting.utterances {
             let id = meeting.resolve(utterance.speaker)
             if !seen.contains(id) { seen.append(id) }
         }
-        let named = Set(meeting.speakers.filter { $0.person != nil }.map(\.id))
+        let linked = meeting.speakers.reduce(into: [SpeakerID: PersonID]()) { $0[$1.id] = $1.person }
         return (seen.filter { $0 == .me } + seen.filter { $0 != .me }).map {
-            .init(id: $0, name: presentation.speakerName($0), isNamed: $0 == .me || named.contains($0))
+            .init(id: $0, name: presentation.speakerName($0), isNamed: $0 == .me || linked[$0] != nil,
+                  appearance: directory.appearance(for: $0, in: meeting))
         }
     }
 

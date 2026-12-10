@@ -41,7 +41,10 @@ public final class MeetingDetailModel {
     public private(set) var trackPreview: [Utterance] = []
     public private(set) var meeting: Meeting?
     public private(set) var names: [PersonID: String] = [:]
-    public private(set) var people: [Person] = []
+    public private(set) var people: [Person] = [] {
+        didSet { appearanceDirectory = SpeakerAppearanceDirectory(people) }
+    }
+    private var appearanceDirectory = SpeakerAppearanceDirectory([])
     public private(set) var errorMessage: String?
 
     public private(set) var openingRoom = false
@@ -178,6 +181,11 @@ public final class MeetingDetailModel {
     }
 
     /// Everyone who spoke, the user first when the mic heard them.
+    public func appearance(for speaker: SpeakerID) -> SpeakerAppearance {
+        guard let meeting else { return SpeakerAppearance(key: speaker.rawValue) }
+        return appearanceDirectory.appearance(for: speaker, in: meeting)
+    }
+
     public var speakers: [SpeakerRow] {
         guard let meeting, let presentation else { return [] }
         let me = meeting.utterances.contains { meeting.resolve($0.speaker) == .me }

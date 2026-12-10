@@ -59,6 +59,7 @@ public struct SourcedRow: Hashable, Sendable, Identifiable {
     /// Unique across the whole view, since lists show several sections at once.
     public let id: String
     public let speakerName: String?
+    public var speakerID: SpeakerID? = nil
     public let text: String
     public let jump: JumpTarget?
     /// When the last source utterance ends, so playback can tell which paragraph it is in.
@@ -125,7 +126,7 @@ public struct MeetingPresentation: Sendable {
     public var cleaned: [SourcedRow]? {
         meeting.outputs.cleaned.map { cleaned in
             cleaned.paragraphs.enumerated().map { index, paragraph in
-                SourcedRow(id: "cleaned-\(index)", speakerName: speakerName(paragraph.speaker),
+                SourcedRow(id: "cleaned-\(index)", speakerName: speakerName(paragraph.speaker), speakerID: paragraph.speaker,
                            text: substitute(paragraph.text), jump: jump(paragraph.sources),
                            end: paragraph.sources.compactMap { meeting.utterance($0)?.range.end }.max(),
                            spans: paragraph.sources.compactMap { meeting.utterance($0)?.range }.sorted { $0.start < $1.start })
@@ -153,7 +154,7 @@ public struct MeetingPresentation: Sendable {
                 decisions: rows(summary.decisions, section: "decision"),
                 discussionPoints: rows(summary.discussionPoints, section: "discussion"),
                 actionItems: summary.actionItems.enumerated().map { index, item in
-                    SourcedRow(id: "action-\(index)", speakerName: item.owner.map(speakerName),
+                    SourcedRow(id: "action-\(index)", speakerName: item.owner.map(speakerName), speakerID: item.owner,
                                text: substitute(item.text), jump: jump(item.sources),
                                due: item.due)
                 })
