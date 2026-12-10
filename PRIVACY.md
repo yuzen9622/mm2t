@@ -31,6 +31,8 @@ API 金鑰與自架伺服器權杖存放在 macOS 鑰匙圈。
 
 錄音期間會分段轉錄。符合背景處理條件時，也會使用已轉錄的內容推測名字、整理逐字稿、更新依人彙整、摘要與待辦。這些工作沿用你選擇的服務與模型，可能增加請求數與用量費用。背景草稿不存入會議資料庫，但為了產生草稿而送出的資料已經交給所選服務。
 
+開啟錄音中的逐字稿頁面時，會中提示會將最近最多 12 句發言（每句最多 1,000 字元）交給設定的摘要模型，產生可能的回覆與追問。線上會議可使用已完成的遠端字幕，實體會議會等候講者辨識。每句附上順序與本人或其他講者的角色，發言文字可能含有姓名。提示只保留在本次錄音的記憶體中。
+
 ### Google Calendar 與 Microsoft Outlook 日曆
 
 只有在你主動連接日曆時，App 才會透過系統瀏覽器向 Google 或 Microsoft 請求唯讀日曆權限。登入使用 PKCE，不使用 client secret：Google 以自訂 URL scheme 回呼（`ASWebAuthenticationSession`），Microsoft 以本機 loopback 回呼，回呼都會先驗證 state。授權碼、PKCE verifier 和 refresh token 只送到對應服務的 HTTPS token 端點，refresh token 存放在 macOS 鑰匙圈，access token 只留在記憶體。日曆請求不會附上你的錄音或逐字稿。App 的登入診斷只顯示固定的錯誤類別與 HTTP 狀態，不記錄憑證、授權碼或完整回呼網址。
