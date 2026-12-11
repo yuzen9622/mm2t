@@ -411,6 +411,16 @@
         }
       }
     },
+    "The source of these words is ambiguous. Nothing was deleted." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法確認這些詞的來源，未刪除任何內容。"
+          }
+        }
+      }
+    },
     "The %@ account has reached its usage limit." : {
       "localizations" : {
         "zh-Hant" : {

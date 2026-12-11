@@ -8,6 +8,7 @@ struct SpeakerPanel: View {
     let separateAgain: () -> Void
     @State private var renaming: SpeakerRow?
     @State private var showsBackground = false
+    @State private var deletingBackground: RemoteSpeaker?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -52,6 +53,7 @@ struct SpeakerPanel: View {
                             PillButton("Restore", kind: .ghost) {
                                 Task { await model.restoreBackground(speaker.id) }
                             }
+                            IconButton("Delete…", icon: "trash") { deletingBackground = speaker }
                         }
                         .frame(minHeight: 28)
                     }
@@ -69,6 +71,14 @@ struct SpeakerPanel: View {
         .disabled(!model.canEditSpeakers)
         .opacity(model.canEditSpeakers ? 1 : 0.6)
         .motion(Motion.reveal, value: model.speakers.map(\.displayName))
+        .confirmationDialog("Delete \(deletingBackground?.label ?? "")?", isPresented: Binding(
+            get: { deletingBackground != nil }, set: { if !$0 { deletingBackground = nil } }
+        ), titleVisibility: .visible, presenting: deletingBackground) { speaker in
+            Button("Delete", role: .destructive) { Task { await model.delete(speaker.id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Their lines will be removed from the transcript. The generated views will need regenerating.")
+        }
         .sheet(item: $renaming) { speaker in
             RenameSheet(speaker: speaker, people: model.people) { target, learn in
                 Task { await model.rename(speaker.id, to: target, learn: learn) }
