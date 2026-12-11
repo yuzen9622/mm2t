@@ -155,29 +155,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         var transcript: LocalSpeechModel?
     }
     private var speechModels = SpeechModels()
-    var captionSources: [TranscriptionSource] {
-        let remote: TranscriptionSource = switch transcriptionService {
-        case .mm2t: .mm2t
-        case .elevenLabs, .grok, .soniox, .microsoft: .cloud
-        case .local, .qwenASR, .cohere: .local
-        case .server: .selfHosted
-        }
-        return captionSourceOrder.reduce(into: []) { sources, stored in
-            let source = stored == .local ? .local : remote
-            if !sources.contains(source) { sources.append(source) }
-        }
-    }
-    private var captionSourceOrder: [TranscriptionSource] = [.mm2t, .local]
-
-    mutating func initializeCaptionSources(for service: TranscriptionService) {
-        switch service {
-        case .elevenLabs, .grok, .soniox, .microsoft: captionSourceOrder = [.local, .cloud]
-        case .local, .qwenASR, .cohere: captionSourceOrder = [.local]
-        case .server: captionSourceOrder = [.local, .selfHosted]
-        case .mm2t: captionSourceOrder = [.mm2t, .local]
-        }
-    }
-
     public var localCaptionModel: LocalSpeechModel? {
         get { speechModels.captions }
         set { speechModels.captions = newValue?.isBreeze == true ? .nemotron : newValue }
@@ -186,11 +163,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         get { speechModels.transcript }
         set { speechModels.transcript = newValue }
     }
-    fileprivate mutating func preferLocalCaptions() {
-        captionSourceOrder.removeAll { $0 == .local }
-        captionSourceOrder.insert(.local, at: 0)
-    }
-
     public var effectiveCaptionModel: LocalSpeechModel? {
         if let localCaptionModel { return localCaptionModel }
         guard localSpeechModel?.isBreeze == true else { return localSpeechModel }
@@ -281,11 +253,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         hidesFromScreenCapture = try c.decodeIfPresent(Bool.self, forKey: .hidesFromScreenCapture) ?? defaults.hidesFromScreenCapture
         recordingMode = try c.decodeIfPresent(RecordingMode.self, forKey: .recordingMode) ?? .online
         liveCaptions = try c.decodeIfPresent(Bool.self, forKey: .liveCaptions) ?? defaults.liveCaptions
-        if let order = try c.decodeIfPresent([TranscriptionSource].self, forKey: .captionSourceOrder) ?? oldOrder {
-            captionSourceOrder = order
-        } else {
-            initializeCaptionSources(for: transcriptionService)
-        }
         captionEngine = (try? c.decode(CaptionEngine.self, forKey: .captionEngine)) ?? .firefox
         captionTranslation = try c.decodeIfPresent(CaptionTranslation.self, forKey: .captionTranslation) ?? defaults.captionTranslation
         translationEnabled = try c.decodeIfPresent(Bool.self, forKey: .translationEnabled) ?? (captionTranslation != .off)
@@ -309,7 +276,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case openAIBaseURL, openAIModel, speechModels, recordShortcut, voiceCommandShortcut
         case detectionRules
         case recordingMode
-        case liveCaptions, captionSourceOrder, captionBarOffsets, captionEngine, captionTranslation, translationEnabled
+        case liveCaptions, captionBarOffsets, captionEngine, captionTranslation, translationEnabled
     }
 
     /// These settings with the ones that only change what is shown while recording set aside, so
@@ -322,7 +289,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         settings.liveCaptions = false
         settings.recordingMode = .online
         settings.speechModels = SpeechModels(transcript: transcriptionService == .local ? localSpeechModel : nil)
-        settings.captionSourceOrder = []
         settings.translationEnabled = false
         settings.captionEngine = .initial
         settings.captionTranslation = .off
@@ -492,7 +458,6 @@ public final class SettingsStore {
         let transcript = nativeSelections[\.localSpeechModel] ?? settings.localSpeechModel
         var updated = settings
         if field == \.localSpeechModel { updated.transcriptionService = .local }
-        if field == \.localCaptionModel { updated.preferLocalCaptions() }
         updated[keyPath: field] = field == \.localCaptionModel && choice == transcript ? nil : choice
         settings = updated
     }

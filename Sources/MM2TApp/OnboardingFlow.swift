@@ -160,7 +160,6 @@ public final class OnboardingFlow {
         if step == .services, !repairsExistingSetup {
             var updated = settings.settings
             updated.transcriptionService = transcription
-            updated.initializeCaptionSources(for: transcription)
             updated.summaryService = summary
             settings.settings = updated
             setup.recheck()

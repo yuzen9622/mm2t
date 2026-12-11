@@ -624,7 +624,6 @@ struct World {
         defaults = UserDefaults(suiteName: "mm2t-tests-\(UUID().uuidString)")!
         var settings = AppSettings()
         settings.transcriptionService = .elevenLabs
-        settings.initializeCaptionSources(for: .elevenLabs)
         settings.summaryService = .gemini
         if !freshSettings { defaults.set(try storedSettings ?? JSONEncoder().encode(settings), forKey: SettingsStore.key) }
         if keys {

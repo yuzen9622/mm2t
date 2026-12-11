@@ -14,13 +14,7 @@ public struct StreamingTranscriptionChain: StreamingTranscriptionProvider {
 
     public let routes: [Route]
 
-    /// Used only after the hosted service explicitly declines captions on a saved hosted-only route.
-    private let ineligibleFallback: (any StreamingTranscriptionProvider)?
-
-    public init(_ routes: [Route], ineligibleFallback: (any StreamingTranscriptionProvider)? = nil) {
-        self.routes = routes
-        self.ineligibleFallback = ineligibleFallback
-    }
+    public init(_ routes: [Route]) { self.routes = routes }
 
     public func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
         try await openWithSource(request).session
@@ -34,9 +28,10 @@ public struct StreamingTranscriptionChain: StreamingTranscriptionProvider {
                 try Task.checkCancellation()
                 return (route.source, try await route.provider.open(request))
             } catch StreamingTranscriptionAvailability.ineligible {
-                if route.source == .mm2t, let ineligibleFallback {
+                if route.source == .mm2t {
+                    guard let local = routes.first(where: { $0.source == .local }) else { throw StreamingTranscriptionAvailability.ineligible }
                     try Task.checkCancellation()
-                    return (.local, try await ineligibleFallback.open(request))
+                    return (.local, try await local.provider.open(request))
                 }
                 continue
             } catch let error as TranscriptionError {
@@ -50,7 +45,6 @@ public struct StreamingTranscriptionChain: StreamingTranscriptionProvider {
 
     public func stop(retainingLeaseFor meeting: MeetingID?) async {
         for route in routes { await route.provider.stop(retainingLeaseFor: meeting) }
-        await ineligibleFallback?.stop(retainingLeaseFor: meeting)
     }
 }
 

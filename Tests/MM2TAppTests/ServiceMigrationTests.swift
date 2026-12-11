@@ -55,27 +55,14 @@ import Testing
         for key in ["transcriptionOrder", "llmLocation", "cloudLLM"] { #expect(encoded[key] == nil) }
     }
 
-    @Test func changingTranscriptionServiceReplacesMigratedRemoteCaptionsInPlace() throws {
-        let legacy = Data(#"{"transcriptionOrder":["cloud","selfHosted","local"],"liveCaptions":true}"#.utf8)
-        var settings = try JSONDecoder().decode(AppSettings.self, from: legacy)
-        #expect(settings.captionSources == [.cloud, .local])
-        settings.transcriptionService = .server
-        #expect(settings.captionSources == [.selfHosted, .local])
-        let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
-        #expect(saved.captionSources == [.selfHosted, .local])
-        settings.transcriptionService = .mm2t
-        #expect(settings.captionSources == [.mm2t, .local])
-    }
-
-    @Test func newMM2TCaptionsDefaultToHostedWithoutChangingASavedLocalChoice() throws {
-        let decoder = JSONDecoder()
-        let current = Data(#"{"transcriptionService":"mm2t"}"#.utf8)
-        let saved = Data(#"{"transcriptionService":"mm2t","captionSourceOrder":["local"]}"#.utf8)
-        #expect(AppSettings().captionSources == [.local])
-        #expect(try decoder.decode(AppSettings.self, from: current).captionSources == [.mm2t, .local])
-        let settings = try decoder.decode(AppSettings.self, from: saved)
-        #expect(settings.captionSources == [.local])
-        #expect(try decoder.decode(AppSettings.self, from: JSONEncoder().encode(settings)).captionSources == [.local])
+    @Test func obsoleteCaptionOrderDoesNotOverrideAutomaticOrExplicitSelection() throws {
+        for selected in [CaptionService.automatic, .local, .soniox] {
+            let data = Data(#"{"captionService":"\#(selected.rawValue)","captionSourceOrder":["local"]}"#.utf8)
+            let settings = try JSONDecoder().decode(AppSettings.self, from: data)
+            #expect(settings.captionService == selected)
+            let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+            #expect(encoded["captionSourceOrder"] == nil)
+        }
     }
 
     @MainActor @Test func anEmptySettingsStoreUsesLocalTranscriptionAndHostedSummaries() throws {

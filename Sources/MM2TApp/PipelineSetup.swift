@@ -219,9 +219,6 @@ public struct PipelineSetup: Sendable {
     public func buildCaptions(_ settings: AppSettings, accountURL: URL? = nil, hostedCaptionsAllowed: Bool = true, hostedMeeting: String? = nil,
                               interfaceLanguage: String = InterfaceLanguage.locale?.identifier ?? Bundle.main.preferredLocalizations.first ?? "en") -> StreamingTranscriptionChain? {
         let traditionalChinese = Locale.Language(identifier: interfaceLanguage).maximalIdentifier.hasPrefix("zh-Hant")
-        // A Free account can still use its configured on-device model, including with a legacy cloud-only order.
-        let sources: [TranscriptionSource] = settings.transcriptionService == .mm2t && !hostedCaptionsAllowed
-            ? [.local] : settings.captionSources
         func localProvider() -> (any StreamingTranscriptionProvider)? {
             guard let model = settings.effectiveCaptionModel else { return nil }
             return catalog.localStreamingTranscription(model: model, alongsideBreeze: false)
@@ -242,25 +239,24 @@ public struct PipelineSetup: Sendable {
             guard let service = settings.captionService.connection else { return nil }
             return cloudProvider(service).map { StreamingTranscriptionChain([.init(.cloud, $0)]) }
         }
-        let routes: [StreamingTranscriptionChain.Route] = sources.compactMap { source in
-            switch source {
-            case .mm2t:
-                guard let accountURL, let token = try? accountToken(for: accountURL) else { return nil }
-                return .init(.mm2t, catalog.hostedCaptions(url: Self.hostedURL(accountURL, job: "sessions"),
-                                                         authorization: authorization(token), traditionalChinese: traditionalChinese, meeting: hostedMeeting))
-            case .cloud:
-                return cloudProvider(settings.transcriptionService.connection).map { .init(.cloud, $0) }
-            case .selfHosted:
-                guard let url = settings.selfHostedURL,
-                      case .success(let token) = Result(catching: { try nonEmpty(.selfHostedToken) }) else { return nil }
-                return .init(.selfHosted, catalog.selfHostedStreamingTranscription(url: url, token: token))
-            case .local:
-                return localProvider().map { .init(.local, $0) }
+        var routes: [StreamingTranscriptionChain.Route] = []
+        if hostedCaptionsAllowed, let accountURL, let token = try? accountToken(for: accountURL) {
+            routes.append(.init(.mm2t, catalog.hostedCaptions(url: Self.hostedURL(accountURL, job: "sessions"),
+                authorization: authorization(token), traditionalChinese: traditionalChinese, meeting: hostedMeeting)))
+        }
+        if let local = localProvider() { routes.append(.init(.local, local)) }
+        if hostedCaptionsAllowed {
+            if settings.transcriptionService == .server, let url = settings.selfHostedURL,
+               case .success(let token) = Result(catching: { try nonEmpty(.selfHostedToken) }) {
+                routes.append(.init(.selfHosted, catalog.selfHostedStreamingTranscription(url: url, token: token)))
+            } else {
+                let providers = CaptionService.allCases.compactMap(\.connection)
+                let preferred = settings.transcriptionService.connection
+                let candidates = providers.contains(preferred) ? [preferred] + providers.filter { $0 != preferred } : providers
+                if let cloud = candidates.lazy.compactMap({ cloudProvider($0) }).first { routes.append(.init(.cloud, cloud)) }
             }
         }
-        guard !routes.isEmpty else { return nil }
-        let fallback = sources == [.mm2t] ? localProvider() : nil
-        return StreamingTranscriptionChain(routes, ineligibleFallback: fallback)
+        return routes.isEmpty ? nil : StreamingTranscriptionChain(routes)
     }
 
     /// Text-only tasks need the selected LLM, independently of recording and speaker setup.

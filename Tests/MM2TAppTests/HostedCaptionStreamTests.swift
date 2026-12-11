@@ -108,6 +108,40 @@ struct HostedCaptionStreamTests {
         input.finish()
     }
 
+    @Test func paidAutomaticIgnoresLegacyLocalOnlyOrderAndTriesCloudLast() throws {
+        let world = try World()
+        let api = URL(string: "https://captions.invalid")!
+        try world.credentials.save(Secret(#"{"apiURL":"\#(api.absoluteString)","tokens":{"accessToken":"fixture","refreshToken":"fixture"}}"#), for: .collabAccount)
+        let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
+                                  credentials: world.credentials, catalog: world.catalog)
+        var settings = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"captionSourceOrder":["local"],"transcriptionService":"local"}"#.utf8))
+        settings.localCaptionModel = .nemotron
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
+        #expect(setup.buildCaptions(settings, accountURL: api)?.routes.map(\.source) == [.mm2t, .local, .cloud])
+        #expect(setup.buildCaptions(settings, accountURL: api, hostedCaptionsAllowed: false)?.routes.map(\.source) == [.local])
+    }
+
+    @Test(arguments: [false, true]) func installedLocalOpensWithoutHostedOrBYOK(paid: Bool) async throws {
+        let world = try World()
+        let api = URL(string: "https://captions.invalid")!
+        try world.credentials.save(Secret(#"{"apiURL":"\#(api.absoluteString)","tokens":{"accessToken":"fixture","refreshToken":"fixture"}}"#), for: .collabAccount)
+        let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
+                                  credentials: world.credentials, catalog: world.catalog)
+        var settings = AppSettings()
+        settings.transcriptionService = .mm2t
+        settings.captionService = paid ? .local : .automatic
+        settings.localCaptionModel = .nemotron
+        world.catalog.offlineDownloaded[.nemotron]!.set(true)
+        let chain = try #require(setup.buildCaptions(settings, accountURL: api, hostedCaptionsAllowed: paid))
+        let session = try await chain.open(.init(languageCode: nil, hints: [], sampleRate: 16_000))
+        #expect(chain.routes.map(\.source) == [.local])
+        #expect(world.catalog.localStreaming.sessions.get.count == 1)
+        #expect(world.catalog.hostedStreaming.requests.get.isEmpty)
+        #expect(world.catalog.streaming.requests.get.isEmpty)
+        await session.close()
+        await chain.stop(retainingLeaseFor: nil)
+    }
+
     @Test func freeRecordingUsesOnlyAnInstalledLocalModel() throws {
         let world = try World()
         let api = URL(string: "https://captions.invalid")!
@@ -144,7 +178,7 @@ struct HostedCaptionStreamTests {
     }
 
     @Test(arguments: [false, true])
-    func savedHostedOnlyOrderUsesLocalOnlyWhenBackendDeniesCaptions(rateLimited: Bool) async throws {
+    func automaticFallsBackToLocalWhenHostedCannotOpen(rateLimited: Bool) async throws {
         let settings = try JSONDecoder().decode(AppSettings.self, from: Data(
             #"{"transcriptionService":"mm2t","captionSourceOrder":["cloud"]}"#.utf8))
         let (chain, local) = try makeRoute(free: !rateLimited, rateLimited: rateLimited, settings: settings) { _ in
@@ -152,14 +186,9 @@ struct HostedCaptionStreamTests {
             return CaptionSocket()
         }
         let request = StreamingTranscriptionRequest(languageCode: nil, hints: [], sampleRate: 16_000)
-        if rateLimited {
-            await #expect(throws: TranscriptionError.self) { try await chain.open(request) }
-            #expect(local.last == nil)
-        } else {
-            let session = try await chain.open(request)
-            #expect(local.last != nil)
-            await session.close()
-        }
+        let session = try await chain.open(request)
+        #expect(local.last != nil)
+        await session.close()
         await chain.stop(retainingLeaseFor: nil)
     }
 
@@ -183,7 +212,7 @@ struct HostedCaptionStreamTests {
         let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
                                   credentials: world.credentials, catalog: world.catalog)
         let provider = try #require(setup.buildCaptions(settings, accountURL: api, interfaceLanguage: "zh-TW"))
-        #expect(provider.routes.map(\.source) == settings.captionSources)
+        #expect(provider.routes.map(\.source).prefix(2) == [.mm2t, .local])
         return (provider, world.catalog.localStreaming)
     }
 }
