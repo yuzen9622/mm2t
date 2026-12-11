@@ -74,19 +74,20 @@ private actor ReplaySession: RecordingSession {
                 try await ContinuousClock().sleep(until: deadline)
                 guard !ended else { return }
                 if paused { continue }
-                let captionIndex = configuration.systemAudio.captionTrack == .me ? 0 : 1
+                var tracks: [[Float]] = []
                 var levels: [AudioLevel] = []
                 for track in inputs.indices {
                     let bytes = try inputs[track].read(upToCount: count * 2) ?? Data()
                     guard bytes.count == count * 2 else { throw CocoaError(.fileReadCorruptFile) }
-                    let captured = track == 1 && configuration.systemAudio == .off ? Data(count: bytes.count) : bytes
+                    let captured = (track == 1 && configuration.systemAudio == .off || track == 0 && !configuration.captureMicrophone) ? Data(count: bytes.count) : bytes
                     pending[track].append(captured)
                     captured.withUnsafeBytes { ptr in
                         let pcm = ptr.bindMemory(to: Int16.self).map { Float($0) / 32768 }
                         levels.append(pcm.withUnsafeBufferPointer { AudioLevel(samples: $0) })
-                        if track == captionIndex { audio.yield(pcm) }
+                        tracks.append(pcm)
                     }
                 }
+                audio.yield(CaptionAudio.mix(tracks[0][...], tracks[1][...]))
                 frames += count
                 if frames % 16_000 == 0 { try flush() }
                 eventWriter.yield(.levels(TrackLevels(me: levels[0], remote: levels[1])))

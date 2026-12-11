@@ -90,11 +90,9 @@ struct LivePage: View {
         }
     }
 
-    // For a call the caption stream is the remote track. In a room it may also contain
-    // my voice, so only the speaker-attributed turns are eligible for guidance.
     private var remoteCaptions: Bool {
         guard let target = capture.state.target else { return false }
-        return target.mode != .inPerson
+        return target.mode == .systemOnly
     }
     private var guidanceLines: [LiveTranscriptLine] {
         let pending = remoteCaptions ? transcript.pendingCaptions(from: captions).suffix(12).map(\.line) : []

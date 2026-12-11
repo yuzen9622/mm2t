@@ -495,7 +495,7 @@ public final class CaptureController {
 
     private func publishTranscript(_ lines: [LiveTranscriptLine], covered: TimeInterval, for target: RecordingTarget, meeting: MeetingID) {
         guard recordingID == meeting, state.isCapturing else { return }
-        transcript.publish(lines, covered: covered, captionsAreRemote: target.mode != .inPerson)
+        transcript.publish(lines, covered: covered, captionsAreRemote: target.mode == .systemOnly)
     }
 
     /// Finishes both tracks, moves them into the library and hands the meeting to processing.

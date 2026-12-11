@@ -58,8 +58,13 @@ final class TrackPipeline {
     }
 
     /// The samples written since the last call and the file frame the first one is at; nil when not tapping.
-    func takeWritten() -> (start: Int, samples: [Float])? {
+    func takeWritten(through end: Int? = nil) -> (start: Int, samples: [Float])? {
         guard let taken = written else { return nil }
+        if let end, end < taken.start + taken.samples.count {
+            let n = max(0, end - taken.start)
+            written = (taken.start + n, Array(taken.samples.dropFirst(n)))
+            return (taken.start, Array(taken.samples.prefix(n)))
+        }
         written = (writer.framesAppended, [])
         return taken
     }
