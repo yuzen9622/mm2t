@@ -525,7 +525,7 @@ public struct MeetingProcessingPipeline: Sendable {
         }
         let current = removingDeletedSpeech(from: heard, on: track, in: meeting)
         let user = track == .me ? await claimUser(in: current) : nil
-        let energy = track == .me && !current.segments.isEmpty ? micEnergy ?? speechEnergy(at: url, for: current) : nil
+        let energy = track == .me && !current.segments.isEmpty ? micEnergy ?? (try? SpeechEnergy(reading: url, through: max(current.segments.map(\.range.end).max() ?? 0, transcript.words.map(\.range.end).max() ?? 0))) : nil
         let wordSpeech: [ClusterID: TimeInterval]?
         if case .transcription = attribution, let words = transcript.content.labeledWords {
             wordSpeech = Self.labeledSpeechDurations(words)
@@ -547,6 +547,9 @@ public struct MeetingProcessingPipeline: Sendable {
         meeting.pendingBackgroundSpeakerIDs = []
         meeting.remoteSegments = apply(current, decisions: decisions, user: user,
                                        channel: track == .me ? .room : .call, to: &meeting)
+        if track == .me, case .local = attribution, let energy {
+            await recoverQuietRoomSpeech(words: transcript.words, energy: energy, track: url, meeting: &meeting)
+        }
         meeting.separatedTrack = track == .me ? .me : nil
         meeting.mergedSpeakers = [:]
         meeting.attribution = attribution
@@ -568,6 +571,56 @@ public struct MeetingProcessingPipeline: Sendable {
                 await separateMic(&meeting, recordedEcho: echo, recheckingEcho: recheckingMicEcho)
             }
         }
+    }
+
+    func recoverQuietRoomSpeech(words: [TimedWord], energy: SpeechEnergy, track: URL, meeting: inout Meeting) async {
+        let turns = meeting.remoteSegments
+        guard !turns.isEmpty, turns.allSatisfy({ $0.speaker == .me }) else { return }
+        var gaps = SpeakerGate().quietMicGaps(words: words, turns: turns.map(\.range), energy: energy, drop: SpeakerGate.roomDrop)
+        let endings = QuietSpeechBoundary.endings(words: words, gaps: gaps)
+        let phrases = QuietSpeechBoundary.unsupportedPhrases(words: words, turns: turns.map(\.range), energy: energy)
+        // Extract the two sets separately: the embedder excludes samples shared by different clusters.
+        if let embedder {
+            if !endings.isEmpty, let prints = try? await embedder.voiceprints(track: track, segments: endings.map(\.segment), includingBrief: true) {
+                for ending in endings {
+                    let id = ending.segment.cluster
+                    guard let score = await voiceprints.similarityToUser(prints.kept[id] ?? prints.brief[id] ?? []), score < thresholds.suggest else { continue }
+                    gaps[ending.index] = TimeRange(start: gaps[ending.index].start, end: ending.segment.range.end)
+                }
+            }
+            let candidates = phrases.enumerated().map { Diarization.Segment(cluster: ClusterID("phrase-\($0.offset)"), range: $0.element) }
+            if !candidates.isEmpty, let prints = try? await embedder.voiceprints(track: track, segments: candidates, includingBrief: true) {
+                for candidate in candidates {
+                    let id = candidate.cluster
+                    guard let score = await voiceprints.similarityToUser(prints.kept[id] ?? prints.brief[id] ?? []), score < thresholds.user else { continue }
+                    gaps.append(candidate.range)
+                }
+            }
+        }
+        guard !gaps.isEmpty else { return }
+        var merged: [TimeRange] = []
+        for gap in gaps.sorted(by: { $0.start < $1.start }) {
+            if let last = merged.last, last.end >= gap.start {
+                merged[merged.count - 1] = TimeRange(start: last.start, end: max(last.end, gap.end))
+            } else { merged.append(gap) }
+        }
+        gaps = merged
+        var first = 0
+        meeting.remoteSegments = turns.sorted { $0.range.start < $1.range.start }.flatMap { turn -> [SpeakerSegment] in
+            while first < gaps.count && gaps[first].end <= turn.range.start { first += 1 }
+            var start = turn.range.start, result: [SpeakerSegment] = []
+            for gap in gaps[first...] {
+                if gap.start >= turn.range.end { break }
+                if start < gap.start { result.append(SpeakerSegment(speaker: turn.speaker, range: TimeRange(start: start, end: gap.start))) }
+                start = max(start, gap.end)
+            }
+            if start < turn.range.end { result.append(SpeakerSegment(speaker: turn.speaker, range: TimeRange(start: start, end: turn.range.end))) }
+            return result
+        }
+        let id = SpeakerID.remote((meeting.speakers.compactMap { Int($0.id.rawValue.dropFirst()) }.max() ?? 0) + 1)
+        meeting.speakers.append(RemoteSpeaker(id: id, label: Self.label(meeting.speakers.count), person: nil, embeddings: []))
+        meeting.remoteSegments += gaps.map { SpeakerSegment(speaker: id, range: $0, requiresOverlap: true) }
+        meeting.remoteSegments.sort { $0.range.start < $1.range.start }
     }
 
     /// Playback evidence can outlive a failed or unavailable speaker model.
@@ -705,7 +758,21 @@ public struct MeetingProcessingPipeline: Sendable {
         let cleaned = Diarization(segments: retained.map(\.0), overlaps: heard.overlaps, embeddings: kept, briefEmbeddings: brief)
         var mic = apply(cleaned, decisions: retained.map(\.1), micUser: mine, mixed: mixed, channel: .room, to: &meeting)
         if let energy, let words = meeting.transcription?.me.words {
-            let gaps = SpeakerGate().quietMicGaps(words: words, turns: heard.segments.map(\.range), energy: energy)
+            var gaps = SpeakerGate().quietMicGaps(words: words, turns: heard.segments.map(\.range), energy: energy)
+            if !enrollment.isEmpty, let verifier = recordingEmbedder ?? embedder {
+                let playback = meeting.pendingPlaybackWords ?? []
+                let islands = QuietSpeechBoundary.callIslands(gaps: gaps, turns: mic).filter { island in
+                    echo?.isEcho(island.range) != true && !playback.contains { $0.range.intersects(island.range) }
+                }
+                if !islands.isEmpty, let vectors = try? await verifier.voiceprints(track: audio, segments: islands, includingBrief: true) {
+                    for island in islands {
+                        let evidence = vectors.kept[island.cluster] ?? vectors.brief[island.cluster] ?? []
+                        guard let similarity = await voiceprints.similarityToUser(evidence), similarity < thresholds.callMicAnchor else { continue }
+                        mic.removeAll { $0.speaker == .me && $0.range.start >= island.range.start && $0.range.end <= island.range.end }
+                        gaps.append(island.range)
+                    }
+                }
+            }
             var next = (meeting.speakers.compactMap { Int($0.id.rawValue.dropFirst()) }.max() ?? 0) + 1
             for gap in gaps {
                 let id = SpeakerID.remote(next)
@@ -713,6 +780,27 @@ public struct MeetingProcessingPipeline: Sendable {
                 meeting.speakers.append(RemoteSpeaker(id: id, label: Self.label(meeting.speakers.count), person: nil, embeddings: []))
                 meeting.pendingBackgroundSpeakerIDs?.append(id)
                 mic.append(SpeakerSegment(speaker: id, range: gap, requiresOverlap: true))
+            }
+            if !enrollment.isEmpty, let verifier = recordingEmbedder ?? embedder {
+                let playback = meeting.pendingPlaybackWords ?? []
+                let cores = QuietSpeechBoundary.callPhraseCores(words: words, turns: mic, energy: energy).filter { candidate in
+                    echo?.isEcho(candidate.evidence.range) != true && !playback.contains { $0.range.intersects(candidate.phrase) }
+                }
+                if !cores.isEmpty, let vectors = try? await verifier.voiceprints(track: audio, segments: cores.map(\.evidence), includingBrief: true) {
+                    for candidate in cores {
+                        let key = candidate.evidence.cluster
+                        guard let score = await voiceprints.similarityToUser(vectors.kept[key] ?? vectors.brief[key] ?? []), score < thresholds.callMicAnchor else { continue }
+                        mic = mic.flatMap { turn -> [SpeakerSegment] in
+                            guard turn.speaker == .me, turn.range.intersects(candidate.phrase) else { return [turn] }
+                            return turn.range.subtracting(candidate.phrase).map { SpeakerSegment(speaker: .me, range: $0) }
+                        }
+                        let id = SpeakerID.remote(next)
+                        next += 1
+                        meeting.speakers.append(RemoteSpeaker(id: id, label: Self.label(meeting.speakers.count), person: nil, embeddings: []))
+                        meeting.pendingBackgroundSpeakerIDs?.append(id)
+                        mic.append(SpeakerSegment(speaker: id, range: candidate.phrase, requiresOverlap: true))
+                    }
+                }
             }
         }
         meeting.micSegments = mic.contains { $0.speaker != .me } ? mic : nil
