@@ -226,6 +226,27 @@ import Testing
         #expect(!status.isDone(todo.id))
     }
 
+    @Test func voiceRankingUsesTheEnrolledAndLinkedPeoplesPortraits() async throws {
+        let world = try World()
+        let meeting = try await world.recordedMeeting()
+        let store = world.app.voiceprints
+        try await store.enrollUser(name: "Alex", embeddings: [])
+        let me = try #require(await store.user()?.id)
+        let other = try await store.addPerson(name: "Alex")
+        try await store.setPortrait("13-silver-bun", for: me)
+        try await store.setPortrait("14-bald", for: other)
+        let detail = world.detail(meeting.id)
+        await detail.load()
+        await detail.rename(SpeakerID("r1"), to: .existing(other))
+        let dashboard = world.app.dashboard
+        await dashboard.reload()
+        #expect(dashboard.voices.first { $0.id == "me" }?.appearance == SpeakerAppearance(person: me, portraitID: "13-silver-bun"))
+        #expect(dashboard.voices.first { $0.id == other.description }?.appearance == SpeakerAppearance(person: other, portraitID: "14-bald"))
+        try await store.setPortrait(nil, for: other)
+        await dashboard.reload()
+        #expect(dashboard.voices.first { $0.id == other.description }?.appearance == SpeakerAppearance(person: other, portraitID: nil))
+    }
+
     @Test func collectsTodosTalkTimeAndActivityFromFinishedMeetings() async throws {
         let world = try World()
         let meeting = try await world.recordedMeeting()

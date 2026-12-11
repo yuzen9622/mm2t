@@ -767,7 +767,7 @@ private struct VoicesCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(voices) { voice in
                         HStack(spacing: 10) {
-                            Avatar(name: voice.name)
+                            Avatar(name: voice.name, appearance: voice.appearance)
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(verbatim: voice.name).font(Typo.bodyStrong).lineLimit(1)
