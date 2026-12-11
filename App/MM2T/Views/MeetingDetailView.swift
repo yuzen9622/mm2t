@@ -119,6 +119,11 @@ struct MeetingDetailView: View {
             if !Task.isCancelled { openedAtUtterance = true }
             sample()
         }
+        .task(id: model.meeting?.metadata.title) {
+            guard let meeting = model.meeting,
+                  app.meetings.rows.first(where: { $0.id == meeting.id })?.title != meeting.metadata.title else { return }
+            await app.meetings.reload()
+        }
         // Samples the playhead while audio plays; AVAudioPlayer has no time callback of its own.
         // Twenty times a second keeps the character being spoken brightening smoothly.
         .task(id: model.playback?.isPlaying ?? false) {

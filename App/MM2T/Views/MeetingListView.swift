@@ -121,8 +121,6 @@ struct MeetingListView: View {
         .task(id: assistant.isActive) {
             await layout.transition(active: assistant.isActive, reduced: reduce)
         }
-        .task(id: app.queue.revision) { await model.reload() }
-
     }
 
     private func meetingList(compact: Bool) -> some View {
