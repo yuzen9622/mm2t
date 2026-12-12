@@ -49,10 +49,55 @@ struct WholeMeetingTests {
         #expect(request.headers.contains { $0.key.lowercased() == "x-mm2t-purpose" && $0.value == "auto" })
         let payload = try #require(try JSONSerialization.jsonObject(with: request.body) as? [String: Any])
         #expect(payload["max_completion_tokens"] as? Int == 65_536)
+        let format = try #require(payload["response_format"] as? [String: Any])
+        #expect(format["type"] as? String == "json_schema")
+        let definition = try #require(format["json_schema"] as? [String: Any])
+        #expect(definition["strict"] as? Bool == true)
+        let schema = try #require(definition["schema"] as? [String: Any])
+        #expect(schema["additionalProperties"] as? Bool == false)
         let messages = try #require(payload["messages"] as? [[String: String]])
         let input = try #require(messages.last?["content"])
         #expect(meeting.utterances.count == 1500)
         #expect(meeting.utterances.allSatisfy { input.contains($0.text) })
+    }
+
+    @Test func hostedMeetingKeepsValidResultsWhenOptionalDetailsAreInvalid() async throws {
+        let content = #"""
+        {"summary":{"headline":"驗收","title":"報告","decisions":[],"discussionPoints":[],"actionItems":[
+            {"text":"明天交報告","owner":"me","dueDate":"明天","sources":["u0"]}]},
+         "people":{"digests":[{"speaker":"unknown","points":[]},{"speaker":"me","points":[{"text":"交報告","sources":["u0"]}]}]},
+         "edits":[{"source":"u0","text":"正確修訂"},{"source":"u1","text":"甲"},{"source":"u1","text":"乙"},
+                  {"source":"u9999","text":"不存在"},{"source":"u2","text":" "}]}
+        """#
+        let server = StubServer(status: 200, body: Fixture.chatCompletion(content))
+        let meeting = try await run(provider: OpenAICompatibleLLM(baseURL: URL(string: "https://example.test/v1/hosted/llm")!,
+                                     apiKey: nil, model: "mm2t", session: server.session, authorization: .fixed("test")))
+        #expect(meeting.status == .completed)
+        #expect(meeting.outputs.summary?.headline == "驗收")
+        let action = try #require(meeting.outputs.summary?.actionItems.first)
+        #expect(action.text == "明天交報告")
+        #expect(action.due == nil)
+        #expect(meeting.outputs.digests?.map(\.speaker) == [.me])
+        let paragraphs = try #require(meeting.outputs.cleaned?.paragraphs)
+        #expect(paragraphs[0].text == "正確修訂")
+        #expect(paragraphs[1].text == meeting.utterances[1].text)
+        #expect(paragraphs[2].text == meeting.utterances[2].text)
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func unsupportedMeetingSchemaFallsBackButMissingSummaryStillFails() async throws {
+        let server = StubServer { request in
+            if request.bodyText.contains(#""type":"json_schema""#) {
+                return .status(400, #"{"code":"invalid_request","message":"json_schema is not supported"}"#)
+            }
+            return .status(200, Fixture.chatCompletion(#"{"names":{"guesses":[]},"people":{"digests":[]},"edits":[]}"#))
+        }
+        let meeting = try await run(provider: OpenAICompatibleLLM(baseURL: URL(string: "https://example.test/v1/hosted/llm")!,
+                                     apiKey: nil, model: "mm2t", session: server.session, authorization: .fixed("test")))
+        guard case .failed(let step, _) = meeting.status else { Issue.record("Missing summary was accepted"); return }
+        #expect(step == .inferNames)
+        #expect(server.requests.count == 2)
+        #expect(server.requests.last?.bodyText.contains(#""type":"json_object""#) == true)
     }
 
     @Test func retryOfPartiallyCompletedMeetingKeepsEditedSummary() async throws {
