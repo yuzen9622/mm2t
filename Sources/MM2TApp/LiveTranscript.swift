@@ -322,7 +322,7 @@ public final class LiveTranscript {
     private func captionMatches(_ captions: LiveCaptions) -> (prefixes: [Int: Int], consumed: Bool) {
         let settled = settledMatches(captions)
         guard let line = lines.last, !captionsAreRemote || line.speaker != .me,
-              let boundary = wallClock(ofRecordingSecond: line.end), confirmedEnding.count >= 6 else { return settled }
+              let boundary = wallClock(ofRecordingSecond: line.end), confirmedEnding.count >= 4 else { return settled }
         // A match already behind the boundary belongs to an earlier occurrence.
         if settled.consumed, captions.segments.contains(where: { $0.ended <= boundary && settled.prefixes[$0.id] != nil }) {
             return settled
@@ -347,9 +347,18 @@ public final class LiveTranscript {
            !pauses.contains(where: { $0.start >= boundary && $0.start < start }) {
             collect(captions.partialID, captions.partial, captions.partialMarks, start, .distantFuture)
         }
-        guard let match = incoming.range(of: String(confirmedEnding.suffix(6))),
-              confirmedEnding.hasSuffix(incoming[..<match.upperBound]) else { return settled }
-        var remaining = incoming.distance(from: incoming.startIndex, to: match.upperBound)
+        var remaining: Int
+        if confirmedEnding.count >= 6, let match = incoming.range(of: String(confirmedEnding.suffix(6))),
+           confirmedEnding.hasSuffix(incoming[..<match.upperBound]) {
+            remaining = incoming.distance(from: incoming.startIndex, to: match.upperBound)
+        } else if let length = shortCaptionMatch(parts.map(\.text).joined(), endingAt: line) {
+            if let prior = captions.segments.last(where: { $0.ended <= boundary }),
+               prior.ended >= boundary.addingTimeInterval(-2),
+               shortCaptionMatch(prior.text, endingAt: line) != nil { return settled }
+            remaining = length
+        } else {
+            return settled
+        }
         // The single-segment fallback can match a later repetition. Prefer this
         // earlier complete match, preserving independent remote-track matches.
         var prefixes = captionsAreRemote ? settled.prefixes : [:]
@@ -377,6 +386,29 @@ public final class LiveTranscript {
             }
         }
         return (prefixes, true)
+    }
+
+    /// A short final may lag a following interjection. Require the whole
+    /// phrase, allowing only a sentence-final particle to change spelling.
+    private func shortCaptionMatch(_ text: String, endingAt last: LiveTranscriptLine) -> Int? {
+        let stops = "。！？!?…"
+        let particles = "呢餒捏內啦啊呀喔哦欸耶咧"
+        let incoming = text.prefix(while: { !stops.contains($0) }).filter { $0.isLetter || $0.isNumber }
+        guard (4...8).contains(incoming.count) else { return nil }
+        var trailing = 0
+        for line in lines.reversed() {
+            guard line.speaker == last.speaker, last.end - line.end <= 2, trailing <= 2 else { break }
+            let phrase = line.text.split(whereSeparator: { stops.contains($0) }).last ?? ""
+            let spoken = phrase.filter { $0.isLetter || $0.isNumber }
+            if spoken == incoming { return incoming.count }
+            if let b = spoken.last, particles.contains(b), spoken.count >= 5 {
+                let stem = spoken.dropLast()
+                if stem == incoming { return incoming.count }
+                if let a = incoming.last, particles.contains(a), stem == incoming.dropLast() { return incoming.count }
+            }
+            trailing += line.text.filter { $0.isLetter || $0.isNumber }.count
+        }
+        return nil
     }
 
     private func settledMatches(_ captions: LiveCaptions) -> (prefixes: [Int: Int], consumed: Bool) {

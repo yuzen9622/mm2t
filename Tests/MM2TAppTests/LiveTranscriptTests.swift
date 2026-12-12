@@ -296,6 +296,36 @@ private final class Lines: @unchecked Sendable {
         #expect(transcript.pendingBubbles(from: captions).map(\.text) == ["開會", "繼續"])
     }
 
+    @Test func revisedShortCaptionDisappearsEvenWhenTheNextInterjectionIsAlreadyConfirmed() {
+        let time = Box(Self.t0.addingTimeInterval(10))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let phrase = LiveTranscriptLine(start: 7, end: 9, speaker: .me, text: "有點詭異呢。")
+        captions.receive(.partial("有點詭異餒。"))
+        transcript.publish([phrase])
+        #expect(transcript.pendingPartial(from: captions).isEmpty)
+        transcript.publish([phrase, .init(start: 9.1, end: 9.6, speaker: .me, text: "啊？")])
+        #expect(transcript.pendingPartial(from: captions).isEmpty)
+        captions.receive(.final("有點詭異餒。"))
+        #expect(transcript.pendingBubbles(from: captions).isEmpty)
+        time.set(Self.t0.addingTimeInterval(11))
+        captions.receive(.final("有點詭異餒。"))
+        #expect(transcript.pendingCaptions(from: captions).map(\.id) == [1])
+    }
+
+    @Test func aShortPhraseAlreadyCoveredByTimeDoesNotConsumeTheNextRepetition() {
+        let time = Box(Self.t0.addingTimeInterval(2))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.final("測試測試。"))
+        transcript.publish([.init(start: 0, end: 2.1, speaker: .me, text: "測試測試。")])
+        time.set(Self.t0.addingTimeInterval(3))
+        captions.receive(.final("測試測試。"))
+        #expect(transcript.pendingCaptions(from: captions).map(\.id) == [1])
+    }
+
     @Test func liveSpeakersAppearWithinTheOpeningTwelveSeconds() async throws {
         struct OpeningPhrase: TranscriptionProvider {
             func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
