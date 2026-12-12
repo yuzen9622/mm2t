@@ -91,12 +91,12 @@
         }
       }
     },
-    "Set up a summary model to use the assistant." : {
+    "No transcript yet" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請先設定摘要模型以使用 AI 助理。"
+            "value" : "目前還沒有逐字稿"
           }
         }
       }

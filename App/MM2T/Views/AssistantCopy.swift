@@ -13,7 +13,10 @@ extension Copy {
         case .answer: String(localized: "Answer")
         }
     }
-    static func assistantDetail(_ step: AssistantStep) -> String {
+    static func assistantDetail(_ step: AssistantStep, live: Bool = false) -> String {
+        if live && step.kind == .read {
+            return step.result?.count == 0 ? String(localized: "No transcript yet") : String(localized: "Live transcript")
+        }
         switch step.kind {
         case .plan, .answer, .filing: return ""
         case .search:
@@ -25,7 +28,8 @@ extension Copy {
         case .tasks: return String(localized: "\(step.result?.count ?? 0) assignments")
         }
     }
-    static func assistantActivity(_ turn: AssistantTurn) -> String {
+    static func assistantActivity(_ turn: AssistantTurn, live: Bool = false) -> String {
+        if live, let plan = turn.steps.first(where: { $0.kind == .plan }) { return assistantStep(plan) }
         let searches = turn.steps.filter { $0.kind == .search && $0.state == .done }.count
         let reads = turn.steps.filter { $0.kind == .read }.reduce(0) { $0 + ($1.result?.count ?? 0) }
         return String(localized: "Searched \(searches) times, read \(reads) meetings")

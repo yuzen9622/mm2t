@@ -4,7 +4,22 @@ import MM2TCore
 import SwiftUI
 
 struct AssistantCanvas: View {
-    let model: AssistantModel
+    let model: AssistantTimeline
+    private let archive: AssistantModel?
+    private let retry: () -> Void
+
+    init(model: AssistantModel) {
+        self.model = model.timeline
+        archive = model
+        retry = model.retry
+    }
+
+    init(live: LiveAssistant, retry: @escaping () -> Void) {
+        model = live.timeline
+        archive = nil
+        self.retry = retry
+    }
+
     @State private var viewport: CGFloat = 0
     @State private var tops: [UUID: CGFloat] = [:]
     private static let top: CGFloat = 24
@@ -13,11 +28,11 @@ struct AssistantCanvas: View {
     var body: some View {
         FadingScrollView(ground: Palette.window) {
             VStack(alignment: .leading, spacing: 40) {
-                AssistantToolbar(model: model)
+                if let archive { AssistantToolbar(model: archive) }
                 ForEach(model.turns) { turn in
                     let isLast = turn.id == model.turns.last?.id
-                    AssistantTurnView(model: model, turn: turn, isLast: isLast,
-                        toggle: { model.toggleActivity(turn.id) }, retry: { model.retry() },
+                    AssistantTurnView(model: model, archive: archive, turn: turn, isLast: isLast,
+                        toggle: { model.toggleActivity(turn.id) }, retry: retry,
                         setUp: { MainNavigation.shared.openSetup() })
                         // The last section fills the view, so its question can reach the top.
                         .frame(minHeight: isLast && model.turns.count > 1 ? max(0, viewport - Self.top - Self.bottom) : nil,
@@ -26,7 +41,7 @@ struct AssistantCanvas: View {
                 }
             }
             .frame(maxWidth: 680, alignment: .leading)
-            .padding(.leading, 32).padding(.trailing, 52).padding(.top, Self.top).padding(.bottom, Self.bottom)
+            .padding(.leading, archive == nil ? 4 : 32).padding(.trailing, archive == nil ? (model.turns.count > 1 ? 36 : 4) : 52).padding(.top, Self.top).padding(.bottom, Self.bottom)
             .frame(maxWidth: .infinity, alignment: .leading)
             .coordinateSpace(.named(Self.space))
             .background(FollowScrollObserver(follow: Binding(get: { model.scroll }, set: { model.scroll = $0 }),
@@ -38,15 +53,15 @@ struct AssistantCanvas: View {
                 AssistantMinimap(turns: model.turns) { id in
                     model.scroll = .init(holding: id)
                 }
-                .padding(.trailing, 14)
+                .padding(.trailing, archive == nil ? 0 : 14)
             }
         }
-        .onDisappear { model.pageDisappeared() }
+        .onDisappear { model.shownContent.settleAnswers(model.turns) }
         .onChange(of: model.turns.last?.state) {
             if let turn = model.turns.last, turn.state == .finished { announce(turn.document.plainText) }
         }
-        .onChange(of: model.turns.last?.steps.map { Copy.assistantStep($0) + Copy.assistantDetail($0) }) {
-            if let step = model.turns.last?.steps.last { announce(Copy.assistantStep(step) + " " + Copy.assistantDetail(step)) }
+        .onChange(of: model.turns.last?.steps.map { Copy.assistantStep($0) + Copy.assistantDetail($0, live: archive == nil) }) {
+            if let step = model.turns.last?.steps.last { announce(Copy.assistantStep(step) + " " + Copy.assistantDetail(step, live: archive == nil)) }
         }
     }
     private static let space = "assistant-content"
@@ -59,7 +74,8 @@ struct AssistantCanvas: View {
 }
 
 private struct AssistantTurnView: View {
-    let model: AssistantModel
+    let model: AssistantTimeline
+    let archive: AssistantModel?
     let turn: AssistantTurn
     let isLast: Bool
     let toggle: () -> Void
@@ -71,6 +87,9 @@ private struct AssistantTurnView: View {
     var body: some View {
         let cited = turn.state == .finished ? turn.citedSources : []
         return VStack(alignment: .leading, spacing: 0) {
+            if let author = turn.author {
+                Text(verbatim: author).font(Typo.captionStrong).foregroundStyle(Palette.secondary).padding(.bottom, 6)
+            }
             Text(verbatim: turn.question).font(Typo.title).foregroundStyle(Palette.text).lineLimit(3)
                 .onHover { questionHover = $0 }.tip(verbatim: turn.question, show: questionHover)
             if turn.state == .needsSetup {
@@ -79,27 +98,33 @@ private struct AssistantTurnView: View {
                     PillButton("Set Up", action: setUp)
                 }.padding(.top, 14)
             } else {
-                activity.padding(.top, 14)
+                if turn.steps.isEmpty && turn.state == .running && archive == nil {
+                    Text("Waiting for an answer…").font(Typo.caption).foregroundStyle(Palette.secondary).padding(.top, 14)
+                } else if !turn.steps.isEmpty {
+                    activity.padding(.top, 14)
+                }
                 if !turn.answer.text.isEmpty {
                     AssistantAnswer(turn: turn, openSource: openSource)
                         .padding(.top, 16)
                 }
-                if let checked = turn.folderProposals?.first?.checkedCount {
-                    Text("Checked \(checked) meetings").font(Typo.caption).foregroundStyle(Palette.secondary)
-                        .padding(.top, 16)
-                }
-                ForEach(turn.folderProposals ?? [], id: \.name) { proposal in
-                    AssistantFilingCard(model: model, turn: turn.id, proposal: proposal).padding(.top, 10)
-                }
-                if turn.folderBatch != nil {
-                    HStack {
-                        Label("Meetings moved", systemImage: "checkmark").font(Typo.captionStrong)
-                        Button("Undo move") { model.undoFiling(turn.id) }.buttonStyle(.link)
-                    }.padding(.top, 12)
-                }
+                if let model = archive {
+                    if let checked = turn.folderProposals?.first?.checkedCount {
+                        Text("Checked \(checked) meetings").font(Typo.caption).foregroundStyle(Palette.secondary)
+                            .padding(.top, 16)
+                    }
+                    ForEach(turn.folderProposals ?? [], id: \.name) { proposal in
+                        AssistantFilingCard(model: model, turn: turn.id, proposal: proposal).padding(.top, 10)
+                    }
+                    if turn.folderBatch != nil {
+                        HStack {
+                            Label("Meetings moved", systemImage: "checkmark").font(Typo.captionStrong)
+                            Button("Undo move") { model.undoFiling(turn.id) }.buttonStyle(.link)
+                        }.padding(.top, 12)
+                    }
 
-                if turn.memoryProposal != nil {
-                    AssistantPreferenceProposal(model: model, turn: turn).padding(.top, 16)
+                    if turn.memoryProposal != nil {
+                        AssistantPreferenceProposal(model: model, turn: turn).padding(.top, 16)
+                    }
                 }
                 if !cited.isEmpty { sources(cited).padding(.top, 20) }
                 if turn.state == .stopped { Text("Stopped").font(Typo.caption).foregroundStyle(Palette.muted).padding(.top, 12) }
@@ -120,7 +145,7 @@ private struct AssistantTurnView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
-            if turn.folderBatch != nil { Button("Undo move") { model.undoFiling(turn.id) } }
+            if let archive, turn.folderBatch != nil { Button("Undo move") { archive.undoFiling(turn.id) } }
         }
         .motion(Motion.reveal, value: turn.activityExpanded)
         .motion(Motion.reveal, value: turn.state)
@@ -129,7 +154,7 @@ private struct AssistantTurnView: View {
 
     private func openSource(_ source: AssistantSource) {
         Task {
-            if await model.sourceIsAvailable(source) {
+            if let archive, await archive.sourceIsAvailable(source) {
                 MainNavigation.shared.open(.meetings, meeting: source.meeting, utterance: source.utterance)
             } else { unavailableSource = true }
         }
@@ -141,13 +166,13 @@ private struct AssistantTurnView: View {
                 Button(action: toggle) {
                     HStack(spacing: 6) {
                         Icon("chevron-right", size: 14).rotationEffect(.degrees(turn.activityExpanded ? 90 : 0))
-                        Text(verbatim: Copy.assistantActivity(turn)).font(Typo.caption)
+                        Text(verbatim: Copy.assistantActivity(turn, live: archive == nil)).font(Typo.caption)
                     }.foregroundStyle(Palette.muted)
                 }.buttonStyle(.plain).focusEffectDisabled().accessibilityLabel("Show activity")
             }
             if turn.activityExpanded {
                 ForEach(turn.steps) { step in
-                    AssistantActivityRow(step: step)
+                    AssistantActivityRow(step: step, live: archive == nil)
                         .modifier(AssistantArrival(model: model, element: .activity(step.id)))
                 }
             }
@@ -183,6 +208,7 @@ private struct AssistantTurnView: View {
 
 private struct AssistantActivityRow: View {
     let step: AssistantStep
+    let live: Bool
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Group {
@@ -196,11 +222,11 @@ private struct AssistantActivityRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if step.kind == .plan && step.state == .running { AssistantThinking() }
                     else { Text(verbatim: Copy.assistantStep(step)).font(Typo.body).foregroundStyle(Palette.secondary) }
-                    Text(verbatim: Copy.assistantDetail(step)).font(Typo.body).foregroundStyle(Palette.muted)
+                    Text(verbatim: Copy.assistantDetail(step, live: live)).font(Typo.body).foregroundStyle(Palette.muted)
                 }
                 if !step.reasoning.isEmpty { Text(verbatim: step.reasoning).font(Typo.caption).foregroundStyle(Palette.muted).lineLimit(3) }
                 if case .failed(let reason) = step.state { Text(verbatim: reason).font(Typo.caption).foregroundStyle(Palette.danger) }
-                if step.kind == .read, let result = step.result {
+                if step.kind == .read, let result = step.result, !result.meetings.isEmpty {
                     AssistantMeetingChips(sources: result.meetings)
                 }
             }
@@ -239,13 +265,13 @@ private struct AssistantThinking: View {
 }
 
 struct AssistantArrival: ViewModifier {
-    let model: AssistantModel
+    let model: AssistantTimeline
     let element: AssistantShownContent.Element
     let delay: Double
     @State private var shown: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    init(model: AssistantModel, element: AssistantShownContent.Element, delay: Double = 0) {
+    init(model: AssistantTimeline, element: AssistantShownContent.Element, delay: Double = 0) {
         self.model = model
         self.element = element
         self.delay = delay

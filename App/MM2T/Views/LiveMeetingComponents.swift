@@ -146,68 +146,53 @@ private struct RecognitionPulse: ViewModifier {
 struct LiveAssistantPanel: View {
     @Bindable var chat: LiveAssistant
     let ask: () -> Void
-    @State private var follow = AssistantFollowScroll()
+    @State private var layout = AssistantLayoutState()
+    @State private var drag = FilingDragState()
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Label("AI Assistant", systemImage: "sparkles").font(Typo.captionStrong)
                 .foregroundStyle(Palette.secondary).accessibilityAddTraits(.isHeader)
             if chat.shared {
                 Text("Everyone in the room can see this conversation.")
                     .font(Typo.caption).foregroundStyle(Palette.secondary)
             }
-            FadingScrollView(ground: Palette.window) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if chat.turns.isEmpty {
-                        Text("Ask about a decision, a task, or what you missed.")
-                            .font(Typo.body).foregroundStyle(Palette.secondary)
-                    }
-                    ForEach(chat.turns) { turn in
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !turn.author.isEmpty {
-                                Text(verbatim: turn.author).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
-                            }
-                            Text(verbatim: turn.question).font(Typo.bodyStrong)
-                                .padding(10).background(Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.card))
-                            if let answer = turn.answer {
-                                Text(verbatim: answer).font(Typo.body).lineSpacing(3)
-                            } else if turn.failed {
-                                Text("Couldn’t answer this question.").foregroundStyle(Palette.secondary)
-                            } else {
-                                HStack { ProgressView().controlSize(.small); Text("Waiting for an answer…") }
-                                    .font(Typo.caption).foregroundStyle(Palette.secondary)
-                            }
-                        }.textSelection(.enabled)
-                    }
+            ZStack(alignment: .topLeading) {
+                if layout.active {
+                    AssistantCanvas(live: chat) { chat.retryLast(ask: ask) }
+                        .opacity(layout.canvasShown ? 1 : 0)
+                        .offset(y: reduce || layout.canvasShown ? 0 : 16)
+                        .motion(Motion.page, value: layout.canvasShown)
+                } else {
+                    Text("Ask about a decision, a task, or what you missed.")
+                        .font(Typo.body).foregroundStyle(Palette.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(FollowScrollObserver(follow: $follow))
             }
-            Group {
-                if chat.offline { Text("Couldn’t sync with the room. Reconnecting…") }
-                else if !chat.ready { Text("Connecting…") }
-                else if chat.sendFailed { Text("Couldn’t send. Try again shortly.") }
-                else if chat.needsModel { Text("Set up a summary model to use the assistant.") }
-                else if let error = chat.providerError { Text(verbatim: error.description) }
-                else if chat.draft.utf16.count > 2000 { Text("Shorten your question to 2,000 characters.") }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .motion(Motion.page, value: layout.active)
+            .opacity(layout.visible ? 1 : 0)
+            .motion(.easeOut(duration: 0.12), value: layout.visible)
+            .overlay(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Group {
+                        if chat.offline { Text("Couldn’t sync with the room. Reconnecting…") }
+                        else if !chat.ready { Text("Connecting…") }
+                        else if chat.sendFailed { Text("Couldn’t send. Try again shortly.") }
+                        else if chat.draft.utf16.count > 2000 { Text("Shorten your question to 2,000 characters.") }
+                    }
+                    .font(Typo.caption).foregroundStyle(Palette.secondary).background(Palette.window)
+                    AssistantComposerBar(draft: $chat.draft, references: .constant([]), live: true,
+                        isRunning: chat.isRunning, canSubmit: chat.canSend, submit: ask,
+                        stop: chat.stopAnswer, leave: {})
+                        .environment(drag)
+                }
             }
-            .font(Typo.caption).foregroundStyle(Palette.secondary)
-            HStack(alignment: .bottom, spacing: 4) {
-                TextField("Ask about this meeting", text: $chat.draft, axis: .vertical)
-                    .textFieldStyle(.plain).lineLimit(1...5).padding(.vertical, 7)
-                    .disabled(chat.sending).onSubmit(submit)
-                IconButton("Send", icon: "arrow-up", action: submit).disabled(!chat.canSend)
-            }
-            .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 4)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
         }
         .padding(.top, 6)
-    }
-
-    private func submit() {
-        guard chat.canSend else { return }
-        follow.sent()
-        ask()
+        .task(id: chat.timeline.turns.isEmpty) {
+            await layout.transition(active: !chat.timeline.turns.isEmpty, reduced: reduce)
+        }
     }
 }
 

@@ -481,6 +481,9 @@ package struct RoomTurn: Codable, Sendable, Identifiable, Equatable {
     package let question: String
     package var answer: String?
     package var failed: Bool
+    package var stopped: Bool?
+    package var thoughtSeconds: Int?
+    package var readTranscript: Bool?
 
     package init(id: UUID = UUID(), author: String, question: String, answer: String? = nil, failed: Bool = false) {
         self.id = id
@@ -509,8 +512,20 @@ extension CollabService {
         _ = try parse(RoomChatSnapshot.self, from: await authorized(request, owner: owner))
     }
 
+    package func preview(in room: String, owner: String, id: UUID, text: String) async throws {
+        let body = ["action": "preview", "id": id.uuidString.lowercased(), "text": text]
+        let request = try Request(post: ["rooms", room, "assistant"], body: body)
+        _ = try parse(RoomChatSnapshot.self, from: await authorized(request, owner: owner))
+    }
+
     package func reply(in room: String, owner: String, turn: RoomTurn) async throws {
-        let body: [String: String?] = ["action": "answer", "id": turn.id.uuidString.lowercased(), "answer": turn.answer]
+        var body: [String: CollabJSON] = [
+            "action": .string(turn.stopped == true ? "stop" : "answer"),
+            "id": .string(turn.id.uuidString.lowercased()),
+            "answer": turn.answer.map(CollabJSON.string) ?? .null
+        ]
+        if let seconds = turn.thoughtSeconds { body["thoughtSeconds"] = .number(Double(seconds)) }
+        if let read = turn.readTranscript { body["readTranscript"] = .bool(read) }
         let request = try Request(post: ["rooms", room, "assistant"], body: body)
         _ = try parse(RoomChatSnapshot.self, from: await authorized(request, owner: owner))
     }

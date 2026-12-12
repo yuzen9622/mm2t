@@ -5,14 +5,32 @@ import MM2TCore
 import SwiftUI
 
 struct AssistantComposer: View {
+    let model: AssistantModel
+    var body: some View {
+        AssistantComposerBar(draft: Bindable(model).draft, references: Bindable(model).draftReferences,
+            isRunning: model.isRunning, canSubmit: !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            submit: { model.send() }, stop: model.stop,
+            leave: { if model.draft.isEmpty && !model.isRunning { model.isActive = false } })
+            .filingTarget(.composer)
+    }
+}
+
+struct AssistantComposerBar: View {
     @Environment(FilingDragState.self) private var filingDrag
-    @Bindable var model: AssistantModel
+    @Binding var draft: String
+    @Binding var references: Set<MeetingID>
+    var live = false
+    var isRunning: Bool
+    var canSubmit: Bool
+    let submit: () -> Void
+    let stop: () -> Void
+    let leave: () -> Void
     @State private var focused = false
     @State private var hasMarkedText = false
     @State private var height = InputTextView.singleLineHeight
 
     private var showsPlaceholder: Bool {
-        AssistantModel.showsPlaceholder(draft: model.draft, hasMarkedText: hasMarkedText)
+        AssistantModel.showsPlaceholder(draft: draft, hasMarkedText: hasMarkedText)
     }
 
     var body: some View {
@@ -20,14 +38,14 @@ struct AssistantComposer: View {
             Icon("input-ai", size: 17)
                 .foregroundStyle(showsPlaceholder ? Palette.muted : Palette.orange)
                 .frame(height: 30)
-            AssistantInput(text: $model.draft, references: $model.draftReferences, focused: $focused, height: $height, hasMarkedText: $hasMarkedText,
-                submit: { model.send() }, leave: { if model.draft.isEmpty && !model.isRunning { model.isActive = false } })
+            AssistantInput(text: $draft, references: $references, focused: $focused, height: $height, hasMarkedText: $hasMarkedText,
+                live: live, submit: { if canSubmit && !isRunning { submit() } }, leave: leave)
                 .frame(height: height)
                 .padding(.vertical, max(0, (30 - InputTextView.singleLineHeight) / 2))
                 .frame(minHeight: 30)
-            Button { if model.isRunning { model.stop() } else { model.send() } } label: {
-                Icon(model.isRunning ? "player-stop" : "arrow-up", size: 14)
-                    .id(model.isRunning)
+            Button { if isRunning { stop() } else { submit() } } label: {
+                Icon(isRunning ? "player-stop" : "arrow-up", size: 14)
+                    .id(isRunning)
                     .transition(.opacity)
                     .foregroundStyle(canSend ? .white : Palette.muted)
                     .frame(width: 30, height: 30)
@@ -36,11 +54,10 @@ struct AssistantComposer: View {
             .buttonStyle(.plain)
             .focusEffectDisabled()
             .disabled(!canSend)
-            .accessibilityLabel(model.isRunning ? "Stop" : "Send")
-            .motion(Motion.touch, value: model.isRunning)
+            .accessibilityLabel(isRunning ? "Stop" : "Send")
+            .motion(Motion.touch, value: isRunning)
         }
         .padding(.vertical, 10).padding(.horizontal, 14)
-        .filingTarget(.composer)
         .modifier(PlaybackGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
         .overlay {
             let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -48,23 +65,27 @@ struct AssistantComposer: View {
                 shape.fill(Palette.orange.opacity(0.07))
                 shape.strokeBorder(Palette.orange, lineWidth: 1.5)
             }
-            .opacity(filingDrag.hovered == .composer ? 1 : 0)
+            .opacity(!live && filingDrag.hovered == .composer ? 1 : 0)
             .motion(Motion.touch, value: filingDrag.hovered == .composer)
             .allowsHitTesting(false).accessibilityHidden(true)
         }
         .shadow(color: Palette.shadow, radius: 18, y: 6)
     }
-    private var canSend: Bool { model.isRunning || !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { isRunning || canSubmit }
 }
 
 private struct AssistantInput: NSViewRepresentable {
     @Binding var text: String
-    @Environment(FilingDragState.self) private var drag
+    @Environment(FilingDragState.self) private var filingDrag
     @Binding var references: Set<MeetingID>
     @Binding var focused: Bool
     @Binding var height: CGFloat
     @Binding var hasMarkedText: Bool
     @Environment(\.locale) private var locale
+    let live: Bool
+    private var placeholder: String {
+        live ? String(localized: "Ask about this meeting", locale: locale) : String(localized: "Ask about your meetings", locale: locale)
+    }
     let submit: () -> Void
     let leave: () -> Void
 
@@ -79,9 +100,11 @@ private struct AssistantInput: NSViewRepresentable {
         editor.textContainer?.containerSize = NSSize(width: 300, height: CGFloat.greatestFiniteMagnitude)
         editor.resized = { [weak coordinator = context.coordinator] editor in coordinator?.measure(editor) }
         editor.isRichText = false
-        drag.insertReference = { [weak editor] item in
-            guard let editor, let window = editor.window else { return }
-            editor.insertReferences([item], at: editor.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        if !live {
+            filingDrag.insertReference = { [weak editor] item in
+                guard let editor, let window = editor.window else { return }
+                editor.insertReferences([item], at: editor.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+            }
         }
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
@@ -104,7 +127,7 @@ private struct AssistantInput: NSViewRepresentable {
             DispatchQueue.main.async { coordinator.parent.hasMarkedText = marked }
             coordinator.textChanged(editor)
         }
-        editor.placeholder = String(localized: "Ask about your meetings", locale: locale)
+        editor.placeholder = placeholder
         scroll.documentView = editor
         return scroll
     }
@@ -112,7 +135,7 @@ private struct AssistantInput: NSViewRepresentable {
         context.coordinator.parent = self
         guard let editor = scroll.documentView as? InputTextView else { return }
         if editor.composed.text != text && !editor.hasMarkedText() { editor.string = text }
-        editor.placeholder = String(localized: "Ask about your meetings", locale: locale)
+        editor.placeholder = placeholder
         editor.needsDisplay = true
         editor.submit = submit; editor.leave = leave
         context.coordinator.measure(editor)

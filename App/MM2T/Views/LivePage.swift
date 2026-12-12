@@ -66,7 +66,7 @@ struct LivePage: View {
                         HStack {
                             Spacer()
                             PillButton("AI Assistant", icon: "messages") { showsAssistant = true }
-                                .popover(isPresented: $showsAssistant) { assistant.frame(width: 320, height: 400).padding(12) }
+                                .popover(isPresented: $showsAssistant) { assistant.padding(.bottom, 8).frame(width: 356, height: 470).padding(12) }
                         }
                         .padding(.horizontal, 16)
                     }
@@ -75,11 +75,11 @@ struct LivePage: View {
                 }
                 if !compact {
                     assistant
-                        .frame(width: min(360, max(248, geometry.size.width * 0.33)))
+                        .frame(width: min(460, max(288, geometry.size.width * 0.38)))
                         .padding(.trailing, 16)
-                        .padding(.bottom, 12)
                 }
             }
+            .padding(.bottom, compact ? 10 : 20)
         }
         .task(id: TranslationRequest(lines: linesToTranslate, revision: captions.translationRevision, target: captions.translationTarget)) {
             if captions.translationTarget != nil { await captions.translateLines(linesToTranslate) }

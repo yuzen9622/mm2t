@@ -36,6 +36,54 @@ import Testing
         #expect(!chat.needsModel)
     }
 
+    @Test func streamsMarkdownThroughTheSameTimelineAndCanStopAndRetry() async throws {
+        chat.context = { "Launch Monday." }
+        chat.draft = "When?"
+        model.answerChunks.set(["**Mon", "day**"])
+        model.holdsStream.set(true)
+        chat.askPrivately { .ready(model) }
+        #expect(await eventually { chat.timeline.turns.first?.answer.text == "**Monday**" })
+        let first = try #require(chat.timeline.turns.first)
+        #expect(first.state == .running && !first.activityExpanded)
+        #expect(first.answer.batches.count == 1 && first.document.plainText == "Monday")
+        #expect(first.steps.map(\.kind) == [.plan, .read])
+        #expect(first.steps.last?.result?.count == 1)
+        chat.timeline.toggleActivity(first.id)
+        #expect(chat.timeline.turns.first?.activityExpanded == true)
+        chat.stopAnswer()
+        #expect(await eventually { !chat.isRunning })
+        #expect(chat.timeline.turns.first?.state == .stopped)
+        #expect(chat.timeline.turns.first?.copyText == "Monday")
+        model.holdsStream.set(false)
+        model.answerChunks.set(["Monday at noon."])
+        chat.draft = "Unsubmitted draft"
+        chat.retryLast { chat.askPrivately { .ready(model) } }
+        #expect(await eventually { chat.timeline.turns.last?.state == .finished })
+        #expect(chat.draft == "Unsubmitted draft")
+        #expect(chat.timeline.turns.count == 1 && chat.timeline.turns.first?.id != first.id)
+        #expect(chat.timeline.turns.first?.answer.text == "Monday at noon.")
+        chat.draft = "Who?"
+        chat.askPrivately { .ready(model) }
+        #expect(await eventually { chat.timeline.turns.last?.state == .finished })
+        #expect(chat.timeline.scroll.held == chat.timeline.turns.last?.id)
+    }
+
+    @Test func showsThinkingUntilTheFirstTokenAndDoesNotLoseTheNextQuestion() async throws {
+        let gate = Gate<Bool>()
+        model.answerChunks.set([])
+        model.holds.set(["answer": gate])
+        model.resumedAnswerChunks.set(["Done"])
+        chat.draft = "Status?"
+        chat.askPrivately { .ready(model) }
+        #expect(await eventually { chat.timeline.turns.first?.steps.last?.state == .done })
+        #expect(chat.timeline.turns.first?.steps.first?.state == .running)
+        #expect(chat.timeline.turns.first?.activityExpanded == true)
+        chat.draft = "Next"
+        await gate.open(true)
+        #expect(await eventually { chat.timeline.turns.first?.state == .finished })
+        #expect(chat.timeline.turns.first?.activityExpanded == false && chat.draft == "Next")
+    }
+
     @Test func guardsInputAndDropsLateAnswers() async {
         chat.draft = "  "
         #expect(!chat.canSend)
@@ -112,6 +160,22 @@ extension LiveAssistantTests {
         #expect(model.answerInputs.get.count == 2)
         #expect(model.answerInputs.get.last?.contains("Which day?") == true)
         #expect(model.answerInputs.get.last?.contains("Launch Monday at noon.") == true)
+        model.holdsStream.set(true)
+        model.answerChunks.set(["Partial"])
+        assistant.draft = "Another question?"
+        assistant.send()
+        try await wait { assistant.timeline.turns.last?.answer.text == "Partial" }
+        let active = try #require(assistant.timeline.turns.last?.id)
+        _ = try await post("v1/rooms/\(room.roomId)/assistant/ask",
+                           ["action": "ask", "id": UUID().uuidString.lowercased(), "question": "Follow up"], token: token)
+        try await wait { assistant.timeline.turns.count == 4 }
+        #expect(assistant.timeline.turns[2].id == active && assistant.timeline.turns[2].answer.text == "Partial")
+        model.holdsStream.set(false)
+        model.answerChunks.set(["Next reply"])
+        assistant.stopAnswer()
+        try await wait { assistant.turns.last?.answer == "Next reply" }
+        #expect(assistant.timeline.turns[2].state == .stopped)
+        #expect(model.answerInputs.get.last?.contains("Partial") == false)
         await session.end()?.value
         #expect(!assistant.canSend && session.assistant == nil)
     }
