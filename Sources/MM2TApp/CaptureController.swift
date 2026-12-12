@@ -369,6 +369,20 @@ public final class CaptureController {
                 } else {
                     self?.transcript.markUnavailable(.speakers)
                 }
+                // A slow provider can keep advance() suspended for several seconds.
+                // Keep speaker inference on the recorder's clock during that wait.
+                let voices = Task { [weak self] in
+                    guard await live.canShowTranscript else { return }
+                    while !Task.isCancelled, self?.recordingID == recordingID {
+                        if self?.captions.status == .live,
+                           let turns = await live.captionVoices(mode: target.mode, turns: self?.captions.timedTurns ?? []),
+                           !Task.isCancelled, self?.recordingID == recordingID {
+                            self?.transcript.previewVoices(turns)
+                        }
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    }
+                }
+                defer { voices.cancel() }
                 let interval = await live.pollingInterval
                 while !Task.isCancelled {
                     try? await Task.sleep(for: interval)

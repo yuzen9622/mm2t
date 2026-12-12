@@ -110,6 +110,11 @@ public actor LiveTranscriber {
         await processing?.setTranscriptSink(sink)
     }
 
+    func captionVoices(mode: RecordingMode, turns: [LiveCaptions.Turn]) async -> [CaptionVoice]? {
+        guard showsSpeakers, !isFinishing, !invalidated, await configurationIsCurrent() else { return nil }
+        return try? await processing?.captionVoices(mic: mic, remote: remote, mode: mode, turns: turns)
+    }
+
     /// Seconds of the recording transcribed so far.
     public private(set) var transcribedSeconds: TimeInterval = 0
 

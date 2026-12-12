@@ -58,7 +58,7 @@ public final class LiveTranscript {
     /// for the rest of the recording, even if a later snapshot reorders its own labels.
     public func number(of key: String) -> Int {
         if let number = numbers[key] { return number }
-        let number = numbers.count + 1
+        let number = (numbers.values.max() ?? 0) + 1
         numbers[key] = number
         return number
     }
@@ -161,6 +161,7 @@ public final class LiveTranscript {
         public fileprivate(set) var appearance: SpeakerAppearance?
         fileprivate var firstCaption: Int?
         fileprivate var lastCaption: Int?
+        public fileprivate(set) var speakerNumber: Int?
         public fileprivate(set) var text: String
         public fileprivate(set) var translation: String?
 
@@ -212,7 +213,65 @@ public final class LiveTranscript {
         if let translation = bubble.translation { bubbles[index].translation = Self.join(last.translation ?? "", translation) }
     }
 
+    @ObservationIgnored private var streamIdentities: [Int: CaptionVoice] = [:]
+
+    // Cloud finals may arrive several seconds after their audio. Keep one
+    // display timeline for them and their partial, independent of batch ASR.
+    private func timedBubbles(_ captions: LiveCaptions) -> [Bubble]? {
+        guard status == .listening, captions.status == .live || captions.status == .reconnecting,
+              captions.segments.allSatisfy({ $0.span != nil }),
+              captions.partial.isEmpty || !captions.partialSpans.isEmpty,
+              let first = captions.segments.first?.span ?? captions.partialSpans.first else { return nil }
+        var rows: [Bubble] = []
+        var previous: Date?
+        if captions.segments.count == LiveCaptions.limit {
+            for line in lines where line.end <= first.range.start {
+                guard let start = wallClock(ofRecordingSecond: line.start) else { continue }
+                append(Bubble(speaker: line.speaker, appearance: line.appearance, text: line.text,
+                              translation: captions.lineTranslations[line.text]), to: &rows, start: start, previousEnd: previous)
+                previous = wallClock(ofRecordingSecond: line.end)
+            }
+        }
+        let oldest = captions.segments.first?.id ?? captions.partialID
+        streamIdentities = streamIdentities.filter { $0.key >= oldest }
+        let turns = captions.timedTurns
+        func add(_ span: CaptionSpan, id: Int, translation: String?) {
+            guard let start = wallClock(ofRecordingSecond: span.range.start) else { return }
+            let turn = turns.last { $0.id <= id && $0.source == span.speaker }
+            let turnID = turn?.id ?? id
+            let interval = turn?.range ?? span.range
+            var owner = streamIdentities[turnID]
+            var overlap = 0.0
+            for turn in voices.reversed() {
+                if turn.range.end <= interval.start { break }
+                let shared = turn.range.overlap(with: interval)
+                if shared > overlap, turn.speaker != nil { overlap = shared; owner = turn }
+            }
+            if let owner { streamIdentities[turnID] = owner }
+            let text = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            if !rows.isEmpty && text.allSatisfy(\.isPunctuation) {
+                rows[rows.count - 1].text += text
+                return
+            }
+            let bubble = Bubble(speaker: owner?.speaker, appearance: owner?.appearance,
+                                firstCaption: id, lastCaption: id, text: text, translation: translation)
+            append(bubble, to: &rows, start: start, previousEnd: previous)
+            previous = wallClock(ofRecordingSecond: span.range.end)
+        }
+        for item in captions.segments {
+            if let span = item.span {
+                add(span, id: item.id, translation: captions.shownTranslation(of: item) ?? captions.lineTranslations[item.text])
+            }
+        }
+        for (index, span) in captions.partialSpans.enumerated() {
+            add(span, id: captions.partialID + index, translation: captions.partialSpans.count == 1 ? captions.partialTranslation : nil)
+        }
+        return rows
+    }
+
     public func conversationBubbles(from captions: LiveCaptions, recognizing: Bool) -> [Bubble] {
+        if let timed = timedBubbles(captions) { return numbered(timed) }
         var bubbles: [Bubble] = []
         var previousEnd: Date?
         for line in conversationLines {
@@ -224,24 +283,81 @@ public final class LiveTranscript {
         }
         var pending = pendingBubbles(from: captions, includePartial: recognizing)
         if !recognizing {
-            for index in pending.indices { pending[index].speaker = .unnamed("caption") }
+            for index in pending.indices where pending[index].speaker == nil { pending[index].speaker = .unnamed("caption") }
             let tail = pendingPartial(from: captions)
             if !tail.isEmpty {
                 pending.append(Bubble(text: tail, translation: tail == captions.partial ? captions.partialTranslation : nil))
             }
         }
-        return bubbles + pending
+        return numbered(bubbles + pending)
+    }
+
+    private func numbered(_ bubbles: [Bubble]) -> [Bubble] {
+        var rows = bubbles
+        for index in rows.indices {
+            if case .unnamed(let key) = rows[index].speaker, key != "caption" {
+                rows[index].speakerNumber = number(of: key)
+            }
+        }
+        return rows
+    }
+
+    private var voices: [CaptionVoice] = []
+    // A partial and its final share an ID. Keep their last positive match
+    // through gaps between recorder flushes, never across caption IDs.
+    @ObservationIgnored private var captionOwners: [Int: CaptionVoice] = [:]
+
+    func previewVoices(_ turns: [CaptionVoice]) {
+        guard status == .listening, voices != turns else { return }
+        voices = turns
+    }
+
+    // Caption marks are receipts, not word timestamps. Allow one recorder flush
+    // of lag, but require actual speech and never carry a name through a pause
+    // or a competing voice. The batch transcript remains authoritative.
+    private func voice(id: Int, start: Date, end: Date) -> CaptionVoice? {
+        guard let startedAt else { return nil }
+        let first = recordingSecond(at: start, since: startedAt)
+        let last = recordingSecond(at: end, since: startedAt)
+        let earliest = max(shownUntil, first - 1.25)
+        var match: CaptionVoice?
+        for turn in voices.reversed() {
+            if turn.range.end <= earliest { break }
+            guard turn.range.start <= last else { continue }
+            if let match, match.sourceKey != turn.sourceKey {
+                captionOwners[id] = nil
+                return nil
+            }
+            if match == nil { match = turn }
+        }
+        if let previous = captionOwners[id],
+           let heard = wallClock(ofRecordingSecond: previous.range.end),
+           !pauses.contains(where: { $0.start >= heard && $0.start < end }),
+           match == nil || match?.sourceKey == previous.sourceKey {
+            if match?.speaker == nil || (match?.range.end ?? 0) < last - 1.25 { return previous }
+            if case .unnamed = match?.speaker, previous.speaker == .me { return previous }
+        }
+        guard let match, match.speaker != nil, match.range.end >= last - 1.25,
+              let heard = wallClock(ofRecordingSecond: match.range.end),
+              !pauses.contains(where: { $0.start >= heard && $0.start < start }) else { return nil }
+        captionOwners[id] = match
+        return match
     }
 
     func pendingBubbles(from captions: LiveCaptions, includePartial: Bool = true) -> [Bubble] {
         var bubbles: [Bubble] = []
         var previousEnd: Date?
         func add(_ id: Int, _ text: String, _ translation: String?, _ start: Date, _ end: Date) {
-            let bubble = Bubble(firstCaption: id, lastCaption: id, text: text, translation: translation)
+            let turn = voice(id: id, start: start, end: end)
+            let bubble = Bubble(speaker: turn?.speaker, appearance: turn?.appearance,
+                                firstCaption: id, lastCaption: id, text: text, translation: translation)
             append(bubble, to: &bubbles, start: start, previousEnd: previousEnd)
             previousEnd = end
         }
-        for item in pendingCaptions(from: captions) {
+        let items = pendingCaptions(from: captions)
+        let oldest = items.first?.id ?? captions.partialID
+        captionOwners = captionOwners.filter { $0.key >= oldest }
+        for item in items {
             add(item.id, item.line.text, item.translation ?? captions.lineTranslations[item.line.text], item.started, item.ended)
         }
         if includePartial, let start = captions.partialMarks.first?.time {
@@ -290,10 +406,32 @@ public final class LiveTranscript {
         status = .unavailable(reason)
     }
 
+    private func registerSpeakers(_ lines: [LiveTranscriptLine]) {
+        // Preview cluster IDs and batch speaker IDs are separate namespaces.
+        // Bind them only when the audio interval identifies one unambiguous voice.
+        var claimed = Set(lines.compactMap { line -> Int? in
+            guard case .unnamed(let key) = line.speaker else { return nil }
+            return numbers[key]
+        })
+        for line in lines {
+            guard case .unnamed(let key) = line.speaker, numbers[key] == nil else { continue }
+            let range = TimeRange(start: line.start, end: line.end)
+            let keys = Set(voices.compactMap { turn -> String? in
+                guard turn.range.overlap(with: range) > 0, case .unnamed(let source) = turn.speaker else { return nil }
+                return source
+            })
+            if keys.count == 1, let source = keys.first {
+                if let existing = numbers[source], !claimed.contains(existing) { numbers[key] = existing }
+                if numbers[source] == nil { numbers[source] = number(of: key) }
+            }
+            claimed.insert(number(of: key))
+        }
+    }
+
     func publish(_ lines: [LiveTranscriptLine], covered: TimeInterval = 0, captionsAreRemote: Bool = false) {
         guard status == .listening else { return }
         // Numbers are handed out in order of first appearance in the text, not in snapshot order.
-        for line in lines { if case .unnamed(let key) = line.speaker { _ = number(of: key) } }
+        if streamIdentities.isEmpty { registerSpeakers(lines) }
         self.lines = lines
         confirmedEnding = ""
         if let last = lines.last {
@@ -509,9 +647,12 @@ public final class LiveTranscript {
         status = .off
         lines = []
         confirmedEnding = ""
+        voices = []
+        captionOwners = [:]
         microphonePhrases = []
         attributedThrough = 0
         numbers = [:]
+        streamIdentities = [:]
         shownUntil = 0
         captionsAreRemote = false
         matchedCaptionCache = nil

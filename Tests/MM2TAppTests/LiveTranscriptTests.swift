@@ -4,12 +4,20 @@ import MM2TSystem
 import Testing
 @testable import MM2TApp
 
-private actor TwoVoiceSession: StreamingDiarizationSession {
+private actor TwoVoiceSession: CaptionDiarizationSession {
     private var samples: [Track: Int] = [:]
     /// Speaker turns on the track that holds the words.
     let turns: [Track: [(String, Double, Double)]]
     init(turns: [Track: [(String, Double, Double)]]) { self.turns = turns }
     func append(samples: [Float], track: Track) { self.samples[track, default: 0] += samples.count }
+    func captionPreview(track: Track, audio: URL, through samples: Int) -> Diarization {
+        let end = Double(samples) / 16_000
+        let segments = (turns[track] ?? []).filter { $0.1 < end }.map {
+            Diarization.Segment(cluster: ClusterID($0.0), range: TimeRange(start: $0.1, end: min($0.2, end)))
+        }
+        return Diarization(segments: segments, overlaps: [], embeddings: [:],
+                           briefEmbeddings: [ClusterID("S1"): [Embedding([1, 0])], ClusterID("S2"): [Embedding([0, 1])]])
+    }
     func snapshot(tracks: [Track: URL], final: Bool) async -> StreamingDiarizationSnapshot {
         let seconds = samples.mapValues { Double($0) / 16_000 }
         var heard: [Track: Diarization] = [:]
@@ -33,11 +41,16 @@ private final class Lines: @unchecked Sendable {
 }
 
 @MainActor @Suite struct LiveTranscriptTests {
-    private func processor(session: TwoVoiceSession) async throws -> (LiveRecordingProcessor, URL, URL) {
+    private func processor(session: TwoVoiceSession, embedder: (any SpeakerEmbedder)? = nil) async throws -> (LiveRecordingProcessor, URL, URL) {
         let world = try World()
         let setup = PipelineSetup(library: world.library, voiceprints: world.app.voiceprints,
                                   credentials: world.credentials, catalog: world.catalog)
-        guard case .ready(let pipeline) = try setup.build(world.app.settings.settings) else { throw SetupFailure() }
+        guard case .ready(let base) = try setup.build(world.app.settings.settings) else { throw SetupFailure() }
+        let pipeline = embedder.map {
+            MeetingProcessingPipeline(library: world.library, voiceprints: world.app.voiceprints, diarizer: nil,
+                                      embedder: $0, transcription: TranscriptionChain([]), llm: nil,
+                                      thresholds: .init(autoName: 0.70, suggest: 0.36, user: 0.62), vocabulary: [])
+        } ?? base
         let directory = try temporaryDirectory()
         let mic = directory.appending(path: "mic.wav"), remote = directory.appending(path: "remote.wav")
         for url in [mic, remote] {
@@ -136,6 +149,89 @@ private final class Lines: @unchecked Sendable {
         transcript.publish([.init(start: 1, speaker: .unnamed("S1"), text: "甲"), .init(start: 5, end: 10, speaker: .unnamed("S3"), text: "乙")])
         #expect(transcript.number(of: "S2") == 1 && transcript.number(of: "S1") == 2 && transcript.number(of: "S3") == 3)
         #expect(transcript.lines.first?.id == 1000, "a revised row keeps its identity")
+    }
+
+    @Test func delayedCloudFinalsNeverReassignThePreviousSpeakersWords() {
+        let now = Self.t0.addingTimeInterval(12)
+        let captions = LiveCaptions(now: { now })
+        captions.set(.live)
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let first = CaptionSpan(text: "測試測試。", range: .init(start: 1, end: 3), speaker: "1")
+        let second = CaptionSpan(text: "下一位。", range: .init(start: 5, end: 7), speaker: "2")
+        func rows() -> [LiveTranscript.Bubble] { transcript.conversationBubbles(from: captions, recognizing: true) }
+        captions.receive(.timed(final: [], partial: [first]))
+        #expect(rows().first?.speaker == nil)
+        transcript.previewVoices([.init(range: first.range, speaker: .me, appearance: .init(key: "me")),
+                                  .init(range: second.range, speaker: .unnamed("S2"), appearance: .init(key: "S2"))])
+        #expect(rows().map(\.speaker) == [.me])
+        captions.receive(.timed(final: [first], partial: [second]))
+        #expect(rows().map(\.speaker) == [.me, .unnamed("S2")])
+        transcript.previewVoices([])
+        transcript.publish([.init(start: 1, end: 3, speaker: .me, text: "測試，測試！")])
+        captions.receive(.timed(final: [second], partial: []))
+        #expect(rows().map(\.text) == ["測試測試。", "下一位。"])
+        #expect(rows().map(\.speaker) == [.me, .unnamed("S2")])
+        #expect(rows().last?.speakerNumber == 1)
+    }
+
+    @Test func aNewFinalBoundaryDoesNotResetTheSpeakerOfTheRemainingPartial() {
+        let captions = LiveCaptions()
+        captions.set(.live)
+        let transcript = LiveTranscript()
+        transcript.begin()
+        let first = CaptionSpan(text: "今天確認", range: .init(start: 1, end: 2), speaker: "1")
+        let tail = CaptionSpan(text: "開放時間。", range: .init(start: 2.1, end: 3), speaker: "1")
+        captions.receive(.timed(final: [], partial: [first]), offset: 10, session: 2)
+        transcript.previewVoices([.init(range: .init(start: 11, end: 12), speaker: .me, appearance: .init(key: "me"))])
+        #expect(transcript.conversationBubbles(from: captions, recognizing: true).first?.speaker == .me)
+        captions.receive(.timed(final: [first], partial: [tail]), offset: 10, session: 2)
+        let rows = transcript.conversationBubbles(from: captions, recognizing: true)
+        #expect(rows.map(\.text) == ["今天確認開放時間。"])
+        #expect(rows.map(\.speaker) == [.me])
+        #expect(captions.timedTurns.map(\.range) == [.init(start: 11, end: 13)])
+        #expect(captions.timedTurns.first?.source == "stream-2-1")
+    }
+
+    @Test func finalSeparationOnlySplitsFullySupportedNonoverlappingVoices() {
+        let segments = (0..<5).map { index in
+            Diarization.Segment(cluster: ClusterID("S1"), range: .init(start: Double(index * 4), end: Double(index * 4 + 3)))
+        }
+        let evidence = segments.enumerated().map { index, segment in
+            CaptionVoice(range: segment.range, speaker: .unnamed("v\(index)"), appearance: .init(key: "v\(index)"))
+        }
+        let source = Diarization(segments: segments, overlaps: [], embeddings: [:])
+        let result = LiveRecordingProcessor.refinedSegments(source, evidence: evidence)
+        #expect(result?.map(\.range) == segments.map(\.range))
+        #expect(Set(result?.map(\.cluster) ?? []).count == 5)
+        #expect(LiveRecordingProcessor.refinedSegments(source, evidence: Array(evidence.dropLast())) == nil)
+        let overlap = Diarization(segments: segments, overlaps: [segments[0].range], embeddings: [:])
+        #expect(LiveRecordingProcessor.refinedSegments(overlap, evidence: evidence) == nil)
+    }
+
+    @Test func fiveSpeakersKeepTheirNumbersWhenTheBatchReplacesCaptions() {
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let time = Box(Self.t0)
+        let captions = LiveCaptions(now: { time.get })
+        var turns: [CaptionVoice] = []
+        var lines: [LiveTranscriptLine] = []
+        for (index, id) in [4, 2, 5, 3, 1, 4].enumerated() {
+            let start = Double(index * 4)
+            let key = "caption-me-S\(id)"
+            let text = "發言第\(index)段"
+            turns.append(.init(range: .init(start: start, end: start + 3), speaker: .unnamed(key), appearance: .init(key: key)))
+            time.set(Self.t0.addingTimeInterval(start + 2))
+            captions.receive(.final(text))
+            lines.append(.init(start: start, end: start + 3, speaker: .unnamed("r\(id)"), text: text))
+        }
+        transcript.previewVoices(turns)
+        func numbers() -> [Int] { transcript.conversationBubbles(from: captions, recognizing: true).compactMap(\.speakerNumber) }
+        #expect(numbers() == [1, 2, 3, 4, 5, 1])
+        transcript.publish(lines)
+        #expect(numbers() == [1, 2, 3, 4, 5, 1])
+        transcript.begin(at: Self.t0)
+        #expect(transcript.number(of: "r1") == 1)
     }
 
     @Test func linesPublishedAfterTheRecordingEndedAreIgnored() {
@@ -294,6 +390,164 @@ private final class Lines: @unchecked Sendable {
         #expect(bubbles.first?.translation == "Today we meet.")
         transcript.publish([.init(start: 0, end: 1, speaker: .me, text: "今天")])
         #expect(transcript.pendingBubbles(from: captions).map(\.text) == ["開會", "繼續"])
+    }
+
+    @Test func onlyDirectEnrollmentMatchesCanAnchorTheNextMicrophoneTurn() async throws {
+        struct RoomVoices: RecordingVoiceprintFactory {
+            let dimensions = 3
+            func makeRecordingEmbedder() -> any SpeakerEmbedder { self }
+            func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
+                let segment = try #require(segments.first)
+                let voices: [[Float]] = [[0.8, 0.6, 0], [0.5, 0.6, 0.625], [0.4, -0.1, 0.91], [0.5, 0.6, 0.625]]
+                return [segment.cluster: [Embedding(voices[Int(segment.range.start) / 4])]]
+            }
+        }
+        let (processor, mic, remote) = try await processor(session: TwoVoiceSession(turns: [:]), embedder: RoomVoices())
+        let pipeline = try #require(await processor.pipeline)
+        try await pipeline.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0, 0])])
+        let turns = (0..<4).map { id in
+            LiveCaptions.Turn(id: id, source: "source-\(id)",
+                              range: .init(start: Double(4 * id), end: Double(4 * id + 2)), settled: true)
+        }
+        let result = try await processor.captionVoices(mic: mic, remote: remote, mode: .inPerson, turns: Array(turns.prefix(3)))
+        #expect(result?.map(\.speaker) == [.me, .me, .unnamed("source-2")])
+        try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: Array(repeating: 500, count: 61 * 16_000)), to: remote)
+        let system = try await processor.captionVoices(mic: mic, remote: remote, mode: .systemOnly, turns: [turns[3]])
+        #expect(system?.first?.speaker != .me)
+        #expect(await pipeline.voiceprints.user()?.embeddings.count == 1)
+    }
+
+    @Test func microphoneRechecksAnEarlyMissWithoutLosingAConfirmedIdentity() async throws {
+        struct GrowingVoice: RecordingVoiceprintFactory {
+            let dimensions = 2
+            func makeRecordingEmbedder() -> any SpeakerEmbedder { self }
+            func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
+                let segment = try #require(segments.first)
+                let match = segment.range.duration >= (segment.range.start == 0 ? 3 : 5)
+                return [segment.cluster: [Embedding(match ? [1, 0] : [0.6, 0.8])]]
+            }
+        }
+        let (processor, mic, remote) = try await processor(session: TwoVoiceSession(turns: [:]), embedder: GrowingVoice())
+        let pipeline = try #require(await processor.pipeline)
+        try await pipeline.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0])])
+        func hear(_ second: Int, start: Int = 0, mode: RecordingMode = .inPerson, settled: Bool = false) async throws -> LiveTranscriptLine.Speaker? {
+            try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: Array(repeating: 500, count: second * 16_000)), to: mic)
+            let turn = LiveCaptions.Turn(id: start, source: "voice-\(start)",
+                                         range: .init(start: Double(start), end: Double(second)), settled: settled)
+            return try await processor.captionVoices(mic: mic, remote: remote, mode: mode, turns: [turn])?.first?.speaker
+        }
+        #expect(try await hear(2) == nil)
+        #expect(try await hear(3) == .me)
+        #expect(try await hear(4) == .me)
+        #expect(try await hear(7, start: 5) == nil)
+        #expect(try await hear(8, start: 5) == .unnamed("voice-5"))
+        #expect(try await hear(9, start: 5) == .unnamed("voice-5"))
+        #expect(try await hear(10, start: 5) == .me)
+        #expect(try await hear(12, start: 10, settled: true) != nil)
+        #expect(try await hear(16, start: 13, mode: .systemOnly) != .me)
+    }
+
+    @Test func speakerPreviewUsesTheFirstFlushAndReusesTheVoiceBeforeBatchRecognition() async throws {
+        let session = TwoVoiceSession(turns: [.me: [("S1", 0, 1.8), ("S1", 2.1, 3.8), ("S2", 4.1, 6)]])
+        let (processor, mic, remote) = try await processor(session: session)
+        let pipeline = try #require(await processor.pipeline)
+        try await pipeline.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0])])
+        let time = Box(Self.t0.addingTimeInterval(2))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        func flush(_ seconds: Int) async throws {
+            try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: Array(repeating: 500, count: seconds * 16_000)), to: mic)
+            let result = try await processor.captionVoices(mic: mic, remote: remote, mode: .inPerson)
+            transcript.previewVoices(try #require(result))
+            #expect(try await processor.captionVoices(mic: mic, remote: remote, mode: .inPerson) == nil)
+        }
+        func rows() -> [LiveTranscript.Bubble] { transcript.conversationBubbles(from: captions, recognizing: true) }
+        captions.receive(.final("第一句。"))
+        #expect(rows().first?.speaker == nil)
+        try await flush(2)
+        #expect(rows().first?.speaker == .me)
+        time.set(Self.t0.addingTimeInterval(2.5))
+        captions.receive(.partial("第二句"))
+        #expect(rows().map(\.speaker) == [.me])
+        time.set(Self.t0.addingTimeInterval(3.9))
+        captions.receive(.final("第二句。"))
+        try await flush(4)
+        #expect(rows().map(\.text) == ["第一句。第二句。"])
+        time.set(Self.t0.addingTimeInterval(6))
+        captions.receive(.final("換人了。"))
+        try await flush(6)
+        #expect(rows().map(\.speaker) == [.me, .unnamed("caption-me-S2")])
+        #expect(transcript.lines.isEmpty && transcript.shownUntil == 0)
+        transcript.publish([.init(start: 0, end: 4, speaker: .me, text: "第一句。第二句。"),
+                            .init(start: 4.1, end: 6, speaker: .person("Alex"), text: "換人了。")])
+        #expect(rows().map(\.speaker) == [.me, .person("Alex")])
+        await processor.finish()
+    }
+
+    @Test func mixedVoicesAndPausesDoNotBorrowTheLastSpeaker() {
+        let time = Box(Self.t0.addingTimeInterval(2))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let mine = CaptionVoice(range: .init(start: 0, end: 1.9), speaker: .me, appearance: .init(key: "me"))
+        let other = CaptionVoice(range: .init(start: 1.6, end: 2), speaker: .person("Alex"), appearance: .init(key: "alex"))
+        transcript.previewVoices([mine, other])
+        captions.receive(.final("同時說話"))
+        #expect(transcript.pendingBubbles(from: captions).first?.speaker == nil)
+        transcript.pause(at: time.get)
+        time.set(Self.t0.addingTimeInterval(6))
+        transcript.resume(at: time.get)
+        time.set(Self.t0.addingTimeInterval(6.3))
+        captions.receive(.partial("新的一句"))
+        transcript.previewVoices([mine])
+        #expect(transcript.pendingBubbles(from: captions).last?.speaker == nil)
+    }
+
+    @Test func aGrowingCaptionKeepsItsSpeakerWhileTheNextFlushIsPending() {
+        let time = Box(Self.t0.addingTimeInterval(2))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let mine = CaptionVoice(range: .init(start: 0, end: 1.9), speaker: .me, appearance: .init(key: "me"))
+        func rows() -> [LiveTranscript.Bubble] { transcript.conversationBubbles(from: captions, recognizing: true) }
+        captions.receive(.partial("有嗎？沒有"))
+        transcript.previewVoices([mine])
+        #expect(rows().map(\.speaker) == [.me])
+        time.set(Self.t0.addingTimeInterval(3.3))
+        captions.receive(.partial("有嗎？沒有嗎？"))
+        #expect(rows().map(\.speaker) == [.me])
+        captions.receive(.final("有嗎？沒有嗎？"))
+        transcript.previewVoices([])
+        #expect(rows().map(\.speaker) == [.me])
+        time.set(Self.t0.addingTimeInterval(6))
+        captions.receive(.partial("換人"))
+        #expect(rows().map(\.speaker) == [.me, nil])
+        transcript.previewVoices([.init(range: .init(start: 5, end: 6), speaker: .person("Alex"), appearance: .init(key: "alex"))])
+        #expect(rows().map(\.speaker) == [.me, .person("Alex")])
+    }
+
+    @Test func anEnrolledVoiceWaitsForEvidenceBeforeShowingAnUnnamedSpeaker() async throws {
+        let (processor, _, _) = try await processor(session: TwoVoiceSession(turns: [:]))
+        let pipeline = try #require(await processor.pipeline)
+        try await pipeline.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0])])
+        let turn = Diarization.Segment(cluster: ClusterID("S1"), range: .init(start: 0, end: 0.8))
+        let short = Diarization(segments: [turn], overlaps: [], embeddings: [:])
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let receipt = Self.t0.addingTimeInterval(1)
+        let captions = LiveCaptions(now: { receipt })
+        captions.receive(.final("測試測試。"))
+        transcript.previewVoices(await pipeline.captionVoices(in: short, track: .me))
+        #expect(transcript.pendingBubbles(from: captions).first?.speaker == nil)
+        let weak = Diarization(segments: [turn], overlaps: [], embeddings: [:], briefEmbeddings: [turn.cluster: [Embedding([0, 1])]])
+        transcript.previewVoices(await pipeline.captionVoices(in: weak, track: .me))
+        #expect(transcript.pendingBubbles(from: captions).first?.speaker == nil)
+        let known = Diarization(segments: [turn], overlaps: [], embeddings: [:], briefEmbeddings: [turn.cluster: [Embedding([1, 0])]])
+        transcript.previewVoices(await pipeline.captionVoices(in: known, track: .me))
+        #expect(transcript.pendingBubbles(from: captions).first?.speaker == .me)
+        transcript.previewVoices(await pipeline.captionVoices(in: short, track: .me))
+        #expect(transcript.pendingBubbles(from: captions).first?.speaker == .me)
     }
 
     @Test func revisedShortCaptionDisappearsEvenWhenTheNextInterjectionIsAlreadyConfirmed() {

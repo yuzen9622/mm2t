@@ -2,7 +2,7 @@ import FluidAudio
 import Foundation
 import MM2TCore
 
-actor NemotronStreamingSession: StreamingDiarizationSession {
+actor NemotronStreamingSession: CaptionDiarizationSession {
     private final class TrackState {
         let model: Nemotron3Diarizer
         var probabilities: [Float] = []
@@ -57,6 +57,8 @@ actor NemotronStreamingSession: StreamingDiarizationSession {
     }
 
     private let states: [Track: TrackState]
+    private let models: Nemotron3Models
+    private var captions: [Track: TrackState] = [:]
     private let previews: [Track: TrackState]
     private let embedder: VoiceprintEmbedder
     private var finished = false
@@ -65,9 +67,24 @@ actor NemotronStreamingSession: StreamingDiarizationSession {
     private var snapshotWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(models: sending Nemotron3Models, embedder: VoiceprintEmbedder) {
+        self.models = models
         states = Dictionary(uniqueKeysWithValues: Track.allCases.map { ($0, TrackState(models: models)) })
         previews = Dictionary(uniqueKeysWithValues: Track.allCases.map { ($0, TrackState(models: models)) })
         self.embedder = embedder
+    }
+
+    func captionPreview(track: Track, audio url: URL, through samples: Int) async throws -> Diarization {
+        guard !finished else { throw StreamingDiarizationError.finished }
+        let audio = try SpanAudioSource(url: url)
+        guard audio.sampleCount >= samples else { throw StreamingDiarizationError.incompleteAudio(track) }
+        let state = captions[track, default: TrackState(models: models)]
+        captions[track] = state
+        try state.advancePreview(audio: audio, through: samples)
+        let turns = state.turns
+        let result = try await embedder.incrementalVoiceprints(audio: audio, segments: turns, cache: state.cache)
+        state.cache = result.cache
+        return Diarization(segments: turns, overlaps: SpeakerTurns.overlaps(turns),
+                           embeddings: result.kept, briefEmbeddings: result.brief)
     }
 
     func append(samples: [Float], track: Track) throws {

@@ -16,7 +16,7 @@ struct LiveBubbleList: View {
                 let row = rows[index]
                 let above = index > 0 && row.sameSpeaker(as: rows[index - 1])
                 let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1])
-                LiveBubble(speaker: row.speaker, appearance: row.appearance, text: row.text,
+                LiveBubble(speaker: row.speaker, speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
                            translation: row.translation, width: width, joinsAbove: above, joinsBelow: below)
                     .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
                     .transition(.opacity)
@@ -47,6 +47,7 @@ struct LiveBubbleList: View {
 
 struct LiveBubble: View {
     let speaker: LiveTranscriptLine.Speaker?
+    let speakerNumber: Int?
     var appearance: SpeakerAppearance? = nil
     let text: String
     let translation: String?
@@ -60,7 +61,7 @@ struct LiveBubble: View {
         switch speaker {
         case .me: String(localized: "Me")
         case .person(let name): name
-        case .unnamed: String(localized: "Speaker")
+        case .unnamed: String(localized: "Speaker") + (speakerNumber.map { " \($0)" } ?? "")
         case nil: String(localized: "Recognizing…")
         }
     }

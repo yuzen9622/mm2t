@@ -5,6 +5,12 @@ public protocol StreamingDiarizerFactory: Sendable {
     func makeStreamingSession() async throws -> any StreamingDiarizationSession
 }
 
+/// Optional independent speaker history for live captions. Input is the growing
+/// raw recording, which can be ahead of the echo-cleaned transcription pieces.
+public protocol CaptionDiarizationSession: StreamingDiarizationSession {
+    func captionPreview(track: Track, audio: URL, through samples: Int) async throws -> Diarization
+}
+
 public protocol StreamingDiarizationSession: Sendable {
     /// Consecutive, timeline-aligned mono samples at 16 kHz, including capture-gap silence.
     func append(samples: [Float], track: Track) async throws

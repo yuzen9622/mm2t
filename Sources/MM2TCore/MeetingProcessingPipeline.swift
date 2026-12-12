@@ -860,7 +860,7 @@ public struct MeetingProcessingPipeline: Sendable {
     /// `.me`, as the mic track is on a call. Below the user threshold nobody is. A speaker who
     /// said too little to store a voiceprint is judged by their brief vectors: telling the user
     /// apart needs less than naming someone, and short meetings are mostly short turns.
-    private func claimUser(in heard: Diarization) async -> ClusterID? {
+    func claimUser(in heard: Diarization) async -> ClusterID? {
         var best: (id: ClusterID, similarity: Double)?
         let order = heard.segments.sorted { $0.range.start < $1.range.start }.map(\.cluster)
         var seen: Set<ClusterID> = []
