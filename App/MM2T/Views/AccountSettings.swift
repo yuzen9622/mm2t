@@ -10,7 +10,7 @@ struct CollabAccountSettings: View {
         VStack(alignment: .leading, spacing: 12) {
             if let user = account.user {
                 HStack(spacing: 12) {
-                    AccountAvatar(name: user.name, avatarUrl: user.avatarUrl, size: 40)
+                    AccountAvatar(name: user.name, photo: account.avatar, size: 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: user.name).font(Typo.bodyStrong)
                         Text(verbatim: user.email).foregroundStyle(Palette.secondary)
