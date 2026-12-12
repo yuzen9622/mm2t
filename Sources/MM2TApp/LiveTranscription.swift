@@ -54,6 +54,7 @@ public actor LiveTranscriber {
         microphonePreview = sink
     }
 
+    private var showsSpeakers = false
     private var nextBoundaryCheck = 0
     private var trackContext: [Track: String] = [:]
     private var audioContext: [Track: [Int16]] = [:]
@@ -101,10 +102,11 @@ public actor LiveTranscriber {
 
     /// Receives the transcript so far, with speakers, after each piece. Display only.
     public func showTranscript(_ sink: @escaping LiveRecordingProcessor.TranscriptSink) async {
-        await processing?.setTranscriptSink { lines, _ in await sink(lines) }
+        await showTranscript { lines, _ in await sink(lines) }
     }
 
     func showTranscript(_ sink: @escaping LiveRecordingProcessor.CoveredTranscriptSink) async {
+        showsSpeakers = canShowTranscript
         await processing?.setTranscriptSink(sink)
     }
 
@@ -295,8 +297,8 @@ public actor LiveTranscriber {
                 Self.logger.info("event=live_piece elapsed_seconds=\(Self.seconds(since: started), privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public) prepare_seconds=\(prepareSeconds, privacy: .public) recognition_seconds=\(recognitionSeconds, privacy: .public) separation_seconds=\(separationSeconds, privacy: .public) final=\(final, privacy: .public)")
                 if let processing, !final, await isConfigurationCurrent(), !isFinishing, let transcript = currentTranscription,
                    let manifest = try? RecordingManifest.read(from: mic.deletingLastPathComponent()) {
-                    await processing.checkpoint(transcript, manifest: manifest)
                     await processing.updateTranscript(transcript, manifest: manifest)
+                    await processing.checkpoint(transcript, manifest: manifest)
                 }
                 if final, end == available { return }
             } catch {
@@ -365,11 +367,11 @@ public actor LiveTranscriber {
     /// Give Breeze a complete phrase when possible. A pause must be shared by both tracks.
     /// In a noisy room use Silero to distinguish background noise from continuing speech.
     private func speechBoundary(_ whisper: WhisperCpp?, available: Int, remoteFrames: Int, rate: Int, final: Bool) async throws -> Int? {
-        // On-device call transcription can publish microphone phrases at natural pauses.
-        // Keep the longer context for saved recordings and metered requests.
-        let previews = !final && microphonePreview != nil && chain.routes.first?.source == .local
-        let start = cut + (previews ? 4 : 30) * rate
-        let limit = cut + (previews ? 12 : 40) * rate
+        // Keep the hosted service's piece contract and the longer context for saved files.
+        let previews = !final && !savedRecording && hostedMeeting == nil && showsSpeakers
+        let micPreview = !final && microphonePreview != nil && chain.routes.first?.source == .local
+        let start = cut + (micPreview ? 4 : previews ? 8 : 30) * rate
+        let limit = cut + (micPreview || previews ? 12 : 40) * rate
         let stop = min(available, limit)
         guard stop >= start + rate / 2 else { return final ? available : nil }
         guard final || stop >= nextBoundaryCheck else { return nil }

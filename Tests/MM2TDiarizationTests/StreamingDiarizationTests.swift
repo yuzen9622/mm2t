@@ -70,6 +70,26 @@ struct StreamingDiarizationRealAudioTests {
                 try await session.append(samples: Array(samples[track]![start..<min(start + block, count)]), track: track)
             }
             let watermarks = await session.processedSeconds()
+            if start < 7 * block {
+                let preview = try await session.preview(tracks: urls)
+                let fed = Double(start + block) / 16_000
+                for track in Track.allCases {
+                    let covered = try #require(preview.processedSeconds[track])
+                    #expect(covered > fed - 0.8 && covered <= fed)
+                    if start >= block { #expect(preview.diarizations[track]?.segments.isEmpty == false) }
+                }
+                let remote = try #require(preview.diarizations[.remote])
+                func speaker(at second: Double) -> ClusterID? {
+                    remote.segments.first { $0.range.start <= second && $0.range.end >= second }?.cluster
+                }
+                let first = try #require(speaker(at: 3))
+                if start >= block { #expect(speaker(at: 9) == first) }
+                if start >= 5 * block {
+                    let second = try #require(speaker(at: 39))
+                    #expect(second != first)
+                }
+                #expect(await session.processedSeconds() == watermarks)
+            }
             let secondsFed = Double(min(start + block, count)) / 16_000
             for track in Track.allCases {
                 let watermark = try #require(watermarks[track])

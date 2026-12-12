@@ -21,6 +21,30 @@ actor NemotronStreamingSession: StreamingDiarizationSession {
             }
         }
 
+        // The offline stream waits for 30.4 s. For display, run a padded step on just the
+        // new audio, carrying speaker history across steps. Leave fractional 80 ms encoder
+        // frames for the next call so time never drifts over a long meeting.
+        func advancePreview(audio: SpanAudioSource, through end: Int) throws {
+            let config = model.config
+            let stride = config.subsamplingFactor * 160
+            while end - samples >= stride {
+                try Task.checkCancellation()
+                let count = min(config.chunkLen, (end - samples) / stride) * stride
+                var pcm = [Float](repeating: 0, count: count)
+                try audio.copySamples(into: &pcm, offset: samples, count: count)
+                let length = count / 160
+                let features = AudioMelSpectrogram().computeFlatTransposed(audio: pcm, paddingMode: .center,
+                                                                           expectedFrameCount: length)
+                var loader = Nemotron3FeatureLoader(config: config, featSeq: features.mel, featLength: length,
+                                                    featSeqLength: length)
+                guard let chunk = loader.next() else { return }
+                let result = try model.step(chunkFeatures: chunk.features, chunkMelLength: length,
+                                            leftOffsetMel: 0, rightOffsetMel: 0)
+                collect([result])
+                samples += count
+            }
+        }
+
         var turns: [Diarization.Segment] {
             Nemotron3Diarizer.segments(probabilities: probabilities, frameCount: frames,
                                        numSpeakers: model.config.numSpeakers).map {
@@ -33,6 +57,7 @@ actor NemotronStreamingSession: StreamingDiarizationSession {
     }
 
     private let states: [Track: TrackState]
+    private let previews: [Track: TrackState]
     private let embedder: VoiceprintEmbedder
     private var finished = false
     private var failure: (any Error)?
@@ -41,6 +66,7 @@ actor NemotronStreamingSession: StreamingDiarizationSession {
 
     init(models: sending Nemotron3Models, embedder: VoiceprintEmbedder) {
         states = Dictionary(uniqueKeysWithValues: Track.allCases.map { ($0, TrackState(models: models)) })
+        previews = Dictionary(uniqueKeysWithValues: Track.allCases.map { ($0, TrackState(models: models)) })
         self.embedder = embedder
     }
 
@@ -71,6 +97,14 @@ actor NemotronStreamingSession: StreamingDiarizationSession {
     }
 
     func snapshot(tracks: [Track: URL], final: Bool) async throws -> StreamingDiarizationSnapshot {
+        try await serializedSnapshot(tracks: tracks, final: final, preview: false)
+    }
+
+    func preview(tracks: [Track: URL]) async throws -> StreamingDiarizationSnapshot {
+        try await serializedSnapshot(tracks: tracks, final: false, preview: true)
+    }
+
+    private func serializedSnapshot(tracks: [Track: URL], final: Bool, preview: Bool) async throws -> StreamingDiarizationSnapshot {
         // Actor reentrancy permits new audio while embeddings run, but snapshots must retain
         // their own frame watermark and may not race to replace each other's span caches.
         if snapshotBusy {
@@ -83,10 +117,20 @@ actor NemotronStreamingSession: StreamingDiarizationSession {
             else { snapshotWaiters.removeFirst().resume() }
         }
         try Task.checkCancellation()
-        return try await makeSnapshot(tracks: tracks, final: final)
+        if preview && !finished {
+            for track in Track.allCases {
+                guard let url = tracks[track] else { throw StreamingDiarizationError.missingTrack(track) }
+                let audio = try SpanAudioSource(url: url)
+                let end = states[track]!.samples
+                guard audio.sampleCount >= end else { throw StreamingDiarizationError.incompleteAudio(track) }
+                try previews[track]!.advancePreview(audio: audio, through: end)
+            }
+            return try await makeSnapshot(tracks: tracks, final: false, states: previews)
+        }
+        return try await makeSnapshot(tracks: tracks, final: final, states: states)
     }
 
-    private func makeSnapshot(tracks: [Track: URL], final: Bool) async throws -> StreamingDiarizationSnapshot {
+    private func makeSnapshot(tracks: [Track: URL], final: Bool, states: [Track: TrackState]) async throws -> StreamingDiarizationSnapshot {
         if let failure { throw failure }
         if final, !finished {
             finished = true

@@ -173,7 +173,15 @@ public actor LiveRecordingProcessor {
         defer { transcriptTask = nil }
         while let request = pendingTranscript, let pipeline, let sink = transcriptSink, !failed, !isFinishing, !Task.isCancelled {
             pendingTranscript = nil
-            guard let snapshot = try? await session.snapshot(tracks: audioURLs, final: false), !isFinishing, !failed else { return }
+            let snapshot: StreamingDiarizationSnapshot
+            do {
+                snapshot = try await session.preview(tracks: audioURLs)
+            } catch {
+                guard !Task.isCancelled, !isFinishing,
+                      let settled = try? await session.snapshot(tracks: audioURLs, final: false) else { continue }
+                snapshot = settled
+            }
+            guard !isFinishing, !failed else { return }
             let covered = min(snapshot.processedSeconds[.me] ?? 0, snapshot.processedSeconds[.remote] ?? 0, request.seconds)
             guard covered > 0 else { continue }
             let manifest = request.manifest
