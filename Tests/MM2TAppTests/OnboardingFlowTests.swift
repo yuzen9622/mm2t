@@ -310,13 +310,17 @@ import Testing
         world.speakerInstaller.hold.set(speakers)
         world.translationInstaller.hold.set(translation)
         let downloads = Task { await flow.startDownloads() }
-        #expect(await eventually { setup.models == .downloading(0.5) && setup.translationModels == .downloading(0.5) })
+        #expect(await eventually { OnboardingFlow.fraction(setup.models) == 0.5 && OnboardingFlow.fraction(setup.translationModels) == 0.5 })
         flow.advance()
         #expect(flow.step == .voice)
         #expect(flow.primary == .start)
         #expect(!flow.canContinue)
         #expect(flow.note == .finishingDownloads(0.5))
-        try await Task.sleep(for: .milliseconds(1100))
+        // Each installer reports bytes only once. Observe the first sample before the next idle tick clears it.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while flow.downloadRate == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(flow.downloadRate > 0)
 
         await speakers.open(true)

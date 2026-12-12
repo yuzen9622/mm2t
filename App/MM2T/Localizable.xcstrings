@@ -4993,16 +4993,6 @@
         }
       }
     },
-    "Age Group" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "年齡層"
-          }
-        }
-      }
-    },
     "Choose Avatar" : {
       "localizations" : {
         "zh-Hant" : {

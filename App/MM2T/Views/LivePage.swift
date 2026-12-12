@@ -127,7 +127,7 @@ struct LivePage: View {
                     ))
                     .toggleStyle(.switch).controlSize(.small).fixedSize()
                     .accessibilityLabel("Live translation")
-                    Dropdown(label: "Source language", options: [
+                    Dropdown<CaptionLanguage?>(label: "Source language", options: [
                         DropdownOption(id: nil, title: String(localized: "Automatic")),
                         DropdownOption(id: CaptionLanguage.traditionalChinese, title: CaptionTarget.traditionalChinese.name),
                         DropdownOption(id: CaptionLanguage.english, title: CaptionTarget.english.name)
