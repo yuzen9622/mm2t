@@ -221,7 +221,7 @@ struct MeetingDetailView: View {
     @ViewBuilder private func failureDescription(_ step: ProcessingStep?, reason: String) -> some View {
         if model.meeting?.outputs.summary != nil || model.meeting?.summaryMarkdown != nil {
             Text("The saved summary is available. Processing did not finish: \(reason)")
-        } else if let step {
+        } else if let step, step < .inferNames || app.settings.settings.summaryService != .mm2t {
             Text("\(Copy.step(step)) failed: \(reason)")
         } else {
             Text("Processing failed: \(reason)")
