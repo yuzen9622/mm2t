@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-12
+
 ### Added
 
 - Apple Silicon Mac 可使用 Cohere Transcribe 2 在本機進行會後轉錄。
@@ -371,7 +373,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/yuzen9622/mm2t/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/yuzen9622/mm2t/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/yuzen9622/mm2t/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/yuzen9622/mm2t/compare/v1.3.0...v1.4.0
