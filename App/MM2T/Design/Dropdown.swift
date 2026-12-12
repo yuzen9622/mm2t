@@ -1,6 +1,23 @@
 import AppKit
 import SwiftUI
 
+enum DropdownIcon: View {
+    case asset(String)
+    case tabler(String)
+
+    var body: some View {
+        switch self {
+        case .asset(let name):
+            Image(name).resizable().interpolation(.high).scaledToFit()
+                .frame(width: 16, height: 16)
+                .foregroundStyle(Palette.text)
+                .accessibilityHidden(true)
+        case .tabler(let name):
+            Icon(name, size: 16).foregroundStyle(Palette.text)
+        }
+    }
+}
+
 /// One choice of a `Dropdown`.
 struct DropdownOption<ID: Hashable>: Identifiable {
     let id: ID
@@ -13,6 +30,7 @@ struct DropdownOption<ID: Hashable>: Identifiable {
     var enabled = true
     var sectionHeading: String?
     var actionIcon: String?
+    var leadingImage: DropdownIcon?
 
     static func listHeight(_ options: [Self]) -> CGFloat {
         CGFloat(options.count * 30 + options.filter { $0.sectionHeading != nil }.count * 24 + 12)
@@ -96,6 +114,7 @@ struct Dropdown<ID: Hashable>: View {
                 .contentShape(Rectangle())
             case .selection:
                 HStack(spacing: 6) {
+                    if showsSelectedLeading { selected?.leadingImage }
                     if showsSelectedLeading, let leading = selected?.leading { Text(verbatim: leading) }
                     Text(verbatim: selected?.title ?? placeholder)
                     if let detail = selected?.detail {
@@ -219,6 +238,10 @@ private struct DropdownList<ID: Hashable>: View {
                             .foregroundStyle(option.actionIcon == nil ? Palette.orange : Palette.secondary)
                             .opacity(option.actionIcon != nil || option.id == selection ? 1 : 0)
                         Spacer().frame(width: 8)
+                        if let image = option.leadingImage {
+                            image
+                            Spacer().frame(width: 7)
+                        }
                         if reservesLeading {
                             Text(verbatim: option.leading ?? "").frame(width: 20, alignment: .leading)
                             Spacer().frame(width: 6)

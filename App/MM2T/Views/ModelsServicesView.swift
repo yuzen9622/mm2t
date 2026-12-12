@@ -17,13 +17,50 @@ extension ModelService {
         case .grok: "Grok"
         case .soniox: "Soniox"
         case .microsoft: "Microsoft Azure Speech"
-        case .openAI: "GPT-6 Luna"
-        case .claude: "Claude Haiku 5.5"
-        case .deepSeek: "DeepSeek V4.1 Flash"
-        case .qwen: "Qwen 3.7 Plus"
-        case .gemini: "Gemini 4 Hydrogen"
+        case .openAI: "OpenAI"
+        case .claude: "Anthropic"
+        case .deepSeek: "DeepSeek"
+        case .qwen: "Alibaba Cloud"
+        case .gemini: "Google"
         case .openAICompatible: String(localized: "OpenAI-compatible server")
         case .transcriptionServer: String(localized: "Transcription server")
+        }
+    }
+
+    fileprivate var providerName: String {
+        switch self {
+        case .grok: "xAI"
+        case .microsoft: "Microsoft"
+        default: title
+        }
+    }
+
+    var providerIcon: DropdownIcon {
+        switch self {
+        case .gemini: .asset("ProviderGoogle")
+        case .claude: .asset("ProviderAnthropic")
+        case .qwen: .asset("ProviderAlibabaCloud")
+        default: modelIcon
+        }
+    }
+
+    fileprivate var modelIcon: DropdownIcon {
+        switch self {
+        case .mm2t: .asset("SidebarBrandIcon")
+        case .elevenLabs: .asset("ModelElevenlabs")
+        case .microsoft: .asset("ModelMicrosoft")
+        case .soniox: .asset("ModelSoniox")
+        case .grok: .asset("ModelGrok")
+        case .openAI: .asset("ModelOpenai")
+        case .gemini: .asset("ModelGemini")
+        case .claude, .claudeCLI: .asset("ModelClaude")
+        case .deepSeek: .asset("ModelDeepseek")
+        case .qwen, .qwenASR: .asset("ModelQwen")
+        case .cohere: .asset("ModelCohere")
+        case .codexCLI: .asset("ModelCodex")
+        case .antigravityCLI: .asset("ModelAntigravity")
+        case .openAICompatible, .transcriptionServer: .tabler("server")
+        case .local: .tabler("cpu")
         }
     }
 
@@ -39,6 +76,18 @@ extension ModelService {
         case .mm2t: "Sign in"
         case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen: "Add key"
         case .openAICompatible, .transcriptionServer: "Set up"
+        }
+    }
+}
+
+extension LocalTranscriptChoice {
+    var modelIcon: DropdownIcon {
+        switch self {
+        case .speech(.parakeet), .speech(.nemotron): .asset("ModelNvidia")
+        case .speech(.breeze): .asset("ModelMediatek")
+        case .speech(.whisperCPU): ModelService.openAI.modelIcon
+        case .cohere: ModelService.cohere.modelIcon
+        case .qwen: ModelService.qwenASR.modelIcon
         }
     }
 }
@@ -78,7 +127,6 @@ private enum ServiceGroup: CaseIterable, Identifiable {
 
 struct ModelsServicesPage: View {
     let app: AppController
-    @State private var pendingCaptionService: CaptionService?
     @State private var editor: ServiceGroup?
     @State private var selectedProvider: ModelService?
     @State private var modelCache: ModelList?
@@ -97,20 +145,7 @@ struct ModelsServicesPage: View {
     }
 
     var body: some View {
-        if let pendingCaptionService, let service = pendingCaptionService.connection {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 8) {
-                    IconButton("Back", icon: "chevron-left") { self.pendingCaptionService = nil }
-                    Text(verbatim: service.title).font(Typo.heading)
-                }
-                ServiceEditor(app: app, service: service, onKeySaved: {
-                    if configured(service) {
-                        app.settings.settings.captionService = pendingCaptionService
-                        self.pendingCaptionService = nil
-                    }
-                }).card()
-            }
-        } else if let editor {
+        if let editor {
             detail(editor)
         } else {
             overview
@@ -150,13 +185,16 @@ struct ModelsServicesPage: View {
             Panel(title: "Models") {
                 VStack(spacing: 0) {
                     jobRow(.captions, title: "Live transcription", icon: "microphone", choice: settings.captionService == .cloud ? String(localized: "Choose a provider") : String(localized: "Choose a model"))
+                    if let service = settings.captionService.connection, !configured(service) {
+                        ServiceEditor(app: app, service: service).id(service)
+                    }
                     if settings.captionService.mode != .cloud, let model = settings.effectiveCaptionModel {
                         OfflineModelView(model: OfflineModel(model), setup: app.setup)
                     }
-                    jobRow(.transcription, title: "Post-meeting transcription", icon: "microphone", choice: transcriptionLabel)
+                    jobRow(.transcription, title: "Post-meeting transcription", icon: "microphone", choice: String(localized: "Choose a model"))
                     if settings.transcriptionService == .cohere { OfflineModelView(model: .cohere, setup: app.setup) }
                     if settings.transcriptionService == .qwenASR { OfflineModelView(model: .qwenASR, setup: app.setup) }
-                    jobRow(.summaries, title: "Summaries and assistant", icon: "file-text", choice: summaryLabel)
+                    jobRow(.summaries, title: "Summaries and assistant", icon: "file-text", choice: settings.openAIModel)
                 }
             }
             Panel(title: "Services") {
@@ -199,34 +237,13 @@ struct ModelsServicesPage: View {
         }
     }
 
-    private var transcriptionLabel: String {
-        switch settings.transcriptionService {
-        case .mm2t: "mm2t"
-        case .local: settings.localSpeechModel?.name ?? String(localized: "Choose a model")
-        case .elevenLabs, .grok, .soniox, .microsoft: settings.transcriptionService.connection.title
-        case .cohere: ModelService.cohere.title
-        case .qwenASR: ModelService.qwenASR.title
-        case .server: settings.selfHostedURL?.host() ?? ModelService.transcriptionServer.title
-        }
-    }
-
-    private var summaryLabel: String {
-        switch settings.summaryService {
-        case .claudeCLI, .codexCLI, .antigravityCLI: settings.summaryService.connection.title
-        case .mm2t: "mm2t"
-        case .gemini, .openAI, .claude, .grok, .deepSeek, .qwen: ServiceGroup.summary.title
-        case .openAICompatible: settings.openAIModel.isEmpty ? ModelService.openAICompatible.title : settings.openAIModel
-        }
-    }
-
     private enum ModelChoice: Hashable {
-        case group(ServiceGroup)
         case model(String)
         case local(LocalTranscriptChoice?)
-        case cloud(TranscriptionService)
-        case captionService(CaptionService)
+        case transcription(TranscriptionService, String = "")
+        case captionService(CaptionService, String = "")
         case captionModel(LocalSpeechModel?)
-        case cli(ModelService)
+        case summary(SummaryService, String = "")
     }
 
     private func jobRow(_ job: Job, title: LocalizedStringKey, icon: String, choice: String) -> some View {
@@ -235,7 +252,7 @@ struct ModelsServicesPage: View {
             Text(title).font(Typo.bodyStrong)
             Spacer(minLength: 8)
             Dropdown(label: title, options: modelOptions(job),
-                     selection: Binding(get: { currentChoice(job) }, set: { select($0, for: job) }),
+                     selection: Binding(get: { currentChoice(job) }, set: { select($0) }),
                      placeholder: choice, onOpen: {
                          if job == .summaries { await fetchModels() }
                      })
@@ -243,109 +260,121 @@ struct ModelsServicesPage: View {
         .frame(height: 44)
     }
 
+    private func cloudRows(_ models: [CloudModel], provider: ModelService,
+                           choice: (String) -> ModelChoice) -> [DropdownOption<ModelChoice>] {
+        models.enumerated().map { index, model in
+            .init(id: choice(model.id), title: model.title, sectionHeading: index == 0 ? provider.providerName : nil,
+                  leadingImage: provider.modelIcon)
+        }
+    }
+
     private func modelOptions(_ job: Job) -> [DropdownOption<ModelChoice>] {
         if job == .captions {
             let local = app.setup.captionModelChoices.enumerated().map { index, model in
                 DropdownOption(id: ModelChoice.captionModel(model), title: model.name,
                                trailing: LocalTranscriptChoice.speech(model).availability(in: app),
-                               sectionHeading: index == 0 ? String(localized: "Local") : nil)
+                               sectionHeading: index == 0 ? String(localized: "Local") : nil,
+                               leadingImage: LocalTranscriptChoice.speech(model).modelIcon)
             }
-            let providers = CaptionService.allCases.compactMap { source in
-                source.connection.map { (source, $0) }
+            let cloud = CaptionService.allCases.flatMap { source -> [DropdownOption<ModelChoice>] in
+                guard let provider = source.connection else { return [] }
+                return cloudRows(provider.speechModels(live: true), provider: provider) { .captionService(source, $0) }
             }
-            let cloud = providers.enumerated().map { index, provider in
-                DropdownOption(id: ModelChoice.captionService(provider.0), title: provider.1.title,
-                               sectionHeading: index == 0 ? String(localized: "Cloud") : nil)
-            }
-            return [.init(id: .captionService(.automatic), title: String(localized: "Automatic"))] + local + cloud
+            return [.init(id: .captionService(.automatic), title: String(localized: "Automatic"), leadingImage: .tabler("sparkles"))] + local + cloud
         }
         if job == .transcription {
             let local = LocalTranscriptChoice.choices(app.setup).enumerated().map { index, choice in
                 DropdownOption(id: ModelChoice.local(choice), title: choice.title, trailing: choice.availability(in: app),
-                               sectionHeading: index == 0 ? String(localized: "Local") : nil)
+                               sectionHeading: index == 0 ? String(localized: "Local") : nil,
+                               leadingImage: choice.modelIcon)
             }
-            let plan = DropdownOption(id: ModelChoice.group(.plan), title: ServiceGroup.plan.title,
-                                      sectionHeading: String(localized: "Cloud"))
-            let cloud = TranscriptionService.cloudProviders.map {
-                DropdownOption(id: ModelChoice.cloud($0), title: $0.connection.title)
+            let cloud = TranscriptionService.cloudProviders.flatMap { source in
+                cloudRows(source.connection.speechModels(live: false), provider: source.connection) { .transcription(source, $0) }
             }
-            return local + [plan] + cloud + [.init(id: .group(.transcriptionServer), title: ServiceGroup.transcriptionServer.title)]
+            let server = DropdownOption(id: ModelChoice.transcription(.server),
+                                        title: settings.selfHostedURL?.host() ?? ServiceGroup.transcriptionServer.title,
+                                        sectionHeading: String(localized: "Use your own servers"),
+                                        leadingImage: ModelService.transcriptionServer.modelIcon)
+            return [.init(id: .transcription(.mm2t), title: ServiceGroup.plan.title, leadingImage: ModelService.mm2t.modelIcon)] + local + cloud + [server]
         }
-        var options = [ServiceGroup.plan, .summary].map { DropdownOption(id: ModelChoice.group($0), title: $0.title) }
-        options += SummaryService.cloudProviders.map(\.connection).filter { $0.cli != nil }
-            .map { .init(id: .cli($0), title: $0.title) }
+
+        var options = [DropdownOption(id: ModelChoice.summary(.mm2t), title: ServiceGroup.plan.title, leadingImage: ModelService.mm2t.modelIcon)]
+        let providers = SummaryService.cloudProviders
+        for source in providers where source.connection.cli == nil {
+            let provider = source.connection
+            options += cloudRows(provider.summaryModels, provider: provider) { .summary(source, $0) }
+        }
         let choices = openAIChoices
+        let serverIcon = ModelService.openAICompatible.modelIcon
+        let serverStart = options.count
         if let unavailable = choices.unavailable {
-            options.append(.init(id: .model(unavailable), title: String(localized: "\(unavailable) · Unavailable"), enabled: false))
+            options.append(.init(id: .model(unavailable), title: String(localized: "\(unavailable) · Unavailable"), enabled: false, leadingImage: serverIcon))
         }
-        options += choices.selectable.map { .init(id: .model($0), title: $0) }
-        if listingFailed || choices.selectable.isEmpty {
-            options.append(.init(id: .group(.llmServer), title: ServiceGroup.llmServer.title))
+        options += choices.selectable.map { .init(id: .model($0), title: $0, leadingImage: serverIcon) }
+        if choices.selectable.isEmpty {
+            options.append(.init(id: .summary(.openAICompatible), title: ServiceGroup.llmServer.title, leadingImage: serverIcon))
+        }
+        options[serverStart].sectionHeading = settings.openAIBaseURL?.host() ?? ModelService.openAICompatible.title
+        let cli = providers.filter { $0.connection.cli != nil }
+        options += cli.enumerated().map { index, source in
+            .init(id: .summary(source), title: source.connection.title, sectionHeading: index == 0 ? "CLI" : nil,
+                  leadingImage: source.connection.modelIcon)
         }
         return options
     }
 
     private func currentChoice(_ job: Job) -> ModelChoice {
         if job == .captions {
-            return settings.captionService == .local ? .captionModel(settings.effectiveCaptionModel) : .captionService(settings.captionService)
+            let source = settings.captionService
+            if source == .local { return .captionModel(settings.effectiveCaptionModel) }
+            return .captionService(source, source.connection.map { settings.speechModelID(for: $0, live: true) } ?? "")
         }
         if job == .transcription {
             switch settings.transcriptionService {
-            case .mm2t: return .group(.plan)
             case .local, .qwenASR, .cohere: return .local(LocalTranscriptChoice.current(settings))
-            case .server: return .group(.transcriptionServer)
-            default: return .cloud(settings.transcriptionService)
+            default:
+                let source = settings.transcriptionService
+                return .transcription(source, settings.speechModelID(for: source.connection, live: false))
             }
         }
-        switch settings.summaryService {
-        case .mm2t: return .group(.plan)
-        case .claudeCLI, .codexCLI, .antigravityCLI: return .cli(settings.summaryService.connection)
-        case .openAICompatible: return settings.openAIModel.isEmpty ? .group(.llmServer) : .model(settings.openAIModel)
-        default: return .group(.summary)
+        if settings.summaryService == .openAICompatible, !settings.openAIModel.isEmpty {
+            return .model(settings.openAIModel)
         }
+        return .summary(settings.summaryService, settings.summaryModelID(for: settings.summaryService.connection))
     }
 
-    private func select(_ choice: ModelChoice, for job: Job) {
+    private func select(_ choice: ModelChoice) {
         switch choice {
         case .captionModel(let model):
             guard let model else { return }
             app.settings.settings.captionService = .local
             app.setup.selectSpeechModel(model, for: \.localCaptionModel)
-        case .captionService(let source):
-            if let service = source.connection, !configured(service) {
-                pendingCaptionService = source
-            } else {
-                app.settings.settings.captionService = source
-            }
-        case .cli(let provider):
-            selectedProvider = provider
-            editor = .summary
+        case .captionService(let source, let model):
+            var updated = settings
+            updated.captionService = source
+            updated.cloudCaptionModel = model
+            app.settings.settings = updated
+        case .summary(let source, let model):
+            var updated = settings
+            updated.summaryService = source
+            updated.cloudSummaryModel = model
+            app.settings.settings = updated
         case .local(let choice): choice?.select(in: app)
-        case .cloud(let source):
-            if configured(source.connection) {
-                app.settings.settings.transcriptionService = source
-            } else {
-                selectedProvider = source.connection
-                editor = .transcription
-            }
+        case .transcription(let source, let model):
+            var updated = settings
+            updated.transcriptionService = source
+            updated.cloudTranscriptionModel = model
+            app.settings.settings = updated
         case .model(let model):
             var updated = settings
             updated.openAIModel = model
             updated.summaryService = .openAICompatible
             app.settings.settings = updated
-        case .group(.plan) where configured(.mm2t):
-            if job == .transcription { app.settings.settings.transcriptionService = .mm2t }
-            else { app.settings.settings.summaryService = .mm2t }
-        case .group(.transcriptionServer) where configured(.transcriptionServer):
-            app.settings.settings.transcriptionService = .server
-        case .group(let group): openEditor(group)
         }
     }
 
     private var openAIChoices: OpenAIModelChoices {
-        let knownModels = listingFailed ? nil : cachedModels
-        return OpenAIModelChoices(serverModels: knownModels,
-            savedModel: listingFailed || knownModels != nil ? settings.openAIModel : "")
+        OpenAIModelChoices(serverModels: listingFailed ? nil : cachedModels, savedModel: settings.openAIModel)
     }
 
     private func fetchModels() async {

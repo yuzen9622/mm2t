@@ -60,15 +60,15 @@ public struct LocalSpeakerModels: Sendable {
 /// Makes the providers behind the pipeline's interfaces. The live catalog builds the network
 /// clients and the on-device models; tests substitute scripted ones.
 public protocol ProviderCatalog: Sendable {
-    func cloudTranscription(apiKey: Secret, language: TranscriptionLanguage) -> any TranscriptionProvider
+    func cloudTranscription(apiKey: Secret, model: String, language: TranscriptionLanguage) -> any TranscriptionProvider
     func selfHostedTranscription(url: URL, token: Secret?, language: TranscriptionLanguage) -> any TranscriptionProvider
     /// Live captions while recording; display only.
-    func streamingTranscription(apiKey: Secret) -> any StreamingTranscriptionProvider
+    func streamingTranscription(apiKey: Secret, model: String) -> any StreamingTranscriptionProvider
     func selfHostedStreamingTranscription(url: URL, token: Secret?) -> any StreamingTranscriptionProvider
     func hostedCaptions(url: URL, authorization: HostedAuthorization, traditionalChinese: Bool, meeting: String?) -> any StreamingTranscriptionProvider
     /// nil until the model is on disk.
     func localStreamingTranscription(model: LocalSpeechModel, alongsideBreeze: Bool) -> (any StreamingTranscriptionProvider)?
-    func llm(apiKey: Secret) -> any LLMProvider
+    func llm(apiKey: Secret, model: String) -> any LLMProvider
     func openAICompatibleLLM(baseURL: URL, apiKey: Secret?, model: String) -> any LLMProvider
     /// nil until the models are on disk.
     func localSpeakerModels() -> LocalSpeakerModels?
@@ -198,12 +198,12 @@ public struct PipelineSetup: Sendable {
         case .qwenASR: return catalog.qwenASR(language: language).map { .init(.local, $0) }
         case .grok, .soniox, .microsoft:
             let service = settings.transcriptionService.connection
-            guard let endpoint = service.cloudEndpoint(settings), let credential = service.credential,
+            guard let endpoint = service.cloudEndpoint(settings, speechLive: false), let credential = service.credential,
                   let key = try nonEmpty(credential) else { return nil }
             return .init(.cloud, CloudTranscription(endpoint: endpoint, key: key, language: language))
         case .elevenLabs:
             guard let key = try nonEmpty(.elevenLabsAPIKey) else { return nil }
-            return .init(.cloud, catalog.cloudTranscription(apiKey: key, language: language))
+            return .init(.cloud, catalog.cloudTranscription(apiKey: key, model: settings.speechModelID(for: .elevenLabs, live: false), language: language))
         case .server:
             guard let url = settings.selfHostedURL else { return nil }
             return .init(.selfHosted, catalog.selfHostedTranscription(url: url, token: try nonEmpty(.selfHostedToken), language: language))
@@ -228,8 +228,8 @@ public struct PipelineSetup: Sendable {
         }
         func cloudProvider(_ service: ModelService) -> (any StreamingTranscriptionProvider)? {
             guard let credential = service.credential, let key = try? nonEmpty(credential) else { return nil }
-            if service == .elevenLabs { return catalog.streamingTranscription(apiKey: key) }
-            guard let endpoint = service.cloudEndpoint(settings) else { return nil }
+            if service == .elevenLabs { return catalog.streamingTranscription(apiKey: key, model: settings.speechModelID(for: service, live: true)) }
+            guard let endpoint = service.cloudEndpoint(settings, speechLive: true) else { return nil }
             if service == .microsoft {
                 return WindowedStreamingTranscription(AzureCaptionClips(endpoint: endpoint, key: key), settledOnly: true)
             }
@@ -272,7 +272,7 @@ public struct PipelineSetup: Sendable {
                   let key = try nonEmpty(credential) else { return .needsSetup([.summaryServiceNotConfigured(settings.summaryService)]) }
             llm = endpoint.llm(key)
         case .gemini:
-            llm = try nonEmpty(.geminiAPIKey).map(catalog.llm(apiKey:))
+            llm = try nonEmpty(.geminiAPIKey).map { catalog.llm(apiKey: $0, model: settings.summaryModelID(for: .gemini)) }
         case .openAICompatible:
             let model = settings.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let url = settings.openAIBaseURL, !model.isEmpty else {

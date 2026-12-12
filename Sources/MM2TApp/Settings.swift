@@ -147,6 +147,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// API root of the OpenAI-compatible server, e.g. `http://host:8000/v1`.
     public var openAIBaseURL: URL?
     public var captionService: CaptionService = .automatic
+    public var cloudCaptionModel: String?
+    public var cloudTranscriptionModel: String?
+    public var cloudSummaryModel: String?
     public var azureSpeechResource = ""
     public var qwenWorkspaceHost = ""
     public var openAIModel = ""
@@ -208,6 +211,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         learnedVocabulary = try c.decodeIfPresent([String].self, forKey: .learnedVocabulary) ?? []
         dismissedVocabulary = try c.decodeIfPresent([String].self, forKey: .dismissedVocabulary) ?? []
         openAIBaseURL = try c.decodeIfPresent(URL.self, forKey: .openAIBaseURL)
+        cloudCaptionModel = try c.decodeIfPresent(String.self, forKey: .cloudCaptionModel)
+        cloudTranscriptionModel = try c.decodeIfPresent(String.self, forKey: .cloudTranscriptionModel)
+        cloudSummaryModel = try c.decodeIfPresent(String.self, forKey: .cloudSummaryModel)
         captionService = try c.decodeIfPresent(CaptionService.self, forKey: .captionService) ?? .automatic
         azureSpeechResource = try c.decodeIfPresent(String.self, forKey: .azureSpeechResource) ?? ""
         qwenWorkspaceHost = try c.decodeIfPresent(String.self, forKey: .qwenWorkspaceHost) ?? ""
@@ -272,6 +278,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case transcriptionService, selfHostedURL, vocabulary, learnedVocabulary, dismissedVocabulary
         case summaryTemplateID, customSummaryTemplates
         case summaryService, hasCompletedOnboarding, hidesFromScreenCapture
+        case cloudCaptionModel, cloudTranscriptionModel, cloudSummaryModel
         case captionService, azureSpeechResource, qwenWorkspaceHost
         case openAIBaseURL, openAIModel, speechModels, recordShortcut, voiceCommandShortcut
         case detectionRules
@@ -284,6 +291,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var forProcessing: AppSettings {
         var settings = self
         settings.captionService = .automatic
+        settings.cloudCaptionModel = nil
+        settings.cloudTranscriptionModel = speechModelID(for: transcriptionService.connection, live: false)
+        settings.cloudSummaryModel = summaryModelID(for: summaryService.connection)
         if settings.transcriptionService != .microsoft { settings.azureSpeechResource = "" }
         if settings.summaryService != .qwen { settings.qwenWorkspaceHost = "" }
         settings.liveCaptions = false

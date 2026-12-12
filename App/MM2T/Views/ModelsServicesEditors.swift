@@ -11,8 +11,9 @@ struct ProviderPicker: View {
         HStack {
             Text("Provider")
             Spacer()
-            Dropdown(label: "Provider", options: providers.map { DropdownOption(id: Optional($0), title: $0.title) },
-                     selection: $selection, placeholder: String(localized: "Choose a provider"))
+            Dropdown(label: "Provider", options: providers.map {
+                DropdownOption(id: Optional($0), title: $0.title, leadingImage: $0.providerIcon)
+            }, selection: $selection, placeholder: String(localized: "Choose a provider"))
         }
     }
 }
@@ -103,7 +104,7 @@ private struct LocalTranscriptionPicker: View {
             Text("Transcription model")
             Spacer()
             Dropdown(label: "Transcription model", options: LocalTranscriptChoice.choices(app.setup).map {
-                DropdownOption(id: Optional($0), title: $0.title, trailing: $0.availability(in: app))
+                DropdownOption(id: Optional($0), title: $0.title, trailing: $0.availability(in: app), leadingImage: $0.modelIcon)
             }, selection: Binding(get: { selected }, set: { $0?.select(in: app) }),
             placeholder: String(localized: "Choose a model"))
         }

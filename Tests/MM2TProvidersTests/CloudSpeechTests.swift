@@ -4,6 +4,23 @@ import Testing
 @testable import MM2TProviders
 
 @Suite struct CloudSpeechTests {
+    @Test(arguments: ["MAI-Transcribe-2", "MAI-Transcribe-2.5"])
+    func maiUsesEnhancedModeAndWordTimestamps(model: String) async throws {
+        let server = StubServer(status: 200, body: #"{"phrases":[]}"#)
+        let client = CloudTranscription(endpoint: .init(service: .microsoft, url: root, model: model),
+                                        key: "test", language: .chinese, session: server.session)
+        _ = try await client.transcribe(audio: try audioFile("meeting.wav"), hints: ["mm2t"], labelSpeakers: true)
+        let request = try #require(server.requests.first)
+        #expect(request.bodyText.contains("meeting.wav"))
+        let text = try #require(request.field("definition").first)
+        let definition = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let mode = try #require(definition["enhancedMode"] as? [String: Any])
+        #expect(mode["enabled"] as? Bool == true)
+        #expect(mode["model"] as? String == model)
+        #expect((mode["modelOptions"] as? [String: String])?["timestamps"] == "word")
+        #expect(definition["locales"] as? [String] == ["zh"])
+    }
+
     let root = URL(string: "https://provider.example/v1")!
     let file = AudioFile.Upload(data: Data([0]), filename: "test.wav", mimeType: "audio/wav")
 

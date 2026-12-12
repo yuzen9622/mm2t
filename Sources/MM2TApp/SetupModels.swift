@@ -169,8 +169,8 @@ public final class CredentialField: Identifiable {
                 return
             }
             request = .cloud(endpoint, secret)
-        case .elevenLabsAPIKey: request = .elevenLabs(secret)
-        case .geminiAPIKey: request = .gemini(secret)
+        case .elevenLabsAPIKey: request = .elevenLabs(secret, model: cloudSettings().speechModelID(for: .elevenLabs, live: false))
+        case .geminiAPIKey: request = .gemini(secret, model: cloudSettings().summaryModelID(for: .gemini))
         case .selfHostedToken:
             guard let url = selfHostedURL() else {
                 save()

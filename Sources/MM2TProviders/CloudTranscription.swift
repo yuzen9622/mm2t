@@ -16,7 +16,13 @@ public struct CloudTranscription: TranscriptionProvider {
 
     public func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
         do {
-            let file = try AudioFile.upload(audio, for: endpoint.service)
+            let file: AudioFile.Upload
+            if endpoint.service == .microsoft, !endpoint.model.isEmpty, audio.pathExtension.lowercased() == "wav" {
+                // MAI expects WAV rather than the usual AAC upload.
+                file = .init(data: try AudioFile.read(audio, for: .microsoft), filename: audio.lastPathComponent, mimeType: "audio/wav")
+            } else {
+                file = try AudioFile.upload(audio, for: endpoint.service)
+            }
             return try await transcribe(file, hints: hints, speakers: labelSpeakers)
         } catch let error as ProviderError { throw error.asTranscriptionError }
     }
@@ -52,7 +58,7 @@ public struct CloudTranscription: TranscriptionProvider {
         var form = MultipartForm()
         switch endpoint.service {
         case .grok:
-            form.add("model", "grok-voice-transcribe-2.0")
+            form.add("model", endpoint.model)
             form.add("diarize", speakers ? "true" : "false")
             if let code = language.code { form.add("language", code) }
             for hint in ElevenLabsScribe.recordingKeyterms(hints) { form.add("keyterm", hint) }
@@ -63,9 +69,19 @@ public struct CloudTranscription: TranscriptionProvider {
         case .microsoft:
             var definition: [String: Any] = [:]
             if speakers { definition["diarization"] = ["enabled": true, "maxSpeakers": 35] as [String: Any] }
-            if language != .auto { definition["locales"] = [language == .english ? "en-US" : "zh-TW"] }
+            if !endpoint.model.isEmpty {
+                definition["enhancedMode"] = [
+                    "enabled": true, "model": endpoint.model, "modelOptions": ["timestamps": "word"]
+                ] as [String: Any]
+                if let code = language.code { definition["locales"] = [code] }
+            } else if language != .auto {
+                definition["locales"] = [language == .english ? "en-US" : "zh-TW"]
+            }
             let phrases = hints + [TranscriptionContext.current?.previousText].compactMap { $0 }
-            if !phrases.isEmpty { definition["phraseList"] = ["phrases": phrases] }
+            if !phrases.isEmpty {
+                let limit = endpoint.model == "MAI-Transcribe-2" ? 200 : phrases.count
+                definition["phraseList"] = ["phrases": Array(phrases.prefix(limit))]
+            }
             form.add("definition", String(decoding: try JSONSerialization.data(withJSONObject: definition), as: UTF8.self))
             form.addFile("audio", filename: file.filename, mimeType: file.mimeType, data: file.data)
             let url = endpoint.url.appending(path: "speechtotext/transcriptions:transcribe")

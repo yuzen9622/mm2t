@@ -9,13 +9,15 @@ public struct ElevenLabsScribe: TranscriptionProvider {
     /// The API accepts 1000, but more than 100 adds a 20 s minimum billable duration.
     public static let maxKeyterms = 100
 
+    let modelID: String
     let apiKey: Secret
     let languageCode: String?
     let session: URLSession
     let timeout: TimeInterval
 
     /// `languageCode` is ISO 639-1/3; nil lets Scribe detect it, which suits mixed Mandarin and English.
-    public init(apiKey: Secret, languageCode: String? = nil, session: URLSession = .shared, timeout: TimeInterval = 1800) {
+    public init(apiKey: Secret, model: String = ElevenLabsScribe.model, languageCode: String? = nil, session: URLSession = .shared, timeout: TimeInterval = 1800) {
+        self.modelID = model
         self.apiKey = apiKey
         self.languageCode = languageCode
         self.session = session
@@ -26,7 +28,7 @@ public struct ElevenLabsScribe: TranscriptionProvider {
         do {
             let upload = try AudioFile.upload(audio, for: .elevenLabs)
             var form = MultipartForm()
-            form.add("model_id", Self.model)
+            form.add("model_id", modelID)
             // Diarization only for the remote track; the docs make it exclusive with multichannel,
             // which is why the app sends the two tracks as separate requests.
             form.add("diarize", labelSpeakers ? "true" : "false")
@@ -48,7 +50,7 @@ public struct ElevenLabsScribe: TranscriptionProvider {
     /// carries the speech-to-text permission and has credit. Costs a negligible amount of audio.
     public func validateKey() async -> KeyCheck {
         var form = MultipartForm()
-        form.add("model_id", Self.model)
+        form.add("model_id", modelID)
         form.addFile("file", filename: "silence.wav", mimeType: "audio/wav", data: silentWAV(seconds: 0.5))
         do {
             let response = try await session.send(request(form, timeout: 30), for: .elevenLabs)

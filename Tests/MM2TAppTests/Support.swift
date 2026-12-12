@@ -313,13 +313,15 @@ final class FakeCatalog: ProviderCatalog, @unchecked Sendable {
     let modelsDownloaded = Box(true)
     let onDeviceSTT = FakeSTT()
     let offlineDownloaded: [OfflineModel: Box<Bool>] = Dictionary(uniqueKeysWithValues: OfflineModel.allCases.map { ($0, Box(false)) })
+    let modelsUsed = Box<[String]>([])
     let keysUsed = Box<[String]>([])
     let selfHostedURLs = Box<[URL]>([])
     let languagesUsed = Box<[TranscriptionLanguage]>([])
     let openAIEndpoints = Box<[String]>([])
     let hostedLLMSession = Box<URLSession?>(nil)
 
-    func cloudTranscription(apiKey: Secret, language: TranscriptionLanguage) -> any TranscriptionProvider {
+    func cloudTranscription(apiKey: Secret, model: String, language: TranscriptionLanguage) -> any TranscriptionProvider {
+        modelsUsed.update { $0.append(model) }
         keysUsed.update { $0.append("stt:" + apiKey.revealed) }
         languagesUsed.update { $0.append(language) }
         return cloud
@@ -332,7 +334,8 @@ final class FakeCatalog: ProviderCatalog, @unchecked Sendable {
     }
 
     let streaming = FakeStreamingSTT()
-    func streamingTranscription(apiKey: Secret) -> any StreamingTranscriptionProvider {
+    func streamingTranscription(apiKey: Secret, model: String) -> any StreamingTranscriptionProvider {
+        modelsUsed.update { $0.append(model) }
         keysUsed.update { $0.append("captions:" + apiKey.revealed) }
         return streaming
     }
@@ -359,7 +362,8 @@ final class FakeCatalog: ProviderCatalog, @unchecked Sendable {
         return llm
     }
 
-    func llm(apiKey: Secret) -> any LLMProvider {
+    func llm(apiKey: Secret, model: String) -> any LLMProvider {
+        modelsUsed.update { $0.append(model) }
         keysUsed.update { $0.append("llm:" + apiKey.revealed) }
         return llm
     }
@@ -485,8 +489,8 @@ struct FakeValidator: KeyValidating {
     let requests = Box<[KeyValidation]>([])
     func validate(_ request: KeyValidation) async -> KeyCheck {
         requests.update { $0.append(request) }
-        if case .gemini(let key) = request, key.revealed == "bad" { return .rejected("Gemini API Key 無效") }
-        if case .gemini(let key) = request, key.revealed == "timeout" { return .inconclusive("Could not reach Gemini") }
+        if case .gemini(let key, _) = request, key.revealed == "bad" { return .rejected("Gemini API Key 無效") }
+        if case .gemini(let key, _) = request, key.revealed == "timeout" { return .inconclusive("Could not reach Gemini") }
         return .valid
     }
 }

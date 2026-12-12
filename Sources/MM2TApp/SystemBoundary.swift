@@ -136,8 +136,8 @@ public final class LiveProviderCatalog: ProviderCatalog {
         speakerModels = LocalSpeakerModels(diarizer: NemotronDiarizer(models: models, embedder: embedder), embedder: embedder)
     }
 
-    public func cloudTranscription(apiKey: Secret, language: TranscriptionLanguage) -> any TranscriptionProvider {
-        ElevenLabsScribe(apiKey: apiKey, languageCode: language.code)
+    public func cloudTranscription(apiKey: Secret, model: String, language: TranscriptionLanguage) -> any TranscriptionProvider {
+        ElevenLabsScribe(apiKey: apiKey, model: model, languageCode: language.code)
     }
     public func selfHostedTranscription(url: URL, token: Secret?, language: TranscriptionLanguage) -> any TranscriptionProvider {
         SelfHostedTranscription(baseURL: url, token: token, languageCode: language.code)
@@ -155,8 +155,8 @@ public final class LiveProviderCatalog: ProviderCatalog {
     public func hostedCaptions(url: URL, authorization: HostedAuthorization, traditionalChinese: Bool, meeting: String?) -> any StreamingTranscriptionProvider {
         HostedCaptions(url: url, authorization: authorization, traditionalChinese: traditionalChinese, leases: hostedLeases, meeting: meeting)
     }
-    public func streamingTranscription(apiKey: Secret) -> any StreamingTranscriptionProvider {
-        ElevenLabsRealtime(apiKey: apiKey)
+    public func streamingTranscription(apiKey: Secret, model: String) -> any StreamingTranscriptionProvider {
+        ElevenLabsRealtime(apiKey: apiKey, model: model)
     }
     /// An offline server fails its 3 s health check and the captions move to the next source.
     public func selfHostedStreamingTranscription(url: URL, token: Secret?) -> any StreamingTranscriptionProvider {
@@ -176,7 +176,7 @@ public final class LiveProviderCatalog: ProviderCatalog {
             return alongsideBreeze ? NemotronTranscription(directory: snapshot.directory, cpuOnly: true) : NemotronTranscription(models: nemotron)
         }
     }
-    public func llm(apiKey: Secret) -> any LLMProvider { GeminiLLM(apiKey: apiKey) }
+    public func llm(apiKey: Secret, model: String) -> any LLMProvider { GeminiLLM(apiKey: apiKey, model: model) }
     public func openAICompatibleLLM(baseURL: URL, apiKey: Secret?, model: String) -> any LLMProvider {
         OpenAICompatibleLLM(baseURL: baseURL, apiKey: apiKey, model: model)
     }
@@ -225,9 +225,9 @@ public final class LiveProviderCatalog: ProviderCatalog {
 public enum KeyValidation: Hashable, Sendable {
     case hostedTranscription(url: URL, token: Secret)
     case hostedSummaries(url: URL, token: Secret)
-    case elevenLabs(Secret)
+    case elevenLabs(Secret, model: String)
     case cloud(CloudEndpoint, Secret)
-    case gemini(Secret)
+    case gemini(Secret, model: String)
     case selfHosted(url: URL, token: Secret)
     /// `model` is only used when the server has no `/models` route and a one-token completion stands in.
     case openAICompatible(baseURL: URL, apiKey: Secret, model: String)
@@ -257,9 +257,9 @@ public struct LiveKeyValidator: KeyValidating {
         case .hostedSummaries(let url, let token):
             await OpenAICompatibleLLM(baseURL: url, apiKey: nil, model: "mm2t", session: session,
                                       authorization: authorization(token)).validateKey()
-        case .elevenLabs(let key): await ElevenLabsScribe(apiKey: key).validateKey()
+        case .elevenLabs(let key, let model): await ElevenLabsScribe(apiKey: key, model: model).validateKey()
         case .cloud(let endpoint, let key): await endpoint.validate(key)
-        case .gemini(let key): await GeminiLLM(apiKey: key).validateKey()
+        case .gemini(let key, let model): await GeminiLLM(apiKey: key, model: model).validateKey()
         case .selfHosted(let url, let token): await SelfHostedTranscription(baseURL: url, token: token).validateKey()
         case .openAICompatible(let url, let key, let model): await OpenAICompatibleLLM(baseURL: url, apiKey: key, model: model).validateKey()
         }

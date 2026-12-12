@@ -5,6 +5,12 @@ import Testing
 
 /// Message shapes follow the realtime API reference and event reference (read 2026-11-16).
 @Suite struct ElevenLabsRealtimeTests {
+    @Test func realtimeV2UsesTheSelectedModel() throws {
+        let url = ElevenLabsRealtime.url(for: .init(languageCode: nil, hints: [], sampleRate: 16_000), model: "scribe_v2_realtime")
+        let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(query.filter { $0.name == "model_id" }.map(\.value) == ["scribe_v2_realtime"])
+    }
+
     @Test func connectsWithTheDocumentedQuery() throws {
         let url = ElevenLabsRealtime.url(for: StreamingTranscriptionRequest(
             languageCode: "zh", hints: ["王小明", "Kubernetes", "a very long product name over twenty"], sampleRate: 16_000))

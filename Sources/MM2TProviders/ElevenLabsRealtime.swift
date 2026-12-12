@@ -38,16 +38,18 @@ public struct ElevenLabsRealtime: StreamingTranscriptionProvider {
     static let keepaliveMilliseconds = 5000
     static let previousTextLimit = 50
 
+    let modelID: String
     let apiKey: Secret
     let session: URLSession
 
-    public init(apiKey: Secret, session: URLSession = .shared) {
+    public init(apiKey: Secret, model: String = ElevenLabsRealtime.model, session: URLSession = .shared) {
+        self.modelID = model
         self.apiKey = apiKey
         self.session = session
     }
 
     public func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
-        var urlRequest = URLRequest(url: Self.url(for: request), timeoutInterval: 30)
+        var urlRequest = URLRequest(url: Self.url(for: request, model: modelID), timeoutInterval: 30)
         urlRequest.setValue(apiKey.revealed, forHTTPHeaderField: "xi-api-key")
         let task = session.webSocketTask(with: urlRequest)
         task.resume()
@@ -68,7 +70,7 @@ public struct ElevenLabsRealtime: StreamingTranscriptionProvider {
 
     // MARK: Encoding
 
-    static func url(for request: StreamingTranscriptionRequest) -> URL {
+    static func url(for request: StreamingTranscriptionRequest, model: String = ElevenLabsRealtime.model) -> URL {
         var items = [
             URLQueryItem(name: "model_id", value: model),
             URLQueryItem(name: "audio_format", value: "pcm_\(request.sampleRate)"),

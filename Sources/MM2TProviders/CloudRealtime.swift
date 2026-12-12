@@ -29,7 +29,7 @@ package struct CloudRealtime: StreamingTranscriptionProvider {
                 let first = try await CaptionFrame.read(socket)
                 guard first.type == "transcript.created" else { throw ProviderError(.grok, .serviceError) }
             } else {
-                var config: [String: Any] = ["model": "stt-rt-v6", "audio_format": "pcm_s16le", "num_channels": 1,
+                var config: [String: Any] = ["model": endpoint.model, "audio_format": "pcm_s16le", "num_channels": 1,
                                               "sample_rate": request.sampleRate, "enable_endpoint_detection": true]
                 if let code = request.languageCode { config["language_hints"] = [code] }
                 if !request.hints.isEmpty { config["context"] = ["terms": request.hints] }
