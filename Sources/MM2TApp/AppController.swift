@@ -112,11 +112,14 @@ public final class AppController {
 
     public let collabAccount: CollabAccount?
 
-    public func updateLiveGuidance(for lines: [LiveTranscriptLine]) async {
-        let transcript = capture.transcript
+    public func askLiveAssistant() {
         guard capture.state.isCapturing else { return }
-        await transcript.guidance.refresh(lines) { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
-            try pipelineSetup.buildLLM(settings.settings, accountURL: url)
+        let chat = capture.liveAssistant
+        if chat.shared { chat.send() }
+        else {
+            chat.askPrivately { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
+                try pipelineSetup.buildLLM(settings.settings, accountURL: url)
+            }
         }
     }
 

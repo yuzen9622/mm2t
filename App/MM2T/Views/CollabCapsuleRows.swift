@@ -45,6 +45,8 @@ struct CollabCapsuleRows: View {
     @ViewBuilder private var commandRow: some View {
         switch session.state {
         case .confirmingStart:
+            Text("Everyone can ask about the meeting using your AI quota and see the answers.")
+                .font(Typo.caption).fixedSize(horizontal: false, vertical: true)
             if let usage = session.hostingUsage { Text(verbatim: usage).font(Typo.caption) }
             HStack(spacing: 10) {
                 Text("Start sharing for this meeting?")

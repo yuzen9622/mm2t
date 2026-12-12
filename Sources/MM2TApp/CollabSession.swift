@@ -63,7 +63,23 @@ public final class CollabSession {
 
     private static let logger = Logger(subsystem: "dev.mm2t.app", category: "Collaboration")
 
-    public private(set) var state: State = .idle
+    @ObservationIgnored var assistantContext: (() -> String)?
+    public private(set) var assistant: LiveAssistant?
+    public private(set) var state: State = .idle {
+        didSet {
+            guard state != oldValue else { return }
+            assistant?.stop()
+            assistant = nil
+            if case .live(let room) = state, let owner = ownedRoom?.owner, let assistantContext {
+                let chat = LiveAssistant()
+                chat.context = assistantContext
+                chat.connect(room: room.roomId, owner: owner, service: account.service) { [llmSnapshot] in
+                    try llmSnapshot().build()
+                }
+                assistant = chat
+            }
+        }
+    }
     public private(set) var commandStatus: CommandStatus = .hidden
     public private(set) var suggestion: CollabSuggestion?
     public private(set) var card: SuggestionPolicy.Card?

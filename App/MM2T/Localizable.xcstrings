@@ -1,102 +1,132 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "AI Assistant" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 助理"
+          }
+        }
+      }
+    },
+    "Ask about a decision, a task, or what you missed." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以詢問會議決議、待辦事項，或剛才錯過的內容。"
+          }
+        }
+      }
+    },
+    "Ask about this meeting" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "針對這場會議提問"
+          }
+        }
+      }
+    },
+    "Connecting…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線中⋯"
+          }
+        }
+      }
+    },
+    "Couldn’t answer this question." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法回答這個問題。"
+          }
+        }
+      }
+    },
+    "Couldn’t send. Try again shortly." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法送出，請稍後再試。"
+          }
+        }
+      }
+    },
+    "Couldn’t sync with the room. Reconnecting…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法同步共享會議，正在重新連線⋯"
+          }
+        }
+      }
+    },
+    "Everyone can ask about the meeting using your AI quota and see the answers." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有人都能使用你的 AI 額度詢問會議內容，並查看問答。"
+          }
+        }
+      }
+    },
+    "Everyone in the room can see this conversation." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有與會者都看得到這裡的問答。"
+          }
+        }
+      }
+    },
+    "Set up a summary model to use the assistant." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先設定摘要模型以使用 AI 助理。"
+          }
+        }
+      }
+    },
+    "Shorten your question to 2,000 characters." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請將問題縮短至 2,000 字以內。"
+          }
+        }
+      }
+    },
+    "Waiting for an answer…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待回答中⋯"
+          }
+        }
+      }
+    },
     "Source language" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "來源語言"
-          }
-        }
-      }
-    },
-    "Couldn’t update meeting guidance." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法更新會中提示。"
-          }
-        }
-      }
-    },
-    "Set up a summary model to get meeting guidance." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請先設定摘要模型，以取得會中提示。"
-          }
-        }
-      }
-    },
-    "No open questions right now." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前沒有待回應的問題。"
-          }
-        }
-      }
-    },
-    "Reading the conversation…" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在整理對話…"
-          }
-        }
-      }
-    },
-    "Waiting for a participant to speak…" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待其他人發言…"
-          }
-        }
-      }
-    },
-    "Guidance needs a live transcript." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會中提示需要即時逐字稿。"
-          }
-        }
-      }
-    },
-    "Follow-up question" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可以追問"
-          }
-        }
-      }
-    },
-    "Suggested reply" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "建議回覆"
-          }
-        }
-      }
-    },
-    "Meeting guidance" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會中提示"
           }
         }
       }

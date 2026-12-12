@@ -143,60 +143,71 @@ private struct RecognitionPulse: ViewModifier {
     }
 }
 
-struct LiveGuidancePanel: View {
-    let guidance: LiveGuidance
-    let available: Bool
-    let retry: () -> Void
+struct LiveAssistantPanel: View {
+    @Bindable var chat: LiveAssistant
+    let ask: () -> Void
+    @State private var follow = AssistantFollowScroll()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Meeting guidance", systemImage: "text.bubble").font(Typo.captionStrong)
+            Label("AI Assistant", systemImage: "sparkles").font(Typo.captionStrong)
                 .foregroundStyle(Palette.secondary).accessibilityAddTraits(.isHeader)
-            FadingScrollView(ground: Palette.window) {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(guidance.cards) { card in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(card.kind == .reply ? "Suggested reply" : "Follow-up question")
-                                .font(Typo.captionStrong).foregroundStyle(Palette.secondary)
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Palette.tonal, in: Capsule())
-                            Text(verbatim: card.title).font(Typo.bodyStrong)
-                            Text(verbatim: card.suggestion).font(Typo.body).lineSpacing(3)
-                            Text(verbatim: card.source.text)
-                                .italic().font(Typo.caption).lineLimit(3)
-                                .padding(.leading, 8)
-                                .overlay(alignment: .leading) { Rectangle().fill(Palette.selected).frame(width: 2) }
-                                .foregroundStyle(Palette.secondary)
-                        }
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14).background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
-                    }
-                    status.font(Typo.caption).foregroundStyle(Palette.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+            if chat.shared {
+                Text("Everyone in the room can see this conversation.")
+                    .font(Typo.caption).foregroundStyle(Palette.secondary)
             }
+            FadingScrollView(ground: Palette.window) {
+                VStack(alignment: .leading, spacing: 14) {
+                    if chat.turns.isEmpty {
+                        Text("Ask about a decision, a task, or what you missed.")
+                            .font(Typo.body).foregroundStyle(Palette.secondary)
+                    }
+                    ForEach(chat.turns) { turn in
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !turn.author.isEmpty {
+                                Text(verbatim: turn.author).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
+                            }
+                            Text(verbatim: turn.question).font(Typo.bodyStrong)
+                                .padding(10).background(Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.card))
+                            if let answer = turn.answer {
+                                Text(verbatim: answer).font(Typo.body).lineSpacing(3)
+                            } else if turn.failed {
+                                Text("Couldn’t answer this question.").foregroundStyle(Palette.secondary)
+                            } else {
+                                HStack { ProgressView().controlSize(.small); Text("Waiting for an answer…") }
+                                    .font(Typo.caption).foregroundStyle(Palette.secondary)
+                            }
+                        }.textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(FollowScrollObserver(follow: $follow))
+            }
+            Group {
+                if chat.offline { Text("Couldn’t sync with the room. Reconnecting…") }
+                else if !chat.ready { Text("Connecting…") }
+                else if chat.sendFailed { Text("Couldn’t send. Try again shortly.") }
+                else if chat.needsModel { Text("Set up a summary model to use the assistant.") }
+                else if let error = chat.providerError { Text(verbatim: error.description) }
+                else if chat.draft.utf16.count > 2000 { Text("Shorten your question to 2,000 characters.") }
+            }
+            .font(Typo.caption).foregroundStyle(Palette.secondary)
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField("Ask about this meeting", text: $chat.draft, axis: .vertical)
+                    .textFieldStyle(.plain).lineLimit(1...5).padding(.vertical, 7)
+                    .disabled(chat.sending).onSubmit(submit)
+                IconButton("Send", icon: "arrow-up", action: submit).disabled(!chat.canSend)
+            }
+            .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 4)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
         }
         .padding(.top, 6)
     }
 
-    @ViewBuilder private var status: some View {
-        if !available {
-            Text("Guidance needs a live transcript.")
-        } else {
-            switch guidance.status {
-            case .waiting: Text("Waiting for a participant to speak…")
-            case .updating: HStack { ProgressView().controlSize(.small); Text("Reading the conversation…") }
-            case .ready:
-                if guidance.cards.isEmpty { Text("No open questions right now.") }
-            case .failed, .needsModel:
-                VStack(alignment: .leading, spacing: 8) {
-                    if guidance.status == .needsModel { Text("Set up a summary model to get meeting guidance.") }
-                    else if let error = guidance.providerError { Text(verbatim: error.description) }
-                    else { Text("Couldn’t update meeting guidance.") }
-                    PillButton("Retry", action: retry)
-                }
-            }
-        }
+    private func submit() {
+        guard chat.canSend else { return }
+        follow.sent()
+        ask()
     }
 }
 

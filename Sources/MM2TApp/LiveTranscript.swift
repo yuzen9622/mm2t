@@ -50,8 +50,6 @@ public final class LiveTranscript {
     @ObservationIgnored private var startedAt: Date?
     @ObservationIgnored private var pauses: [(start: Date, end: Date?)] = []
 
-    public let guidance = LiveGuidance()
-
     public init() {}
 
     /// "Speaker n" for a voice nobody matched. Numbers follow first appearance and never change
@@ -197,7 +195,7 @@ public final class LiveTranscript {
     }
 
     // Use the same paragraph boundaries before and after attribution. Leave source
-    // lines intact for translation, guidance and saving.
+    // lines intact for translation and saving.
     private func append(_ bubble: Bubble, to bubbles: inout [Bubble], start: Date, previousEnd: Date?) {
         guard let previousEnd, let last = bubbles.last, last.sameSpeaker(as: bubble),
               start.timeIntervalSince(previousEnd) < LiveCaptions.paragraphGap,
@@ -643,7 +641,6 @@ public final class LiveTranscript {
     }
 
     func clear() {
-        guidance.reset()
         status = .off
         lines = []
         confirmedEnding = ""

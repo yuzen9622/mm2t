@@ -11,8 +11,7 @@ struct LivePage: View {
     @State private var selected = Tab.shared
     private enum Tab: CaseIterable { case shared, transcript }
     @State private var follow = AssistantFollowScroll()
-    @State private var showsGuidance = false
-    @State private var retry = 0
+    @State private var showsAssistant = false
 
     @Environment(\.headerLeadingInset) private var headerLeadingInset
 
@@ -66,8 +65,8 @@ struct LivePage: View {
                     if compact {
                         HStack {
                             Spacer()
-                            PillButton("Meeting guidance", icon: "messages") { showsGuidance = true }
-                                .popover(isPresented: $showsGuidance) { guidance.frame(width: 300, height: 360).padding(12) }
+                            PillButton("AI Assistant", icon: "messages") { showsAssistant = true }
+                                .popover(isPresented: $showsAssistant) { assistant.frame(width: 320, height: 400).padding(12) }
                         }
                         .padding(.horizontal, 16)
                     }
@@ -75,15 +74,12 @@ struct LivePage: View {
                     controls
                 }
                 if !compact {
-                    guidance
-                        .frame(width: min(320, geometry.size.width * 0.31))
+                    assistant
+                        .frame(width: min(360, max(248, geometry.size.width * 0.33)))
                         .padding(.trailing, 16)
                         .padding(.bottom, 12)
                 }
             }
-        }
-        .task(id: GuidanceRequest(lines: guidanceLines, retry: retry)) {
-            await app.updateLiveGuidance(for: guidanceLines)
         }
         .task(id: TranslationRequest(lines: linesToTranslate, revision: captions.translationRevision, target: captions.translationTarget)) {
             if captions.translationTarget != nil { await captions.translateLines(linesToTranslate) }
@@ -94,11 +90,6 @@ struct LivePage: View {
         guard let target = capture.state.target else { return false }
         return target.mode == .systemOnly
     }
-    private var guidanceLines: [LiveTranscriptLine] {
-        let pending = remoteCaptions ? transcript.pendingCaptions(from: captions).suffix(12).map(\.line) : []
-        return Array((transcript.lines.suffix(12) + pending).suffix(12))
-    }
-
     private var linesToTranslate: [LiveTranscriptLine] {
         guard captions.translationTarget != nil else { return [] }
         let pending = transcript.pendingCaptions(from: captions).filter {
@@ -107,7 +98,6 @@ struct LivePage: View {
         return transcript.conversationLines + pending.map(\.line)
     }
 
-    private struct GuidanceRequest: Equatable { let lines: [LiveTranscriptLine], retry: Int }
     private struct TranslationRequest: Equatable {
         let lines: [LiveTranscriptLine], revision: UUID, target: CaptionTarget?
     }
@@ -198,9 +188,9 @@ struct LivePage: View {
         }
     }
 
-    private var guidance: some View {
-        LiveGuidancePanel(guidance: transcript.guidance, available: transcript.status == .listening || (remoteCaptions && captions.isActive),
-                          retry: { transcript.guidance.allowRetry(); retry += 1 })
+    private var assistant: some View {
+        LiveAssistantPanel(chat: capture.liveAssistant, ask: app.askLiveAssistant)
+            .id(ObjectIdentifier(capture.liveAssistant))
     }
 
     private var controls: some View {

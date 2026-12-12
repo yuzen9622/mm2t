@@ -343,7 +343,19 @@ public final class CaptureController {
             self.session = session
             self.recordingID = recordingID
             meters.reset()
+            privateAssistant = LiveAssistant()
+            privateAssistant.context = { [weak self] in
+                guard let self else { return "" }
+                return self.transcript.conversationBubbles(from: self.captions, recognizing: target.mode != .systemOnly)
+                    .map { bubble in
+                        switch bubble.speaker {
+                        case .me: "Host: " + bubble.text
+                        case .unnamed, .person, nil: bubble.speakerNumber.map { "Speaker \($0): " + bubble.text } ?? bubble.text
+                        }
+                    }.joined(separator: "\n")
+            }
             collaboration = makeCollaboration(target.name)
+            collaboration?.assistantContext = privateAssistant.context
             if let collaboration {
                 collaboration.captionsActive = { [weak captions] in captions?.isActive == true }
                 collaboration.captionsPartial = { [weak captions] in captions?.partial ?? "" }
@@ -485,6 +497,9 @@ public final class CaptureController {
         meters.highlightCount += 1
     }
 
+    public private(set) var privateAssistant = LiveAssistant()
+    public var liveAssistant: LiveAssistant { collaboration?.assistant ?? privateAssistant }
+
     public private(set) var lastSavedMeeting: MeetingID?
 
     func signOutOfCollaboration() async {
@@ -520,6 +535,8 @@ public final class CaptureController {
         countdown = nil
         state = .stopping(target)
         let room = collaboration?.meetingRoom
+        privateAssistant.stop()
+        privateAssistant = LiveAssistant()
         let closingCollaboration = endCollaboration()
         eventTask?.cancel()
         eventTask = nil
