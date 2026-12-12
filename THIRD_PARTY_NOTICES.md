@@ -900,6 +900,32 @@ The CPU extractor uses ONNX Runtime 1.28.2 (MIT), kaldi-native-fbank 1.23.1 (Apa
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/ ("The model files are distributed under the MPL 2.0 license", https://github.com/mozilla/firefox-translations-models)
 - Trained by Mozilla with https://github.com/mozilla/translations. Not modified by mm2t.
 
+## Model brand icons
+
+The model picker uses [Lobe Icons 2.13.0](https://github.com/lobehub/lobe-icons) from @lobehub/icons-static-png, plus the [Soniox](https://soniox.com/icons/favicon-96x96.png) and [MediaTek](https://www.mediatek.com/hubfs/fav-icon.ico) website icons. Brand marks belong to their respective owners.
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Tabler Icons 3.51.0 and 3.52.0
 
 The interface icons in `App/MM2T/Icons/` (3.51.0, except `cloud.svg` from 3.52.0). MIT License, Copyright (c) 2020-2026 Paweł Kuna.

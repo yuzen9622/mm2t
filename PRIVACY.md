@@ -39,7 +39,7 @@ API 金鑰與自架伺服器權杖存放在 macOS 鑰匙圈。
 
 ### ElevenLabs（雲端語音轉文字）
 
-在轉錄來源中啟用雲端時使用。端點：`https://api.elevenlabs.io/v1/speech-to-text`，模型 `scribe_v2`。
+在轉錄來源中啟用雲端時使用。端點：`https://api.elevenlabs.io/v1/speech-to-text`，依選擇使用 Scribe v2 或 v3。
 
 「我」與「遠端」音軌分開送出。錄音中可分段請求，停止、匯入或重試時則依處理進度補上片段或送出整軌，因此請求數不固定。每次包含：
 
@@ -53,7 +53,7 @@ ElevenLabs 如何保存與使用這些資料，依 [ElevenLabs 隱私權政策](
 
 ### ElevenLabs 即時字幕（預設關閉）
 
-只有在設定中開啟「即時字幕」且已儲存 ElevenLabs 金鑰時使用，關閉時不會建立這條連線。端點：`wss://api.elevenlabs.io/v1/speech-to-text/realtime`，模型 `scribe_v3_live`，以 WebSocket 持續連線。
+只有在設定中開啟「即時字幕」且已儲存 ElevenLabs 金鑰時使用，關閉時不會建立這條連線。端點：`wss://api.elevenlabs.io/v1/speech-to-text/realtime`，依選擇使用 Scribe v3 Live 或 v2 Realtime，以 WebSocket 持續連線。
 
 錄音進行中，本 App 會把「我」與「遠端」兩條音軌混成一條單聲道 16 kHz 音訊，約每 0.1 到 0.25 秒送出一段，直到暫停或停止錄音。每次連線包含：
 
@@ -67,7 +67,7 @@ ElevenLabs 如何保存與使用這些資料，依 [ElevenLabs 隱私權政策](
 
 ### Grok、Soniox 與 Microsoft Azure Speech
 
-會後轉錄和即時字幕可分別選擇供應商。選用上述服務時，音訊、語言設定及詞彙提示會直接傳送到所選服務。Grok 與 Soniox 即時接收音訊串流。Azure Speech 在發話停頓或達到分段長度時接收音訊片段。使用 Soniox 會後轉錄時，App 會上傳音檔並建立轉錄工作，取得結果或遇到錯誤後會要求 Soniox 刪除該工作與音檔。各項用量由所選供應商計費。
+會後轉錄和即時字幕可分別選擇供應商。選用上述服務時，音訊、語言設定及詞彙提示會直接傳送到所選服務。Grok 與 Soniox 即時接收音訊串流。Azure Speech（含 MAI-Transcribe 2.0、2.5）在發話停頓或達到分段長度時接收音訊片段。使用 Soniox 會後轉錄時，App 會上傳音檔並建立轉錄工作，取得結果或遇到錯誤後會要求 Soniox 刪除該工作與音檔。各項用量由所選供應商計費。
 
 ### OpenAI、Claude、Grok、DeepSeek 與 Qwen
 
