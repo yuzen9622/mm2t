@@ -45,6 +45,7 @@ struct OnboardingGlow: ViewModifier {
 /// The capsule reacts to either track, including recordings with only system audio.
 struct RecordingGlow: View {
     let capture: CaptureController
+    let cursor: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @StateObject private var scene = GlowScene(recording: true)
@@ -70,6 +71,10 @@ struct RecordingGlow: View {
                     try? await Task.sleep(for: .milliseconds(200))
                     if !Task.isCancelled { paused = true }
                 }
+            }
+            .onChange(of: cursor, initial: true) { _, point in
+                scene.hovering = point != nil
+                if let point { scene.cursorTarget = SIMD2(Float(point.x), Float(point.y)) }
             }
             .onChange(of: active ? max(capture.meters.me.meter(), capture.meters.remote.meter()) : 0, initial: true) { _, level in scene.inputLevel = level }
             .onChange(of: reduceMotion, initial: true) { _, reduced in scene.reduceMotion = reduced }
@@ -145,12 +150,11 @@ private final class GlowScene: SKScene, ObservableObject {
     var reduceMotion = false
 
     var inputLevel: Float = 0
-    private let driftOffset = SKUniform(name: "driftOffset", vectorFloat2: .zero)
-    private var driftVelocity = SIMD2<Float>.zero
-    private var targetVelocity = SIMD2<Float>.zero
-    private var timeUntilTurn: Float = 0
+    var cursorTarget = SIMD2<Float>.zero
+    private var displacement = SIMD3<Float>.zero
+    private var velocity = SIMD3<Float>.zero
     private let recording: Bool
-    private let audio = SKUniform(name: "audio", vectorFloat2: .zero)
+    private let audio = SKUniform(name: "audio", vectorFloat4: .zero)
 
     init(recording: Bool = false) {
         self.recording = recording
@@ -160,7 +164,7 @@ private final class GlowScene: SKScene, ObservableObject {
         backgroundColor = .clear
         field.anchorPoint = .zero
         let shader = SKShader(fileNamed: "OnboardingGlow.fsh")
-        shader.uniforms = [dimensions, travel, dark, pointer, highlight, audio, driftOffset,
+        shader.uniforms = [dimensions, travel, dark, pointer, highlight, audio,
                            SKUniform(name: "perimeter", float: recording ? 1 : 0)]
         field.shader = shader
         addChild(field)
@@ -174,15 +178,15 @@ private final class GlowScene: SKScene, ObservableObject {
     }
 
     override func update(_ currentTime: TimeInterval) {
-        let elapsed = Float(min(currentTime - (lastFrame ?? currentTime), 0.1))
+        let elapsed = Float(max(0, min(currentTime - (lastFrame ?? currentTime), 0.1)))
         if recording {
-            if !reduceMotion { advanceDrift(elapsed) }
-            let previous = audio.vectorFloat2Value.y
+            advanceWave(elapsed)
+            let previous = audio.vectorFloat4Value.w
             let response: Float = inputLevel > previous ? 0.06 : 0.35
             let level = previous + (inputLevel - previous) * (1 - exp(-elapsed / response))
-            audio.vectorFloat2Value = SIMD2(reduceMotion ? 0 : level, level)
+            audio.vectorFloat4Value = SIMD4(reduceMotion ? .zero : displacement, level)
         }
-        let target: Float = hovering ? 1 : 0
+        let target: Float = hovering && !(recording && reduceMotion) ? 1 : 0
         if reduceMotion {
             highlight.floatValue = target
         } else {
@@ -193,14 +197,19 @@ private final class GlowScene: SKScene, ObservableObject {
         lastFrame = currentTime
     }
 
-    private func advanceDrift(_ elapsed: Float) {
-        timeUntilTurn -= elapsed
-        if timeUntilTurn <= 0 {
-            let angle = Float.random(in: 0..<(2 * .pi))
-            targetVelocity = SIMD2(cos(angle), sin(angle)) * Float.random(in: 0.24...0.65)
-            timeUntilTurn = Float.random(in: 0.9...3.6)
+    private func advanceWave(_ elapsed: Float) {
+        // Each spring follows its inner neighbour. Small substeps keep the response
+        // stable when the window skips frames.
+        let steps = max(1, Int(ceil(elapsed * 120)))
+        let dt = elapsed / Float(steps)
+        for _ in 0..<steps {
+            let target = SIMD3(inputLevel, displacement.x, displacement.y)
+            velocity += ((target - displacement) * 400 - velocity * 29) * dt
+            displacement += velocity * dt
         }
-        driftVelocity += (targetVelocity - driftVelocity) * (1 - exp(-elapsed * 2.2))
-        driftOffset.vectorFloat2Value += driftVelocity * elapsed
+        if hovering {
+            let follow: Float = highlight.floatValue < 0.01 ? 1 : 1 - exp(-elapsed * 16)
+            pointer.vectorFloat2Value += (cursorTarget - pointer.vectorFloat2Value) * follow
+        }
     }
 }

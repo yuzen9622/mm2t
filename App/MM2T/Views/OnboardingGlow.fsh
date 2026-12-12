@@ -32,19 +32,21 @@ vec3 palette(float k, float darkMode) {
   return mix(c, plum, smoothstep(0.8, 1.0, k) * (0.3 + 0.7 * darkMode));
 }
 
-// Shape the recording light into swells before sampling it with the same halftone material.
-float recordingLight(vec2 c, vec2 extent, float clock, vec2 wander, vec2 sound) {
-  float inward = extent.y - c.y;
-
-  vec2 uv = c / 145.0;
-  vec2 warp = vec2(noise(uv * 0.6 + vec2(clock * 0.06, 8.4)),
-                   noise(uv * 0.6 + vec2(13.1, -clock * 0.08)));
-  float swell = smoothstep(0.24, 0.76, fbm(uv + warp * 1.7 + wander));
-  float crest = -6.0 + swell * (37.0 + 34.0 * sound.x);
-  float width = 12.0 + 8.0 * swell + 9.0 * sound.x;
-  float d = (inward - crest) / width;
-  float envelope = 0.56 * exp(-d * d * 1.9) + 0.44 * exp(-d * d * 0.30);
-  return clamp(envelope * (0.34 + 0.66 * swell) * (0.83 + 0.37 * sound.y), 0.0, 1.0);
+// A broad, bottom-anchored crest. Sample progressively older motion out to the wings.
+float recordingLight(vec2 c, vec2 extent, float clock, vec4 sound) {
+  float x = 2.0 * c.x / extent.x - 1.0;
+  float center = 0.065 * sin(clock * 0.78) + 0.035 * sin(clock * 1.27);
+  float r = abs(x - center);
+  float level = mix(sound.x, sound.y, smoothstep(0.0, 0.36, r));
+  level = mix(level, sound.z, smoothstep(0.36, 0.78, r));
+  float swell = exp(-r * r * 5.2);
+  float ripple = sin(x * 10.0 - clock * 1.8) + 0.5 * sin(x * 18.0 + clock * 2.3);
+  float height = 4.0 + swell * (15.0 + 57.0 * level + 2.8 * ripple);
+  float up = extent.y - c.y;
+  float d = (up - 0.32 * height) / height;
+  float envelope = exp(-2.6 * d * d);
+  float taper = 1.0 - smoothstep(0.48, 0.95, abs(x));
+  return clamp(envelope * taper * (0.42 + 0.48 * swell + 0.4 * sound.w), 0.0, 1.0);
 }
 
 float onboardingLight(vec2 c, vec2 extent, float clock, vec2 cursor, float strength, float pitch) {
@@ -68,7 +70,7 @@ float onboardingLight(vec2 c, vec2 extent, float clock, vec2 cursor, float stren
 }
 
 vec4 waveField(vec2 p, vec2 extent, float clock, float darkMode, vec2 cursor, float strength,
-               float border, vec2 wander, vec2 sound) {
+               float border, vec4 sound) {
   if (border > 0.5 && extent.y - p.y > 144.0) return vec4(0.0);
   const float pitch = 9.0;
   float row = floor(p.y / pitch);
@@ -76,12 +78,34 @@ vec4 waveField(vec2 p, vec2 extent, float clock, float darkMode, vec2 cursor, fl
   float col = floor((p.x - shift) / pitch);
   vec2 c = vec2((col + 0.5) * pitch + shift, (row + 0.5) * pitch);
   vec2 q = abs(p - c);
+  if (border > 0.5 && strength > 0.001) {
+    // Keep alternate rows anchored. Offset whole columns of the other rows so
+    // the pointer lifts individual stars without bending their silhouettes.
+    float movingX = floor(p.x / pitch + 0.5) * pitch;
+    float dx = (movingX - cursor.x) / 76.0;
+    float lift = clamp(extent.y - cursor.y, 0.0, extent.y * 0.68);
+    float scatter = 0.35 + 0.65 * hash(vec2(movingX, 3.1));
+    float offset = strength * lift * exp(-dx * dx) * scatter;
+    float pair = pitch * 2.0;
+    vec2 fixedCell = vec2((floor(p.x / pitch) + 0.5) * pitch,
+                          floor((p.y + 0.5 * pitch) / pair) * pair + 0.5 * pitch);
+    vec2 movingCell = vec2(movingX, floor((p.y + offset - 0.5 * pitch) / pair) * pair + 1.5 * pitch);
+    vec2 movingDistance = abs(p + vec2(0.0, offset) - movingCell);
+    vec2 fixedDistance = abs(p - fixedCell);
+    if (movingCell.y < extent.y && dot(movingDistance, movingDistance) < dot(fixedDistance, fixedDistance)) {
+      c = movingCell;
+      q = movingDistance;
+    } else {
+      c = fixedCell;
+      q = fixedDistance;
+    }
+  }
   float star = pow(q.x, 0.72) + pow(q.y, 0.72);
   if (star > pow(pitch * 0.35, 0.72) + 0.12) return vec4(0.0);
 
   float light;
   if (border > 0.5) {
-    light = recordingLight(c, extent, clock, wander, sound);
+    light = recordingLight(c, extent, clock, sound);
   } else {
     light = onboardingLight(c, extent, clock, cursor, strength, pitch);
   }
@@ -102,5 +126,5 @@ void main() {
   vec2 p = vec2(v_tex_coord.x, 1.0 - v_tex_coord.y) * size;
   // Fit the same recording swells and halftone into the shorter control bar.
   float scale = perimeter > 0.5 ? max(1.0, 96.0 / max(size.y, 1.0)) : 1.0;
-  gl_FragColor = waveField(p * scale, size * scale, time, dark, pointer, highlight, perimeter, driftOffset, audio);
+  gl_FragColor = waveField(p * scale, size * scale, time, dark, pointer * scale, highlight, perimeter, audio);
 }

@@ -200,6 +200,7 @@ struct LiveGuidancePanel: View {
 }
 
 struct LiveRecordingBar: View {
+    @State private var cursor: CGPoint?
     let capture: CaptureController
 
     private var paused: Bool { if case .paused = capture.state { true } else { false } }
@@ -226,9 +227,15 @@ struct LiveRecordingBar: View {
         .background {
             ZStack {
                 Palette.card
-                RecordingGlow(capture: capture)
+                RecordingGlow(capture: capture, cursor: cursor)
             }
             .clipShape(Capsule())
+        }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point): cursor = point
+            case .ended: cursor = nil
+            }
         }
     }
 }
