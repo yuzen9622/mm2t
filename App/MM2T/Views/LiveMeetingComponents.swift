@@ -203,6 +203,7 @@ struct LiveRecordingBar: View {
     private var paused: Bool { if case .paused = capture.state { true } else { false } }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         HStack(spacing: 10) {
             switch capture.state {
             case .starting: Text("Starting…")
@@ -220,14 +221,14 @@ struct LiveRecordingBar: View {
         }
         .disabled(!capture.state.isCapturing)
         .font(Typo.captionStrong).foregroundStyle(Palette.text)
-        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 5)
+        .padding(.leading, 14).padding(.trailing, 6)
+        .frame(minHeight: 50)
         .background {
-            ZStack {
-                Palette.card
-                RecordingGlow(capture: capture, cursor: cursor)
-            }
-            .clipShape(Capsule())
+            RecordingGlow(capture: capture, cursor: cursor)
+                .clipShape(shape)
+                .allowsHitTesting(false)
         }
+        .modifier(PlaybackGlass(shape: shape))
         .onContinuousHover { phase in
             switch phase {
             case .active(let point): cursor = point

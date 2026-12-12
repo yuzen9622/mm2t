@@ -174,7 +174,7 @@ struct LivePage: View {
                     FadingScrollView(ground: Palette.window) {
                         LiveBubbleList(bubbles: bubbles, width: geometry.size.width)
                         .padding(.horizontal, 16).padding(.vertical, 12)
-                        .frame(minHeight: geometry.size.height, alignment: .bottom)
+                        .frame(minHeight: geometry.size.height, alignment: .topLeading)
                         .background(FollowScrollObserver(follow: $follow))
                     }
                     .overlay(alignment: .bottom) {
@@ -195,6 +195,6 @@ struct LivePage: View {
 
     private var controls: some View {
         LiveRecordingBar(capture: capture)
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            .padding(.horizontal, 16).padding(.top, 10)
     }
 }
