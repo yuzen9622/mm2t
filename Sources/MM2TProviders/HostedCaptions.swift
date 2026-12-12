@@ -23,6 +23,8 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
         let audio_format = "pcm_s16le"
         let sample_rate: Int
         let num_channels = 1
+        let enable_endpoint_detection = true
+        let enable_speaker_diarization = true
         let language_hints: [String]
     }
 
@@ -231,6 +233,9 @@ private actor SonioxConnection: RotatingCaptionSession {
         struct Token: Decodable {
             let text: String
             let is_final: Bool
+            let start_ms: Int?
+            let end_ms: Int?
+            let speaker: String?
         }
         let tokens: [Token]?
         let finished: Bool?
@@ -297,13 +302,18 @@ private actor SonioxConnection: RotatingCaptionSession {
                 guard !closed else { return }
                 let response = try JSONDecoder().decode(Response.self, from: data)
                 if let tokens = response.tokens {
-                    var final = ""
-                    var partial = ""
-                    for token in tokens where token.text != "<end>" && token.text != "<fin>" {
-                        if token.is_final { final += token.text } else { partial += token.text }
+                    if tokens.contains(where: { $0.start_ms != nil && $0.end_ms != nil }) {
+                        output.yield(.timed(final: spans(tokens.filter(\.is_final)),
+                                            partial: spans(tokens.filter { !$0.is_final })))
+                    } else {
+                        var final = ""
+                        var partial = ""
+                        for token in tokens where token.text != "<end>" && token.text != "<fin>" {
+                            if token.is_final { final += token.text } else { partial += token.text }
+                        }
+                        if !final.isEmpty { output.yield(.final(convert(final))) }
+                        output.yield(.partial(convert(partial)))
                     }
-                    if !final.isEmpty { output.yield(.final(convert(final))) }
-                    output.yield(.partial(convert(partial)))
                 }
                 if response.error_code != nil || response.error_message != nil { throw Interrupted() }
                 if response.finished == true {
@@ -312,6 +322,22 @@ private actor SonioxConnection: RotatingCaptionSession {
                 }
             }
         } catch { finish(throwing: Interrupted()) }
+    }
+
+    private func spans(_ tokens: [Response.Token]) -> [CaptionSpan] {
+        var spans: [CaptionSpan] = []
+        for token in tokens where token.text != "<end>" && token.text != "<fin>" {
+            let start = token.start_ms.map { Double($0) / 1000 } ?? spans.last?.range.end ?? 0
+            let end = max(start, token.end_ms.map { Double($0) / 1000 } ?? start)
+            if let last = spans.last, (last.speaker == token.speaker || token.speaker == nil),
+               start - last.range.end < 1.5 {
+                spans[spans.count - 1].range = TimeRange(start: last.range.start, end: max(last.range.end, end))
+                spans[spans.count - 1].text += token.text
+            } else {
+                spans.append(CaptionSpan(text: token.text, range: .init(start: start, end: end), speaker: token.speaker))
+            }
+        }
+        return spans.map { CaptionSpan(text: convert($0.text), range: $0.range, speaker: $0.speaker) }
     }
 
     private func convert(_ text: String) -> String {

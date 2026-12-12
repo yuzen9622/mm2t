@@ -133,6 +133,9 @@ import Testing
             for try await event in session.events {
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
                 switch event {
+                case .timed(let final, let partial):
+                    events += final.map { Caption(seconds: elapsed, final: true, text: $0.text) }
+                    events += partial.map { Caption(seconds: elapsed, final: false, text: $0.text) }
                 case .partial(let text): events.append(Caption(seconds: elapsed, final: false, text: text))
                 case .final(let text): events.append(Caption(seconds: elapsed, final: true, text: text))
                 }
