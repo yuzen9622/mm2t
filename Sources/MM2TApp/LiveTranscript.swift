@@ -4,8 +4,7 @@ import Observation
 
 /// What the live page shows of the recording in progress: who said what so far. Display only: none
 /// of it is saved, and the transcript of record still comes from the recording after the meeting.
-/// Lines arrive as each ~30 s piece is transcribed and its speakers are settled, so they trail the
-/// meeting by about half a minute, and a later snapshot may change who a line is attributed to.
+/// Speaker previews can change as more audio arrives.
 @MainActor @Observable
 public final class LiveTranscript {
     public enum Status: Equatable, Sendable {
@@ -44,7 +43,8 @@ public final class LiveTranscript {
     public private(set) var shownUntil: TimeInterval = 0
     @ObservationIgnored private var numbers: [String: Int] = [:]
     private var captionsAreRemote = false
-    @ObservationIgnored private var matchedCaptionCache: (lastID: Int?, prefixes: [Int: Int])?
+    @ObservationIgnored private var matchedCaptionCache: (lastID: Int?, prefixes: [Int: Int], consumed: Bool)?
+    @ObservationIgnored private var confirmedEnding = ""
     /// Wall-clock of the recording's start and its pauses, to place recording seconds on the
     /// same clock as caption segments. A pause with no end is still going on.
     @ObservationIgnored private var startedAt: Date?
@@ -133,15 +133,14 @@ public final class LiveTranscript {
         public let id: Int
         public let line: LiveTranscriptLine
         public let translation: String?
+        fileprivate let started: Date
+        fileprivate let ended: Date
     }
 
     /// Finished captions not yet covered by speaker attribution, including caption-only sessions.
     public func pendingCaptions(from captions: LiveCaptions) -> [PendingCaption] {
         guard let startedAt, let boundary = wallClock(ofRecordingSecond: shownUntil) else { return [] }
-        if captionsAreRemote, matchedCaptionCache == nil || matchedCaptionCache?.lastID != captions.segments.last?.id {
-            matchedCaptionCache = (captions.segments.last?.id, matchedPrefixes(of: captions.segments, in: lines))
-        }
-        let confirmedCaptionPrefixes = matchedCaptionCache?.prefixes ?? [:]
+        let confirmedCaptionPrefixes = captionMatches(captions).prefixes
         return captions.segments.compactMap { segment in
             guard let tail = Self.tail(of: segment.text, marks: segment.marks, started: segment.started,
                                        ended: segment.ended, after: boundary) else { return nil }
@@ -152,8 +151,112 @@ public final class LiveTranscript {
             let end = recordingSecond(at: segment.ended, since: startedAt)
             let line = LiveTranscriptLine(start: start, end: end, speaker: .unnamed("caption"), text: text)
             return PendingCaption(id: segment.id, line: line,
-                                  translation: text == segment.text ? captions.shownTranslation(of: segment) : nil)
+                                  translation: text == segment.text ? captions.shownTranslation(of: segment) : nil,
+                                  started: segment.started, ended: segment.ended)
         }
+    }
+
+    public struct Bubble: Equatable {
+        public fileprivate(set) var speaker: LiveTranscriptLine.Speaker?
+        public fileprivate(set) var appearance: SpeakerAppearance?
+        fileprivate var firstCaption: Int?
+        fileprivate var lastCaption: Int?
+        public fileprivate(set) var text: String
+        public fileprivate(set) var translation: String?
+
+        public func sameSpeaker(as other: Bubble) -> Bool {
+            speaker == other.speaker && (speaker == .me || appearance?.key == other.appearance?.key)
+        }
+    }
+
+    /// Keep the original text and layout in flight, even if the recognizer rewrote
+    /// the sentence or joined it to the previous paragraph. Never guess across voices.
+    public static func attributionTransition(from old: [Bubble], to new: [Bubble]) -> [Bubble]? {
+        guard let first = old.firstIndex(where: { $0.speaker == nil }),
+              let last = new.lastIndex(where: { $0.speaker != nil }),
+              new[last].speaker == .me else { return nil }
+        if last >= first {
+            guard new[first...last].allSatisfy({ $0.speaker == .me }) else { return nil }
+        } else {
+            guard last == first - 1, old[last].speaker == .me, old[last].text != new[last].text else { return nil }
+        }
+
+        // A later paragraph can still be arriving while the preceding one moves.
+        // Leave it on the left, including a partial that became a final mid-flight.
+        let next = new.dropFirst(last + 1).first?.firstCaption ?? Int.max
+        var moving = old
+        var index = first
+        while index < old.count, old[index].speaker == nil, (old[index].lastCaption ?? Int.max) < next {
+            moving[index].speaker = .me
+            moving[index].appearance = new[last].appearance
+            index += 1
+        }
+        guard index > first else { return nil }
+        return moving
+    }
+
+    // Use the same paragraph boundaries before and after attribution. Leave source
+    // lines intact for translation, guidance and saving.
+    private func append(_ bubble: Bubble, to bubbles: inout [Bubble], start: Date, previousEnd: Date?) {
+        guard let previousEnd, let last = bubbles.last, last.sameSpeaker(as: bubble),
+              start.timeIntervalSince(previousEnd) < LiveCaptions.paragraphGap,
+              last.text.count + bubble.text.count <= 180,
+              !pauses.contains(where: { pause in pause.end.map { $0 > previousEnd && $0 <= start } ?? false })
+        else {
+            bubbles.append(bubble)
+            return
+        }
+        let index = bubbles.count - 1
+        bubbles[index].lastCaption = bubble.lastCaption
+        bubbles[index].text = Self.join(last.text, bubble.text)
+        if let translation = bubble.translation { bubbles[index].translation = Self.join(last.translation ?? "", translation) }
+    }
+
+    public func conversationBubbles(from captions: LiveCaptions, recognizing: Bool) -> [Bubble] {
+        var bubbles: [Bubble] = []
+        var previousEnd: Date?
+        for line in conversationLines {
+            guard let start = wallClock(ofRecordingSecond: line.start) else { continue }
+            let bubble = Bubble(speaker: line.speaker, appearance: line.appearance, text: line.text,
+                                translation: captions.lineTranslations[line.text])
+            append(bubble, to: &bubbles, start: start, previousEnd: previousEnd)
+            previousEnd = wallClock(ofRecordingSecond: line.end)
+        }
+        var pending = pendingBubbles(from: captions, includePartial: recognizing)
+        if !recognizing {
+            for index in pending.indices { pending[index].speaker = .unnamed("caption") }
+            let tail = pendingPartial(from: captions)
+            if !tail.isEmpty {
+                pending.append(Bubble(text: tail, translation: tail == captions.partial ? captions.partialTranslation : nil))
+            }
+        }
+        return bubbles + pending
+    }
+
+    func pendingBubbles(from captions: LiveCaptions, includePartial: Bool = true) -> [Bubble] {
+        var bubbles: [Bubble] = []
+        var previousEnd: Date?
+        func add(_ id: Int, _ text: String, _ translation: String?, _ start: Date, _ end: Date) {
+            let bubble = Bubble(firstCaption: id, lastCaption: id, text: text, translation: translation)
+            append(bubble, to: &bubbles, start: start, previousEnd: previousEnd)
+            previousEnd = end
+        }
+        for item in pendingCaptions(from: captions) {
+            add(item.id, item.line.text, item.translation ?? captions.lineTranslations[item.line.text], item.started, item.ended)
+        }
+        if includePartial, let start = captions.partialMarks.first?.time {
+            let tail = pendingPartial(from: captions)
+            if !tail.isEmpty {
+                add(captions.partialID, tail, tail == captions.partial ? captions.partialTranslation : nil,
+                    start, captions.partialMarks.last?.time ?? start)
+            }
+        }
+        // A punctuation-only seam left by a revised caption is not a new turn.
+        return bubbles.filter { !$0.text.allSatisfy { $0.isPunctuation || $0.isWhitespace } }
+    }
+
+    private static func join(_ left: String, _ right: String) -> String {
+        Alignment.joined([TimedWord(left, 0, 0), TimedWord(right, 0, 0)])
     }
 
     private func recordingSecond(at date: Date, since start: Date) -> TimeInterval {
@@ -165,8 +268,21 @@ public final class LiveTranscript {
 
     public func pendingPartial(from captions: LiveCaptions) -> String {
         guard !captions.partial.isEmpty, let boundary = wallClock(ofRecordingSecond: shownUntil) else { return "" }
-        return Self.tail(of: captions.partial, marks: captions.partialMarks, started: captions.partialMarks.first?.time,
-                         ended: .distantFuture, after: boundary) ?? ""
+        let tail = Self.tail(of: captions.partial, marks: captions.partialMarks, started: captions.partialMarks.first?.time,
+                             ended: .distantFuture, after: boundary) ?? ""
+        // The overlap is a safeguard against missing words. When the entire
+        // partial predates attribution and its seam is already visible, drop it.
+        if let end = captions.partialMarks.last?.time, end <= boundary,
+           let line = lines.last, (!captionsAreRemote || line.speaker != .me),
+           line.text.hasSuffix(tail) { return "" }
+        let matches = captionMatches(captions)
+        if let count = matches.prefixes[captions.partialID] {
+            return String(tail.suffix(captions.partial.count - count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !matches.consumed, let start = captions.partialMarks.first?.time,
+              let end = captions.partialMarks.last?.time, let line = lines.last,
+              let count = confirmedPrefix(captions.partial, start: start, end: end, line: line) else { return tail }
+        return String(tail.suffix(captions.partial.count - count)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func markUnavailable(_ reason: Reason) {
@@ -179,11 +295,134 @@ public final class LiveTranscript {
         // Numbers are handed out in order of first appearance in the text, not in snapshot order.
         for line in lines { if case .unnamed(let key) = line.speaker { _ = number(of: key) } }
         self.lines = lines
+        confirmedEnding = ""
+        if let last = lines.last {
+            var next = last.end
+            for line in lines.reversed() {
+                guard line.speaker == last.speaker, next - line.end < LiveCaptions.paragraphGap,
+                      let end = wallClock(ofRecordingSecond: line.end),
+                      let start = wallClock(ofRecordingSecond: next),
+                      !pauses.contains(where: { $0.start >= end && $0.start < start }) else { break }
+                confirmedEnding = String(line.text.suffix(192)) + confirmedEnding
+                if confirmedEnding.count >= 192 { break }
+                next = line.start
+            }
+            confirmedEnding = TraditionalChinese.convert(String(confirmedEnding.suffix(192)))
+                .lowercased().filter { $0.isLetter || $0.isNumber }
+        }
         attributedThrough = max(attributedThrough, covered)
         microphonePhrases = microphonePhrases.map { $0.filter { $0.range.end > attributedThrough } }.filter { !$0.isEmpty }
         shownUntil = max(shownUntil, lines.map(\.end).max() ?? 0)
         self.captionsAreRemote = captionsAreRemote
         matchedCaptionCache = nil
+    }
+
+    /// Streaming captions arrive on the wall clock, often after the audio they describe.
+    /// Match the last attributed turn once, including when a partial becomes a late final.
+    private func captionMatches(_ captions: LiveCaptions) -> (prefixes: [Int: Int], consumed: Bool) {
+        let settled = settledMatches(captions)
+        guard let line = lines.last, !captionsAreRemote || line.speaker != .me,
+              let boundary = wallClock(ofRecordingSecond: line.end), confirmedEnding.count >= 6 else { return settled }
+        // A match already behind the boundary belongs to an earlier occurrence.
+        if settled.consumed, captions.segments.contains(where: { $0.ended <= boundary && settled.prefixes[$0.id] != nil }) {
+            return settled
+        }
+
+        // Compare the visible seam across provider segments, including the current
+        // partial. Map each character back to its source so translations and the
+        // remainder of a partially consumed caption stay attached to the right ID.
+        var parts: [(id: Int, skipped: Int, text: String)] = []
+        var incoming = ""
+        func collect(_ id: Int, _ text: String, _ marks: [LiveCaptions.Mark], _ start: Date, _ end: Date) {
+            guard let tail = Self.tail(of: text, marks: marks, started: start, ended: end, after: boundary) else { return }
+            parts.append((id, text.count - tail.count, tail))
+            incoming += tail.prefix(192 - incoming.count).lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        for segment in captions.segments where segment.ended > boundary {
+            guard segment.started <= boundary.addingTimeInterval(3), incoming.count < 192,
+                  !pauses.contains(where: { $0.start >= boundary && $0.start < segment.started }) else { break }
+            collect(segment.id, segment.text, segment.marks, segment.started, segment.ended)
+        }
+        if let start = captions.partialMarks.first?.time, start <= boundary.addingTimeInterval(3), incoming.count < 192,
+           !pauses.contains(where: { $0.start >= boundary && $0.start < start }) {
+            collect(captions.partialID, captions.partial, captions.partialMarks, start, .distantFuture)
+        }
+        guard let match = incoming.range(of: String(confirmedEnding.suffix(6))),
+              confirmedEnding.hasSuffix(incoming[..<match.upperBound]) else { return settled }
+        var remaining = incoming.distance(from: incoming.startIndex, to: match.upperBound)
+        // The single-segment fallback can match a later repetition. Prefer this
+        // earlier complete match, preserving independent remote-track matches.
+        var prefixes = captionsAreRemote ? settled.prefixes : [:]
+        for part in parts {
+            var count = part.skipped
+            for character in part.text {
+                if character.isLetter || character.isNumber {
+                    if remaining == 0 { break }
+                    remaining -= 1
+                }
+                count += 1
+            }
+            prefixes[part.id] = max(prefixes[part.id] ?? 0, count)
+            if remaining == 0 {
+                // A provider may deliver the sentence terminator with the next
+                // phrase, even after a long silence. Never trim the phrase itself.
+                if count == part.skipped + part.text.count {
+                    let nextID = part.id + 1
+                    let next = nextID == captions.partialID ? captions.partial : captions.segments.first { $0.id == nextID }?.text
+                    if let first = next?.first, "。！？!?".contains(first) {
+                        prefixes[nextID] = max(prefixes[nextID] ?? 0, 1)
+                    }
+                }
+                break
+            }
+        }
+        return (prefixes, true)
+    }
+
+    private func settledMatches(_ captions: LiveCaptions) -> (prefixes: [Int: Int], consumed: Bool) {
+        let lastID = captions.segments.last?.id
+        if let cache = matchedCaptionCache, cache.lastID == lastID { return (cache.prefixes, cache.consumed) }
+        var prefixes = captionsAreRemote ? matchedPrefixes(of: captions.segments, in: lines) : [:]
+        var consumed = false
+        if let line = lines.last {
+            for segment in captions.segments {
+                guard let count = confirmedPrefix(segment.text, start: segment.started, end: segment.ended, line: line) else { continue }
+                prefixes[segment.id] = max(prefixes[segment.id] ?? 0, count)
+                consumed = true
+                break
+            }
+        }
+        matchedCaptionCache = (lastID, prefixes, consumed)
+        return (prefixes, consumed)
+    }
+
+    private func confirmedPrefix(_ text: String, start: Date, end: Date, line: LiveTranscriptLine) -> Int? {
+        guard !captionsAreRemote || line.speaker != .me, let boundary = wallClock(ofRecordingSecond: line.end),
+              end >= boundary.addingTimeInterval(-2), start <= boundary.addingTimeInterval(3),
+              !pauses.contains(where: { $0.start >= boundary && $0.start < start }) else { return nil }
+        // Require a distinctive shared ending and agreement earlier in the sentence.
+        // Bound the comparison because this runs on every revision of the active partial.
+        let spoken = line.text.suffix(192).lowercased().filter { $0.isLetter || $0.isNumber }
+        let incoming = text.prefix(192).lowercased().filter { $0.isLetter || $0.isNumber }
+        // Short replies are often repeated. Only use them when the caption already
+        // started during this turn, never to suppress a later acknowledgement.
+        if start <= boundary, spoken.count < 6, !spoken.isEmpty, spoken == incoming { return text.count }
+        let anchor = String(spoken.suffix(6))
+        guard anchor.count == 6, let match = incoming.range(of: anchor) else { return nil }
+        let prefix = incoming[..<match.upperBound]
+        let reference = spoken.suffix(prefix.count)
+        if reference != prefix {
+            guard prefix.count >= 10 else { return nil }
+            let edits = prefix.difference(from: reference).count
+            let common = (reference.count + prefix.count - edits) / 2
+            guard common * 3 >= prefix.count * 2 else { return nil }
+        }
+        var remaining = prefix.count
+        for (offset, character) in text.enumerated() where character.isLetter || character.isNumber {
+            if remaining == 0 { return offset }
+            remaining -= 1
+        }
+        return text.count
     }
 
     /// Windowed ASR can deliver an entire sentence after its audio has already been attributed.
@@ -237,6 +476,7 @@ public final class LiveTranscript {
         guidance.reset()
         status = .off
         lines = []
+        confirmedEnding = ""
         microphonePhrases = []
         attributedThrough = 0
         numbers = [:]

@@ -2,12 +2,58 @@ import MM2TApp
 import MM2TCore
 import SwiftUI
 
+struct LiveBubbleList: View {
+    let bubbles: [LiveTranscript.Bubble]
+    let width: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var displayed: [LiveTranscript.Bubble]?
+    @State private var moving = false
+
+    var body: some View {
+        let rows = displayed ?? bubbles
+        VStack(spacing: 0) {
+            ForEach(rows.indices, id: \.self) { index in
+                let row = rows[index]
+                let above = index > 0 && row.sameSpeaker(as: rows[index - 1])
+                let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1])
+                LiveBubble(speaker: row.speaker, appearance: row.appearance, text: row.text,
+                           translation: row.translation, width: width, joinsAbove: above, joinsBelow: below)
+                    .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: rows.count)
+        .onChange(of: bubbles, initial: true) { old, new in
+            guard !moving else { return }
+            if !reduceMotion, let flight = LiveTranscript.attributionTransition(from: old, to: new) {
+                displayed = flight
+                moving = true
+            } else {
+                displayed = new
+            }
+        }
+        .task(id: moving && !reduceMotion) {
+            guard moving else { return }
+            if !reduceMotion {
+                do { try await Task.sleep(for: .seconds(0.42)) } catch { return }
+            }
+            moving = false
+        }
+        .onChange(of: moving) { _, active in
+            if !active { displayed = bubbles }
+        }
+    }
+}
+
 struct LiveBubble: View {
     let speaker: LiveTranscriptLine.Speaker?
     var appearance: SpeakerAppearance? = nil
     let text: String
     let translation: String?
     let width: CGFloat
+    let joinsAbove: Bool
+    let joinsBelow: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mine: Bool { speaker == .me }
     private var name: String {
@@ -32,19 +78,27 @@ struct LiveBubble: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             if !mine {
-                if speaker != nil {
+                if joinsAbove {
+                    Color.clear.frame(width: 28, height: 0)
+                } else if speaker != nil {
                     badge
                 } else {
                     Image(systemName: "waveform").font(.system(size: 17, weight: .light))
                         .foregroundStyle(Palette.secondary).frame(width: 28, height: 28)
                         .background(Palette.tonal, in: Circle()).accessibilityHidden(true)
+                        .modifier(RecognitionPulse(active: !reduceMotion))
                 }
             }
             VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
-                Text(verbatim: name).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
+                if !joinsAbove {
+                    Text(verbatim: name).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
+                        .modifier(RecognitionPulse(active: speaker == nil && !reduceMotion))
+                        .id(name)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(verbatim: text).italic(speaker == nil)
                         .foregroundStyle(speaker == nil ? Palette.secondary : Palette.text)
+                        .contentTransition(.identity)
                     if let translation {
                         Text(verbatim: translation).foregroundStyle(Palette.secondary)
                             .padding(.top, 8)
@@ -54,15 +108,37 @@ struct LiveBubble: View {
                 .font(Typo.body).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 13).padding(.vertical, 10)
-                .background(mine ? Palette.field : Palette.card, in: RoundedRectangle(cornerRadius: 13))
+                .background(mine ? Palette.field : Palette.card, in: UnevenRoundedRectangle(
+                    topLeadingRadius: !mine && joinsAbove ? 4 : 18,
+                    bottomLeadingRadius: !mine && joinsBelow ? 4 : 18,
+                    bottomTrailingRadius: mine && joinsBelow ? 4 : 18,
+                    topTrailingRadius: mine && joinsAbove ? 4 : 18
+                ))
                 .textSelection(.enabled)
             }
             .frame(maxWidth: min(740, width * 0.76), alignment: mine ? .trailing : .leading)
-            if mine { badge }
+            if mine {
+                if joinsAbove { Color.clear.frame(width: 28, height: 0) } else { badge }
+            }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.42), value: mine)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [name, text, translation].compactMap { $0 }.joined(separator: "\n")))
+    }
+}
+
+private struct RecognitionPulse: ViewModifier {
+    let active: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if active {
+            content.phaseAnimator([false, true]) { view, dimmed in
+                view.opacity(dimmed ? 0.58 : 1)
+            } animation: { _ in .easeInOut(duration: 0.95) }
+        } else {
+            content
+        }
     }
 }
 

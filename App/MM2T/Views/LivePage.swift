@@ -164,10 +164,9 @@ struct LivePage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .listening, .unavailable:
             GeometryReader { geometry in
-                let lines = transcript.conversationLines
-                let pending = transcript.pendingCaptions(from: captions)
-                let tail = transcript.pendingPartial(from: captions)
-                if lines.isEmpty && pending.isEmpty && tail.isEmpty {
+                let recognizing = !remoteCaptions && transcript.status == .listening
+                let bubbles = transcript.conversationBubbles(from: captions, recognizing: recognizing)
+                if bubbles.isEmpty {
                     VStack(spacing: 10) {
                         Icon("messages", size: 28)
                         if case .unavailable(let reason) = captions.status {
@@ -183,20 +182,7 @@ struct LivePage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     FadingScrollView(ground: Palette.window) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                                LiveBubble(speaker: line.speaker, appearance: line.appearance, text: line.text,
-                                           translation: captions.lineTranslations[line.text], width: geometry.size.width)
-                            }
-                            ForEach(pending) { caption in
-                                LiveBubble(speaker: remoteCaptions || transcript.status != .listening ? caption.line.speaker : nil,
-                                           appearance: caption.line.appearance, text: caption.line.text,
-                                           translation: caption.translation ?? captions.lineTranslations[caption.line.text], width: geometry.size.width)
-                            }
-                            if !tail.isEmpty {
-                                LiveBubble(speaker: nil, text: tail, translation: tail == captions.partial ? captions.partialTranslation : nil, width: geometry.size.width)
-                            }
-                        }
+                        LiveBubbleList(bubbles: bubbles, width: geometry.size.width)
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .frame(minHeight: geometry.size.height, alignment: .bottom)
                         .background(FollowScrollObserver(follow: $follow))

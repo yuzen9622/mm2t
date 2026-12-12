@@ -200,6 +200,208 @@ private final class Lines: @unchecked Sendable {
         #expect(transcript.conversationLines.map(\.text) == ["New meeting"])
     }
 
+    @Test func attributionKeepsContinuousSpeechTogetherAndPreservesTheMovingText() throws {
+        let time = Self.t0.addingTimeInterval(1)
+        let captions = LiveCaptions(now: { time })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.final("怎麼說，"))
+        captions.receive(.partial("它怎麼會變成一段一段？"))
+        let before = transcript.conversationBubbles(from: captions, recognizing: true)
+        transcript.publish([.init(start: 0, end: 1, speaker: .me, text: "怎麼說？"),
+                            .init(start: 1.1, end: 2, speaker: .me, text: "怎麼會變成"),
+                            .init(start: 2.3, end: 4, speaker: .me, text: "一段一段？")])
+        let after = transcript.conversationBubbles(from: captions, recognizing: true)
+        #expect(after.map(\.text) == ["怎麼說？怎麼會變成一段一段？"])
+        let moving = try #require(LiveTranscript.attributionTransition(from: before, to: after))
+        #expect(moving.map(\.text) == ["怎麼說，它怎麼會變成一段一段？"])
+        #expect(moving.first?.speaker == .me)
+        #expect(transcript.conversationLines.count == 3)
+    }
+
+    @Test func movingAnAttributedParagraphLeavesOngoingSpeechOnTheLeft() throws {
+        let time = Box(Self.t0.addingTimeInterval(1))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.final("第一段"))
+        time.set(Self.t0.addingTimeInterval(4))
+        captions.receive(.partial("下一段"))
+        let before = transcript.conversationBubbles(from: captions, recognizing: true)
+        transcript.publish([.init(start: 0, end: 2, speaker: .me, text: "第一段。")])
+        captions.receive(.final("下一段"))
+        let after = transcript.conversationBubbles(from: captions, recognizing: true)
+        let moving = try #require(LiveTranscript.attributionTransition(from: before, to: after))
+        #expect(moving.map(\.speaker) == [.me, nil])
+        #expect(moving.map(\.text) == ["第一段", "下一段"])
+    }
+
+    @Test func separateParagraphsJoinVisuallyOnlyForTheSameSpeaker() {
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        transcript.pause(at: Self.t0.addingTimeInterval(4))
+        transcript.resume(at: Self.t0.addingTimeInterval(4.5))
+        transcript.publish([.init(start: 0, end: 1, speaker: .me, text: "第一段"),
+                            .init(start: 3, end: 4, speaker: .me, text: "第二段"),
+                            .init(start: 4.1, end: 5, speaker: .me, text: "繼續"),
+                            .init(start: 5, end: 6, speaker: .unnamed("A"), text: "有作用啊"),
+                            .init(start: 6, end: 7, speaker: .unnamed("B"), text: "我知道啊")])
+        let rows = transcript.conversationBubbles(from: LiveCaptions(), recognizing: true)
+        #expect(rows.map(\.text) == ["第一段", "第二段", "繼續", "有作用啊", "我知道啊"])
+        #expect(rows[0].sameSpeaker(as: rows[1]))
+        #expect(rows[1].sameSpeaker(as: rows[2]))
+        #expect(!rows[2].sameSpeaker(as: rows[3]))
+        #expect(!rows[3].sameSpeaker(as: rows[4]))
+    }
+
+    @Test func continuousCaptionFragmentsShareOneBubble() {
+        let time = Box(Self.t0)
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let fragments = ["哈囉，哈囉。", "現在", "是應該是用那個", "Sonics 的那個", "，呃，轉錄", "模型。", "然後，但是", "它現在為什麼會是", "分這麼多段？"]
+        for fragment in fragments {
+            time.set(time.get.addingTimeInterval(0.8))
+            captions.receive(.final(fragment))
+        }
+        #expect(transcript.pendingBubbles(from: captions).map(\.text) == [fragments.joined()])
+        captions.receive(.partial("繼續"))
+        captions.receive(.partial("繼續說"))
+        #expect(transcript.pendingBubbles(from: captions).map(\.text) == [fragments.joined() + "繼續說"])
+        captions.receive(.final("繼續說"))
+        time.set(time.get.addingTimeInterval(2))
+        captions.receive(.final("New"))
+        captions.receive(.final("sentence"))
+        #expect(transcript.pendingBubbles(from: captions).map(\.text) == [fragments.joined() + "繼續說", "New sentence"])
+    }
+
+    @Test func pendingBubblesRespectPauseAndAttributionAndKeepTranslations() {
+        let time = Box(Self.t0.addingTimeInterval(1))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.final("今天"))
+        captions.attach("Today", to: 0)
+        time.set(Self.t0.addingTimeInterval(1.5))
+        captions.receive(.final("開會"))
+        captions.attach("we meet.", to: 1)
+        transcript.pause(at: time.get)
+        time.set(Self.t0.addingTimeInterval(2))
+        transcript.resume(at: time.get)
+        captions.receive(.final("繼續"))
+        let bubbles = transcript.pendingBubbles(from: captions)
+        #expect(bubbles.map(\.text) == ["今天開會", "繼續"])
+        #expect(bubbles.first?.translation == "Today we meet.")
+        transcript.publish([.init(start: 0, end: 1, speaker: .me, text: "今天")])
+        #expect(transcript.pendingBubbles(from: captions).map(\.text) == ["開會", "繼續"])
+    }
+
+    @Test func liveSpeakersAppearWithinTheOpeningTwelveSeconds() async throws {
+        struct OpeningPhrase: TranscriptionProvider {
+            func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
+                .unlabeled([TimedWord("哈囉，哈囉。", 1, 3)])
+            }
+        }
+        let session = TwoVoiceSession(turns: [.me: [("S1", 1, 4)]])
+        let (processor, mic, remote) = try await processor(session: session)
+        let directory = mic.deletingLastPathComponent()
+        try manifest.write(to: directory)
+        let samples = (0..<(12 * 16_000)).map { Int16($0 < 16_000 ? 0 : ($0 % 80 < 40 ? 5000 : -5000)) }
+        try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: samples), to: mic)
+        let sink = Lines()
+        let live = LiveTranscriber(mic: mic, remote: remote, chain: TranscriptionChain([.init(.cloud, OpeningPhrase())]),
+                                   hints: [], scratch: directory.appending(path: "pieces"), processing: processor)
+        await live.showTranscript { lines in sink.add(lines) }
+        await live.advance()
+        #expect(await live.transcribedSeconds > 0)
+        #expect(await eventually { sink.latest?.count == 1 })
+        await processor.finish()
+    }
+
+    @Test func confirmedEndingSpansSeveralLateCaptionsAndKeepsTheNextRepetition() {
+        let time = Box(Self.t0.addingTimeInterval(7))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.partial("阿彌陀佛。阿彌陀"))
+        time.set(Self.t0.addingTimeInterval(10))
+        captions.receive(.final("阿彌陀佛。阿彌陀佛。要來"))
+        captions.receive(.final("測試"))
+        captions.receive(.partial("一下"))
+        let spoken = "阿彌陀佛，阿彌陀佛，阿彌陀佛，阿彌陀佛。要來測試一下。"
+        transcript.publish([.init(start: 0, end: 8, speaker: .me, text: String(spoken.dropLast(4))),
+                            .init(start: 8, end: 9, speaker: .me, text: String(spoken.suffix(4)))])
+        #expect(transcript.conversationBubbles(from: captions, recognizing: true).map(\.text) == [spoken])
+        captions.receive(.final("一下"))
+        time.set(Self.t0.addingTimeInterval(13))
+        let more = "阿彌陀佛。阿彌陀佛。欸，為什麼它這個都會這樣？"
+        captions.receive(.partial("。" + more))
+        #expect(transcript.pendingCaptions(from: captions).isEmpty)
+        #expect(transcript.pendingPartial(from: captions) == more)
+        captions.receive(.final("。" + more))
+        #expect(transcript.pendingBubbles(from: captions).map(\.text) == [more])
+    }
+
+    @Test func matchingTheWholeEndingTakesPrecedenceOverItsLastSixCharacters() {
+        let time = Self.t0.addingTimeInterval(10)
+        let captions = LiveCaptions(now: { time })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.final("佛。"))
+        captions.receive(.final("要來測試一下"))
+        captions.receive(.partial("要來測試一下。"))
+        transcript.publish([.init(start: 0, end: 9, speaker: .me, text: "阿彌陀佛。要來測試一下。")])
+        #expect(transcript.pendingCaptions(from: captions).isEmpty)
+        #expect(transcript.pendingPartial(from: captions) == "要來測試一下。")
+        captions.receive(.final("要來測試一下。"))
+        #expect(transcript.pendingCaptions(from: captions).map(\.line.text) == ["要來測試一下。"])
+    }
+
+    @Test func attributedSpeechReplacesRevisedPartialAndLateFinalOnlyOnce() {
+        let time = Box(Self.t0.addingTimeInterval(10))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        let heard = "真的是在停止的話，要等十幾秒嗎？"
+        captions.receive(.partial(heard))
+        transcript.publish([.init(start: 6, end: 9, speaker: .me, text: "這種是在停止後要等十幾秒嗎？")], covered: 11)
+        #expect(transcript.pendingBubbles(from: captions).isEmpty)
+        captions.receive(.partial(heard + "還有下一題"))
+        #expect(transcript.pendingPartial(from: captions) == "還有下一題")
+        captions.receive(.final(heard))
+        #expect(transcript.pendingCaptions(from: captions).isEmpty)
+        time.set(Self.t0.addingTimeInterval(11))
+        captions.receive(.partial(heard))
+        #expect(transcript.pendingPartial(from: captions) == heard)
+        captions.receive(.final(heard))
+        #expect(transcript.pendingCaptions(from: captions).map(\.id) == [1])
+    }
+
+    @Test func shortPartialOnlyDisappearsIfAlreadyHeardBeforeAttribution() {
+        let time = Box(Self.t0.addingTimeInterval(8))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.partial("好了"))
+        transcript.publish([.init(start: 7, end: 9, speaker: .me, text: "好了。")])
+        #expect(transcript.pendingPartial(from: captions).isEmpty)
+        time.set(Self.t0.addingTimeInterval(10))
+        captions.receive(.final("好了"))
+        #expect(transcript.pendingBubbles(from: captions).isEmpty)
+        captions.receive(.partial("好了"))
+        #expect(transcript.pendingPartial(from: captions) == "好了")
+    }
+
+    @Test func aDifferentQuestionWithTheSameEndingStaysVisible() {
+        let time = Self.t0.addingTimeInterval(10)
+        let captions = LiveCaptions(now: { time })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        transcript.publish([.init(start: 6, end: 9, speaker: .me, text: "這種是在停止後要等十幾秒嗎？")], covered: 11)
+        captions.receive(.final("重新啟動電腦也要等十幾秒嗎？"))
+        #expect(transcript.pendingCaptions(from: captions).count == 1)
+    }
+
     @Test func delayedRemoteCaptionsYieldToNamedTextAndKeepOnlyTheUnconfirmedTail() {
         let time = Box(Self.t0.addingTimeInterval(29))
         let captions = LiveCaptions(now: { time.get })
