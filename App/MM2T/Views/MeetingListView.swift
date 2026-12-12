@@ -121,8 +121,6 @@ struct MeetingListView: View {
         .task(id: assistant.isActive) {
             await layout.transition(active: assistant.isActive, reduced: reduce)
         }
-        .task(id: app.queue.revision) { await model.reload() }
-
     }
 
     private func meetingList(compact: Bool) -> some View {
@@ -200,7 +198,7 @@ struct MeetingCard: View {
             if let headline = row.headline {
                 Text(headline).foregroundStyle(Palette.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
-            AvatarStack(people: row.participants.map { .init(id: $0.id.rawValue, name: $0.name, isNamed: $0.isNamed) })
+            AvatarStack(people: row.participants)
         case .processing(let step):
             Text(Copy.step(step)).font(Typo.bodyStrong).foregroundStyle(Palette.orange)
                 .contentTransition(.opacity)

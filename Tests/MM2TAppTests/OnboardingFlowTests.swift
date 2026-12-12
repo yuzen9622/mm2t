@@ -6,6 +6,23 @@ import Testing
 
 @MainActor
 @Suite struct OnboardingFlowTests {
+    @Test func cohereIsPreselectedOnlyForFreshNativeAppleSiliconOnboarding() async throws {
+        let fresh = try World(freshSettings: true)
+        #expect(fresh.app.onboarding.ownTranscription == .cohere)
+        #expect(fresh.app.onboarding.localTranscriptionModel == .cohere)
+        let captions = fresh.app.settings.settings.localCaptionModel
+        await fresh.app.setup.selectCohere().value
+        #expect(fresh.app.settings.settings.transcriptionService == .cohere)
+        #expect(fresh.app.settings.settings.localCaptionModel == captions)
+        #expect(fresh.app.setup.isConfigured(.cohere, signedIn: false))
+        #expect(try World().app.onboarding.ownTranscription == .elevenLabs)
+        for translated in [false, true] {
+            let unsupported = try World(freshSettings: true, machine: .init(isAppleSilicon: translated, memoryBytes: 16 << 30, isTranslated: translated))
+            #expect(unsupported.app.onboarding.ownTranscription == .elevenLabs)
+            #expect(unsupported.app.setup.offlineModels[.cohere] == nil)
+        }
+    }
+
     /// A first run: nothing granted, no models, no voice, no keys.
     private func firstRun() throws -> World {
         let world = try World(keys: false)
@@ -241,7 +258,6 @@ import Testing
         #expect(flow.advance())
         #expect(world.app.settings.settings.transcriptionService == .server)
         #expect(world.app.settings.settings.summaryService == .openAICompatible)
-        #expect(world.app.settings.settings.captionSources == [.local, .selfHosted])
     }
 
     @Test func planRequiresSignInAndConfiguresBothJobsTogether() async throws {
@@ -258,7 +274,6 @@ import Testing
         #expect(flow.advance())
         #expect(world.app.settings.settings.transcriptionService == .mm2t)
         #expect(world.app.settings.settings.summaryService == .mm2t)
-        #expect(world.app.settings.settings.captionSources == [.mm2t, .local])
     }
 
     @Test func reopeningRepairKeepsTheExistingPairOfServices() throws {
@@ -295,13 +310,17 @@ import Testing
         world.speakerInstaller.hold.set(speakers)
         world.translationInstaller.hold.set(translation)
         let downloads = Task { await flow.startDownloads() }
-        #expect(await eventually { setup.models == .downloading(0.5) && setup.translationModels == .downloading(0.5) })
+        #expect(await eventually { OnboardingFlow.fraction(setup.models) == 0.5 && OnboardingFlow.fraction(setup.translationModels) == 0.5 })
         flow.advance()
         #expect(flow.step == .voice)
         #expect(flow.primary == .start)
         #expect(!flow.canContinue)
         #expect(flow.note == .finishingDownloads(0.5))
-        try await Task.sleep(for: .milliseconds(1100))
+        // Each installer reports bytes only once. Observe the first sample before the next idle tick clears it.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while flow.downloadRate == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(flow.downloadRate > 0)
 
         await speakers.open(true)

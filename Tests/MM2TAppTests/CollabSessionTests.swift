@@ -29,6 +29,37 @@ import Testing
         #endif
     }
 
+    @Test func avatarLoadsOnRestoreAndClearsOnSignOut() async throws {
+        let fixture = try await Fixture()
+        CollabBackend.avatarPath.set("photo")
+        let account = fixture.newAccount()
+        account.observeSignIn()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        let photo = account.avatar
+        await account.refreshProfile()
+        #expect(account.avatar === photo)
+        #expect(CollabBackend.requests.get.filter { $0 == "/photo" }.count == 1)
+        await account.signOut()
+        #expect(account.avatar == nil)
+    }
+
+    @Test func avatarRetriesOnProfileRefreshAndClearsWhenRemoved() async throws {
+        let fixture = try await Fixture()
+        let account = fixture.account
+        CollabBackend.avatarPath.set("photo")
+        CollabBackend.avatarMissing.set(true)
+        await account.refreshProfile()
+        try #require(await waitForCollabEvent { CollabBackend.requests.get.contains("/photo") })
+        CollabBackend.avatarMissing.set(false)
+        try #require(await waitForCollabEvent {
+            await account.refreshProfile()
+            return account.avatar != nil
+        })
+        CollabBackend.avatarPath.set(nil)
+        await account.refreshProfile()
+        #expect(account.avatar == nil)
+    }
+
     @Test func accountRestoresQuotaAndClearsItOnSignOut() async throws {
         let fixture = try await Fixture()
         #expect(fixture.account.quota?.limit == 10)
@@ -1467,6 +1498,8 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
     static let planName = Box("pro")
     static let blockRoomCreation = Box(false)
     static let handoffURL = Box<String?>(nil)
+    static let avatarPath = Box<String?>(nil)
+    static let avatarMissing = Box(false)
     static let profileUnavailable = Box(false)
     static let holdNextProfile = Box(false)
     static let deferredProfile = Box<(@Sendable () -> Void)?>(nil)
@@ -1498,6 +1531,7 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
         roomAISources.set([])
         hostCodeStatus.set(200)
         blockRoomCreation.set(false)
+        avatarPath.set(nil); avatarMissing.set(false)
         profileUnavailable.set(false); holdNextProfile.set(false); deferredProfile.set(nil)
         exchanges.set([]); requests.set([]); document.set(nil); events.set([]); ops.set([]); endBearers.set([])
         extraComponent.set(nil); appliedBatches.set([]); doneBodies.set([]); opBodySizes.set([]); dropDoneResponse.set(false); malformedDoneResponse.set(false)
@@ -1552,7 +1586,14 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
             let id = exchange["code"] == "other" ? "other" : "test"
             Self.expired.set(false)
             response = (200, Data("{\"accessToken\":\"\(id)-access\",\"refreshToken\":\"\(id)-refresh\",\"user\":\(identity(id))}".utf8))
+        case "/photo":
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+            response = Self.avatarMissing.get ? (404, Data()) : (200, png)
         case "/v1/me":
+            let user = Self.avatarPath.get.map {
+                user.dropLast() + #","avatarUrl":"https://images.invalid/\#($0)"}"#
+            } ?? user
             let plan = Self.planUsedSeconds.get.map {
                 #", "plan":{"name":"\#(Self.planName.get)","status":"active","period":{"start":"2026-11-01T00:00:00.000Z","end":"2026-12-01T00:00:00.000Z"},"minutes":{"limit":900,"usedSeconds":\#($0)},"ai":{"asksLimit":\#(Self.allowances.asks),"asksUsed":\#(Self.asksUsed.get)},"storedMeetings":{"limit":200}}"#
             } ?? ""

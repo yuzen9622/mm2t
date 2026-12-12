@@ -233,7 +233,7 @@ public struct SpeakerGate: Sendable {
 
     /// STT can hear distant voices in gaps where the diarizer heard no speaker.
     /// Compare those words to this recording's detected turns, keeping quiet detected speech intact.
-    func quietMicGaps(words: [TimedWord], turns: [TimeRange], energy: SpeechEnergy) -> [TimeRange] {
+    func quietMicGaps(words: [TimedWord], turns: [TimeRange], energy: SpeechEnergy, drop: Double? = nil) -> [TimeRange] {
         let ordered = turns.sorted { $0.start < $1.start }
         let levels = ordered.compactMap { energy.level(in: $0) }
         guard let reference = percentile(levels, Self.referencePercentile), reference.isFinite else { return [] }
@@ -246,15 +246,19 @@ public struct SpeakerGate: Sendable {
         }
         for word in words.sorted(by: { $0.range.start < $1.range.start }) {
             let range = word.range
+            let point = range.duration == 0
             while index < ordered.count && ordered[index].end < range.start { index += 1 }
             if let run, range.start - run.end > Alignment.maxPause { finish() }
-            if index < ordered.count && ordered[index].start <= range.end {
+            var candidate = index
+            while candidate < ordered.count && !point && ordered[candidate].end == range.start { candidate += 1 }
+            if candidate < ordered.count && (point ? ordered[candidate].start <= range.end : ordered[candidate].start < range.end) {
                 finish()
                 continue
             }
             // Include the immediate syllable around point timestamps and sub-frame word boundaries.
-            let window = TimeRange(start: max(0, range.start - EchoProfile.margin), end: range.end + EchoProfile.margin)
-            guard let level = energy.voicedMedian(in: [window]), level.db < reference - callMicDrop else {
+            let window = range.duration >= EchoProfile.margin ? range :
+                TimeRange(start: max(0, range.start - EchoProfile.margin), end: range.end + EchoProfile.margin)
+            guard let level = energy.voicedMedian(in: [window]), level.db < reference - (drop ?? callMicDrop) else {
                 finish()
                 continue
             }

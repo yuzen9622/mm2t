@@ -603,6 +603,11 @@ private struct ServiceRows: View {
                              selection: Binding(get: { transcriptionChoice }, set: { $0.map(select) }),
                              placeholder: String(localized: "Choose a model"))
                 }
+                if flow.ownTranscription == .cohere, app.setup.offlineModels[.cohere] != .downloaded {
+                    ModelRow(name: "Post-meeting transcription", state: app.setup.offlineModels[.cohere] ?? .notDownloaded, failure: nil, detail: Text(verbatim: LocalTranscriptChoice.cohere.availability(in: app)), offersDownload: true) {
+                        app.setup.selectCohere()
+                    }
+                }
                 HStack {
                     Text("Summaries and assistant").font(Typo.bodyStrong)
                     Spacer()
@@ -615,7 +620,7 @@ private struct ServiceRows: View {
             .arrives(2)
         }
         // A local model needs no key; its download shows on the models screen.
-        let services = flow.services.filter { $0 != .local && $0 != .qwenASR }
+        let services = flow.services.filter { $0 != .local && $0 != .qwenASR && $0 != .cohere }
         ForEach(Array(services.enumerated()), id: \.element) { index, service in
             VStack(alignment: .leading, spacing: 10) {
                 Text(verbatim: service.title).font(Typo.bodyStrong)
@@ -648,6 +653,7 @@ private struct ServiceRows: View {
     private var transcriptionChoice: TranscriptionChoice? {
         switch app.onboarding.ownTranscription {
         case .local: LocalTranscriptChoice.current(app.settings.settings).map { .local($0) }
+        case .cohere: .local(.cohere)
         case .qwenASR: .local(.qwen)
         case let service: .cloud(service)
         }
@@ -657,7 +663,7 @@ private struct ServiceRows: View {
         switch choice {
         case .local(let model):
             model.select(in: app)
-            app.onboarding.ownTranscription = model == .qwen ? .qwenASR : .local
+            app.onboarding.ownTranscription = app.settings.settings.transcriptionService
         case .cloud(let service):
             app.onboarding.ownTranscription = service
         }

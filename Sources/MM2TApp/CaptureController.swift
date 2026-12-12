@@ -343,7 +343,19 @@ public final class CaptureController {
             self.session = session
             self.recordingID = recordingID
             meters.reset()
+            privateAssistant = LiveAssistant()
+            privateAssistant.context = { [weak self] in
+                guard let self else { return "" }
+                return self.transcript.conversationBubbles(from: self.captions, recognizing: target.mode != .systemOnly)
+                    .map { bubble in
+                        switch bubble.speaker {
+                        case .me: "Host: " + bubble.text
+                        case .unnamed, .person, nil: bubble.speakerNumber.map { "Speaker \($0): " + bubble.text } ?? bubble.text
+                        }
+                    }.joined(separator: "\n")
+            }
             collaboration = makeCollaboration(target.name)
+            collaboration?.assistantContext = privateAssistant.context
             if let collaboration {
                 collaboration.captionsActive = { [weak captions] in captions?.isActive == true }
                 collaboration.captionsPartial = { [weak captions] in captions?.partial ?? "" }
@@ -357,11 +369,32 @@ public final class CaptureController {
                     return
                 }
                 self?.live = live
+                if target.mode == .online {
+                    await live.showMicrophonePreview { [weak self] words in
+                        await self?.previewMicrophone(words, meeting: recordingID)
+                    }
+                }
                 if await live.canShowTranscript {
-                    await live.showTranscript { [weak self] lines in await self?.transcript.publish(lines) }
+                    await live.showTranscript { [weak self] lines, covered in
+                        await self?.publishTranscript(lines, covered: covered, for: target, meeting: recordingID)
+                    }
                 } else {
                     self?.transcript.markUnavailable(.speakers)
                 }
+                // A slow provider can keep advance() suspended for several seconds.
+                // Keep speaker inference on the recorder's clock during that wait.
+                let voices = Task { [weak self] in
+                    guard await live.canShowTranscript else { return }
+                    while !Task.isCancelled, self?.recordingID == recordingID {
+                        if self?.captions.status == .live,
+                           let turns = await live.captionVoices(mode: target.mode, turns: self?.captions.timedTurns ?? []),
+                           !Task.isCancelled, self?.recordingID == recordingID {
+                            self?.transcript.previewVoices(turns)
+                        }
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    }
+                }
+                defer { voices.cancel() }
                 let interval = await live.pollingInterval
                 while !Task.isCancelled {
                     try? await Task.sleep(for: interval)
@@ -464,6 +497,9 @@ public final class CaptureController {
         meters.highlightCount += 1
     }
 
+    public private(set) var privateAssistant = LiveAssistant()
+    public var liveAssistant: LiveAssistant { collaboration?.assistant ?? privateAssistant }
+
     public private(set) var lastSavedMeeting: MeetingID?
 
     func signOutOfCollaboration() async {
@@ -481,6 +517,16 @@ public final class CaptureController {
         return closingCollaboration
     }
 
+    private func previewMicrophone(_ words: [TimedWord], meeting: MeetingID) {
+        guard recordingID == meeting, state.isCapturing else { return }
+        transcript.appendMicrophone(words)
+    }
+
+    private func publishTranscript(_ lines: [LiveTranscriptLine], covered: TimeInterval, for target: RecordingTarget, meeting: MeetingID) {
+        guard recordingID == meeting, state.isCapturing else { return }
+        transcript.publish(lines, covered: covered, captionsAreRemote: target.mode == .systemOnly)
+    }
+
     /// Finishes both tracks, moves them into the library and hands the meeting to processing.
     public func stop() async {
         guard state.isCapturing, let target = state.target, let session, let recordingID else { return }
@@ -489,6 +535,8 @@ public final class CaptureController {
         countdown = nil
         state = .stopping(target)
         let room = collaboration?.meetingRoom
+        privateAssistant.stop()
+        privateAssistant = LiveAssistant()
         let closingCollaboration = endCollaboration()
         eventTask?.cancel()
         eventTask = nil

@@ -313,13 +313,15 @@ final class FakeCatalog: ProviderCatalog, @unchecked Sendable {
     let modelsDownloaded = Box(true)
     let onDeviceSTT = FakeSTT()
     let offlineDownloaded: [OfflineModel: Box<Bool>] = Dictionary(uniqueKeysWithValues: OfflineModel.allCases.map { ($0, Box(false)) })
+    let modelsUsed = Box<[String]>([])
     let keysUsed = Box<[String]>([])
     let selfHostedURLs = Box<[URL]>([])
     let languagesUsed = Box<[TranscriptionLanguage]>([])
     let openAIEndpoints = Box<[String]>([])
     let hostedLLMSession = Box<URLSession?>(nil)
 
-    func cloudTranscription(apiKey: Secret, language: TranscriptionLanguage) -> any TranscriptionProvider {
+    func cloudTranscription(apiKey: Secret, model: String, language: TranscriptionLanguage) -> any TranscriptionProvider {
+        modelsUsed.update { $0.append(model) }
         keysUsed.update { $0.append("stt:" + apiKey.revealed) }
         languagesUsed.update { $0.append(language) }
         return cloud
@@ -332,7 +334,8 @@ final class FakeCatalog: ProviderCatalog, @unchecked Sendable {
     }
 
     let streaming = FakeStreamingSTT()
-    func streamingTranscription(apiKey: Secret) -> any StreamingTranscriptionProvider {
+    func streamingTranscription(apiKey: Secret, model: String) -> any StreamingTranscriptionProvider {
+        modelsUsed.update { $0.append(model) }
         keysUsed.update { $0.append("captions:" + apiKey.revealed) }
         return streaming
     }
@@ -359,7 +362,8 @@ final class FakeCatalog: ProviderCatalog, @unchecked Sendable {
         return llm
     }
 
-    func llm(apiKey: Secret) -> any LLMProvider {
+    func llm(apiKey: Secret, model: String) -> any LLMProvider {
+        modelsUsed.update { $0.append(model) }
         keysUsed.update { $0.append("llm:" + apiKey.revealed) }
         return llm
     }
@@ -485,8 +489,8 @@ struct FakeValidator: KeyValidating {
     let requests = Box<[KeyValidation]>([])
     func validate(_ request: KeyValidation) async -> KeyCheck {
         requests.update { $0.append(request) }
-        if case .gemini(let key) = request, key.revealed == "bad" { return .rejected("Gemini API Key 無效") }
-        if case .gemini(let key) = request, key.revealed == "timeout" { return .inconclusive("Could not reach Gemini") }
+        if case .gemini(let key, _) = request, key.revealed == "bad" { return .rejected("Gemini API Key 無效") }
+        if case .gemini(let key, _) = request, key.revealed == "timeout" { return .inconclusive("Could not reach Gemini") }
         return .valid
     }
 }
@@ -617,16 +621,15 @@ struct World {
     let app: AppController
 
     /// `endCountdown` is zero unless a test is about the countdown, so a meeting ending stops at once.
-    init(keys: Bool = true, storedSettings: Data? = nil, machine: MachineProfile = MachineProfile(isAppleSilicon: true, memoryBytes: 16 << 30),
+    init(keys: Bool = true, storedSettings: Data? = nil, freshSettings: Bool = false, machine: MachineProfile = MachineProfile(isAppleSilicon: true, memoryBytes: 16 << 30),
          endCountdown: Duration = .zero, setupValidator: (any KeyValidating)? = nil,
          collabConfiguration: CollabConfiguration? = nil, collabSession: URLSession = .shared) throws {
         root = try temporaryDirectory()
         defaults = UserDefaults(suiteName: "mm2t-tests-\(UUID().uuidString)")!
         var settings = AppSettings()
         settings.transcriptionService = .elevenLabs
-        settings.initializeCaptionSources(for: .elevenLabs)
         settings.summaryService = .gemini
-        defaults.set(try storedSettings ?? JSONEncoder().encode(settings), forKey: SettingsStore.key)
+        if !freshSettings { defaults.set(try storedSettings ?? JSONEncoder().encode(settings), forKey: SettingsStore.key) }
         if keys {
             try credentials.save("eleven-key", for: .elevenLabsAPIKey)
             try credentials.save("gemini-key", for: .geminiAPIKey)

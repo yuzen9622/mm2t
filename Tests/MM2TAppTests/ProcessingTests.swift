@@ -304,7 +304,7 @@ import Testing
             speakerSnapshots = await diarizer.session.checkpoints
         } while (min(progress?.diarizedSeconds ?? 0, progress?.transcribedSeconds ?? 0) < 30 || speakerSnapshots == 0) && ContinuousClock.now < deadline
         switch source {
-        case .local, .grok, .soniox, .microsoft, .qwenASR: Issue.record("Unexpected test argument")
+        case .local, .grok, .soniox, .microsoft, .qwenASR, .cohere: Issue.record("Unexpected test argument")
         case .elevenLabs:
             #expect(!world.catalog.cloud.calls.get.isEmpty)
             #expect(world.catalog.selfHosted.calls.get.isEmpty)

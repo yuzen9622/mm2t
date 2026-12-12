@@ -130,6 +130,11 @@ final class LiveTranslation {
         }
     }
 
+    func translatedLine(_ text: String) async -> String? {
+        guard !isStopped, let route = route(of: text) else { return nil }
+        return await translated(text, along: route)
+    }
+
     private func translated(_ text: String, along route: CaptionRoute) async -> String? {
         let output: String
         switch route {

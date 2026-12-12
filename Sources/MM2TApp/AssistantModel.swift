@@ -19,6 +19,7 @@ public struct AssistantTurn: Identifiable, Codable, Sendable {
     public enum State: Codable, Equatable, Sendable { case running, finished, stopped, failed(String), needsSetup }
     public var id = UUID()
     public var createdAt = Date()
+    public var author: String?
     public var memoryRevision: UUID?
     public var scope: Set<MeetingID>?
     public var folderBatch: UUID?
@@ -47,7 +48,11 @@ public struct AssistantTurn: Identifiable, Codable, Sendable {
 
 @MainActor @Observable
 public final class AssistantModel {
-    public private(set) var turns: [AssistantTurn] = []
+    public let timeline = AssistantTimeline()
+    public private(set) var turns: [AssistantTurn] {
+        get { timeline.turns }
+        set { timeline.turns = newValue }
+    }
     public private(set) var ledger = AssistantLedger()
     public private(set) var conversationID = UUID()
     public private(set) var storageError: String?
@@ -59,14 +64,19 @@ public final class AssistantModel {
     public var isActive = false
     public var draftReferences: Set<MeetingID> = []
     public var draft = ""
-    public var scroll = AssistantFollowScroll()
-    public var shownContent = AssistantShownContent()
+    public var scroll: AssistantFollowScroll {
+        get { timeline.scroll }
+        set { timeline.scroll = newValue }
+    }
+    public var shownContent: AssistantShownContent {
+        get { timeline.shownContent }
+        set { timeline.shownContent = newValue }
+    }
     public var isRunning: Bool { turns.last?.state == .running }
     public var citedMeetings: Set<MeetingID> { Set(turns.flatMap(\.citedSources).map(\.meeting)) }
     @ObservationIgnored private let engine: AssistantEngine
     @ObservationIgnored private let build: () throws -> LLMBuild
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var flushTask: Task<Void, Never>?
 
     public init(engine: AssistantEngine, conversations: AssistantConversations? = nil,
                 preferences: AssistantPreferences? = nil, build: @escaping () throws -> LLMBuild) {
@@ -81,7 +91,7 @@ public final class AssistantModel {
         observePreferences()
     }
     deinit {
-        task?.cancel(); flushTask?.cancel()
+        task?.cancel()
         let store = conversations, lease = owner
         Task { @MainActor in store?.release(owner: lease) }
     }
@@ -259,13 +269,7 @@ public final class AssistantModel {
     public func stop() {
         guard isRunning else { return }
         task?.cancel(); task = nil
-        flushTask?.cancel(); flushTask = nil
-        let last = turns.count - 1
-        turns[last].answer.flush(at: Date(), force: true)
-        turns[last].state = .stopped
-        for index in turns[last].steps.indices where turns[last].steps[index].state == .running {
-            turns[last].steps[index].state = .stopped
-        }
+        timeline.stop(at: turns.count - 1)
         save()
     }
 
@@ -298,12 +302,47 @@ public final class AssistantModel {
         return true
     }
 
+    public func toggleActivity(_ id: UUID) { timeline.toggleActivity(id) }
+
+    private func receive(_ event: AssistantEvent, at index: Int) {
+        switch event {
+        case .filed(let batch, let proposals):
+            turns[index].folderBatch = batch
+            turns[index].folderProposals = proposals
+            save()
+        case .ledger(let value): ledger = value
+        default: timeline.receive(event, at: index)
+        }
+        if turns[index].state != .running || Date().timeIntervalSince(lastCheckpoint) >= 1 { save() }
+    }
+}
+
+/// Shared presentation state for a single, sequential stream of assistant events.
+/// A room can have more questions queued behind the currently running turn.
+@MainActor @Observable
+public final class AssistantTimeline {
+    public internal(set) var turns: [AssistantTurn] = []
+    public var scroll = AssistantFollowScroll()
+    public var shownContent = AssistantShownContent()
+    @ObservationIgnored private var flushTask: Task<Void, Never>?
+
+    deinit { flushTask?.cancel() }
+
+    func stop(at last: Int) {
+        flushTask?.cancel(); flushTask = nil
+        turns[last].answer.flush(at: Date(), force: true)
+        turns[last].state = .stopped
+        for index in turns[last].steps.indices where turns[last].steps[index].state == .running {
+            turns[last].steps[index].state = .stopped
+        }
+    }
+
     public func toggleActivity(_ id: UUID) {
         guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
         turns[index].activityExpanded.toggle()
     }
 
-    private func receive(_ event: AssistantEvent, at index: Int) {
+    func receive(_ event: AssistantEvent, at index: Int) {
         switch event {
         case .planStarted:
             turns[index].steps.append(.init(id: UUID(), kind: .plan))
@@ -334,8 +373,7 @@ public final class AssistantModel {
                     self.flushTask = nil
                 }
             }
-        case .filed(let batch, let proposals): turns[index].folderBatch = batch; turns[index].folderProposals = proposals; save()
-        case .ledger(let value): ledger = value
+        case .filed, .ledger: break
         case .finished(let sources):
             finish(at: index)
             turns[index].sources = sources
@@ -350,7 +388,6 @@ public final class AssistantModel {
                 turns[index].steps.append(.init(id: UUID(), kind: .answer, state: .failed(reason)))
             }
         }
-        if turns[index].state != .running || Date().timeIntervalSince(lastCheckpoint) >= 1 { save() }
     }
 
     private func finish(at index: Int) {

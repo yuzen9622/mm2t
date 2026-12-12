@@ -63,6 +63,24 @@ public enum VocabularyLearning {
     }
 }
 
+extension VocabularyLearning {
+    /// The lines a document edit changed, so only that passage is sent to the model. Nil when nothing
+    /// changed or the change is a rewrite too long to be a correction.
+    public static func changedPassage(from old: String, to new: String, limit: Int = 2000) -> (old: String, new: String)? {
+        let before = old.split(separator: "\n", omittingEmptySubsequences: false)
+        let after = new.split(separator: "\n", omittingEmptySubsequences: false)
+        var head = 0
+        while head < before.count, head < after.count, before[head] == after[head] { head += 1 }
+        var tail = 0
+        while tail < before.count - head, tail < after.count - head,
+              before[before.count - 1 - tail] == after[after.count - 1 - tail] { tail += 1 }
+        let removed = before[head..<(before.count - tail)].joined(separator: "\n")
+        let added = after[head..<(after.count - tail)].joined(separator: "\n")
+        guard removed != added, !removed.isEmpty, !added.isEmpty, removed.count <= limit, added.count <= limit else { return nil }
+        return (removed, added)
+    }
+}
+
 /// Carries a confirmed correction to every other place the same misheard term appears.
 public enum TermReplacement {
     /// All corrections are matched against the original text in one pass, so one correction never

@@ -168,6 +168,28 @@ import Testing
         #expect(row.participants.map(\.isNamed) == [true, false, false])
     }
 
+    @Test func folderAndDetailShareSpeakerIdentityAcrossRenamesAndPortraitChoices() async throws {
+        let world = try World()
+        let meeting = try await world.recordedMeeting()
+        let detail = world.detail(meeting.id)
+        await detail.load()
+        let speaker = SpeakerID("r1")
+        let person = try await world.app.voiceprints.addPerson(name: "Alex")
+        await detail.rename(speaker, to: .existing(person))
+        for portrait in [nil, "13-silver-bun"] as [String?] {
+            try await world.app.voiceprints.editProfile(person, name: portrait == nil ? "Alex" : "Renamed", portraitID: portrait)
+            await detail.load()
+            await world.app.meetings.reload()
+            let row = try #require(world.app.meetings.rows.first { $0.id == meeting.id })
+            let participant = try #require(row.participants.first { $0.id == speaker })
+            let expected = SpeakerAppearance(person: person, portraitID: portrait)
+            #expect(participant.appearance == expected)
+            #expect(detail.appearance(for: speaker) == expected)
+            #expect(detail.appearance(for: SpeakerID("r2")).hue != expected.hue)
+            #expect(row.participants.allSatisfy { $0.appearance == detail.appearance(for: $0.id) })
+        }
+    }
+
     @Test func theFourViewsShowNamesAtDisplayTime() async throws {
         let world = try World()
         let meeting = try await world.recordedMeeting()
@@ -509,9 +531,9 @@ import Testing
         let amy = try #require(people.rows.first)
         #expect(amy.name == "Amy" && amy.voiceprintCount == 1)
 
-        await people.rename(amy.id, to: "  ")
+        await #expect(throws: CocoaError.self) { try await people.editProfile(amy.id, name: "  ", portraitID: nil) }
         #expect(people.rows.first?.name == "Amy", "a blank name is ignored")
-        await people.rename(amy.id, to: "Amy Chen")
+        try await people.editProfile(amy.id, name: "Amy Chen", portraitID: nil)
         #expect(people.rows.first?.name == "Amy Chen")
 
         await people.delete(amy.id)

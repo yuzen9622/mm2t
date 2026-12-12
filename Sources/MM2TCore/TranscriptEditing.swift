@@ -64,11 +64,34 @@ public struct TranscriptEditing: Sendable {
     /// `leaving` is being edited by the user and keeps its text. Saves only when something changed.
     @discardableResult
     public func propagate(_ corrections: [VocabularyCorrection], in meetingID: MeetingID,
-                          leaving: Set<MeetingDocumentKind> = []) async throws -> Meeting {
+                          leaving: Set<MeetingDocumentKind> = []) async throws -> TermPropagation {
         var meeting = try await editable(meetingID)
         let original = meeting
-        meeting.replaceTerms(with: { TermReplacement.apply(corrections, to: $0) }, leaving: leaving)
-        guard meeting != original else { return meeting }
+        var texts: [TermPropagation.Text] = []
+        meeting.replaceTerms(with: { text in
+            let fixed = TermReplacement.apply(corrections, to: text)
+            texts.append(.init(before: text, after: fixed))
+            return fixed
+        }, leaving: leaving)
+        let propagation = TermPropagation(meeting: meeting, texts: texts, leaving: leaving)
+        guard meeting != original else { return propagation }
+        try await library.save(meeting)
+        return propagation
+    }
+
+    /// Takes back what `propagation` changed. A text edited since keeps the newer wording; if the
+    /// meeting's shape changed meanwhile (lines added or removed), nothing is reverted.
+    @discardableResult
+    public func revert(_ propagation: TermPropagation, in meetingID: MeetingID) async throws -> Meeting {
+        var meeting = try await editable(meetingID)
+        let current = meeting
+        var index = 0
+        meeting.replaceTerms(with: { text in
+            defer { index += 1 }
+            guard propagation.texts.indices.contains(index), text == propagation.texts[index].after else { return text }
+            return propagation.texts[index].before
+        }, leaving: propagation.leaving)
+        guard index == propagation.texts.count, meeting != current else { return current }
         try await library.save(meeting)
         return meeting
     }
@@ -99,7 +122,21 @@ public enum MeetingLink {
     }
 }
 
+/// A correction carried through a meeting by `TranscriptEditing.propagate`, kept so it can be taken back.
+public struct TermPropagation: Sendable {
+    struct Text: Sendable {
+        let before: String
+        let after: String
+    }
+
+    public let meeting: Meeting
+    /// Every text the propagation passed through, in the order `replaceTerms` visits them.
+    let texts: [Text]
+    let leaving: Set<MeetingDocumentKind>
+}
+
 extension Meeting {
+    /// Visits every text in the same order each time, so `TranscriptEditing.revert` can pair them up.
     mutating func replaceTerms(with fix: (String) -> String, leaving: Set<MeetingDocumentKind>) {
         metadata.title = fix(metadata.title)
         for index in utterances.indices { utterances[index].text = fix(utterances[index].text) }
@@ -110,7 +147,8 @@ extension Meeting {
             // A Latin term the translation kept verbatim is misheard there too; keep the translation current.
             if let translated {
                 translation = TranscriptTranslation(target: translated.target, source: cleaned,
-                                                    paragraphs: translated.paragraphs.mapValues(fix))
+                                                    paragraphs: Dictionary(uniqueKeysWithValues: translated.paragraphs
+                                                        .sorted { $0.key < $1.key }.map { ($0.key, fix($0.value)) }))
             }
         }
         if !leaving.contains(.summary) {

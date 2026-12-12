@@ -21,7 +21,7 @@ struct AccountMenuButton: View {
         } label: {
             HStack(spacing: 8) {
                 if let user {
-                    AccountAvatar(name: user.name, avatarUrl: user.avatarUrl, size: 28)
+                    AccountAvatar(name: user.name, photo: account?.avatar, size: 28)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: user.name).font(Typo.bodyStrong).lineLimit(1)
                         Text(verbatim: usesPlan ? (account?.planAndQuotaLabel ?? user.email) : user.email)

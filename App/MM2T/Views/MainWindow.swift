@@ -112,6 +112,7 @@ enum ContentColumn {
 
 struct MainWindow: View {
     let app: AppController
+    @State private var liveSidebarCollapsed = true
     @State private var choosingRecording = false
     @State private var importingRecording = false
     @State private var importError: String?
@@ -128,6 +129,7 @@ struct MainWindow: View {
     @State private var utterance: UtteranceID?
     @State private var todoKey: String?
     @State private var destinationID = UUID()
+    @State private var personEditor: PersonRow?
     @State private var vocabularyEditor: VocabularyView.Editor?
     /// Whether the last section change went up the sidebar, so the title rolls the way the selection moved.
     @State private var movedUp = false
@@ -166,15 +168,13 @@ struct MainWindow: View {
             }
             if stage == .app || (stage == .toApp && arriving) {
                 appContent
+                    .task(id: app.queue.revision) { await app.meetings.reload() }
                     // Laid out at the app's size even while the window is still smaller, and clipped.
                     .frame(minWidth: Self.appMinimum.width, minHeight: Self.appMinimum.height)
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
                     .transition(arrival)
             }
-        }
-        .overlay {
-            if stage == .app { RecordingGlow(capture: app.capture) }
         }
         .foregroundStyle(Palette.text)
         .font(Typo.body)
@@ -270,7 +270,7 @@ struct MainWindow: View {
 
     @ViewBuilder private var appContent: some View {
         let navigation = MainNavigation.shared
-        let collapsed = navigation.sidebarCollapsed
+        let collapsed = showsLive ? liveSidebarCollapsed : navigation.sidebarCollapsed
         Group {
             HStack(spacing: 0) {
                 if !collapsed {
@@ -286,7 +286,7 @@ struct MainWindow: View {
                     Group {
                         if showsLive {
                             LivePage(app: app, collapse: { navigation.liveOpen = false })
-                                .environment(\.headerLeadingInset, collapsed ? Self.collapsedChromeEnd - 24 : 0)
+                                .environment(\.headerLeadingInset, collapsed ? Self.trafficLightsEnd + 32 + 12 - 24 : 0)
                                 .entrance(from: .bottom, distance: 12)
                         } else {
                             content
@@ -308,12 +308,14 @@ struct MainWindow: View {
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     if collapsed {
-                        IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { navigation.sidebarCollapsed = false }
-                        CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
-                                            action: recordOrOpenLive)
-                            .transition(.opacity)
+                        IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { setSidebarCollapsed(false) }
+                        if !showsLive {
+                            CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
+                                                action: recordOrOpenLive)
+                                .transition(.opacity)
+                        }
                     } else {
-                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { navigation.sidebarCollapsed = true }
+                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { setSidebarCollapsed(true) }
                     }
                 }
                 .padding(.leading, Self.trafficLightsEnd)
@@ -331,9 +333,19 @@ struct MainWindow: View {
             .environment(filingDrag)
             .dropdownLayer()
             .tipLayer()
-            .disabled(vocabularyEditor != nil)
-            .accessibilityHidden(vocabularyEditor != nil)
+            .disabled(vocabularyEditor != nil || personEditor != nil)
+            .accessibilityHidden(vocabularyEditor != nil || personEditor != nil)
             .overlay { vocabularyDialog }
+            .overlay {
+                if let person = personEditor {
+                    ZStack {
+                        Palette.backdrop.ignoresSafeArea().onTapGesture { }
+                        PersonEditor(person: person, model: app.people) { personEditor = nil }
+                            .id(person.id)
+                            .shadow(color: Palette.shadow, radius: 24, y: 8)
+                    }
+                }
+            }
             .sheet(item: $rowCommand) { command in
                 MeetingCommandSheet(app: app, command: command) {
                     rowCommand = nil
@@ -394,6 +406,11 @@ struct MainWindow: View {
                 navigation.searchOpen = false
             }
         }
+    }
+
+    private func setSidebarCollapsed(_ collapsed: Bool) {
+        if showsLive { liveSidebarCollapsed = collapsed }
+        else { MainNavigation.shared.sidebarCollapsed = collapsed }
     }
 
     private func recordOrOpenLive() {
@@ -630,6 +647,7 @@ struct MainWindow: View {
         if meeting != nil {
             MainNavigation.shared.settingsOpen = false
             vocabularyEditor = nil
+            personEditor = nil
         }
         let order = SidebarItem.allCases
         movedUp = order.firstIndex(of: item)! < order.firstIndex(of: section)!
@@ -679,7 +697,7 @@ struct MainWindow: View {
                         .transition(.opacity)
                 }
             case .people:
-                VoiceprintsView(model: app.people).transition(.opacity)
+                VoiceprintsView(model: app.people, editing: $personEditor).transition(.opacity)
             case .vocabulary:
                 VocabularyView(store: app.settings, editor: $vocabularyEditor).transition(.opacity)
             }

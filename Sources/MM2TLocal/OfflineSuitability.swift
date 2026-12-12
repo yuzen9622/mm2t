@@ -12,6 +12,8 @@ public struct MachineProfile: Equatable, Sendable {
         self.memoryBytes = memoryBytes
     }
 
+    public var supportsCohere: Bool { isAppleSilicon && !isTranslated }
+
     public static var current: MachineProfile {
         #if arch(arm64)
         return MachineProfile(isAppleSilicon: true, memoryBytes: ProcessInfo.processInfo.physicalMemory)

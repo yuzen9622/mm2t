@@ -12,6 +12,7 @@ typealias LyricState = KaraokeTiming.LineState
 struct LyricLine: Identifiable, Equatable {
     let id: String
     let speakerName: String
+    var appearance: SpeakerAppearance? = nil
     let start: TimeInterval
     let text: String
     /// Cleaned text is Markdown (lists); raw text is shown as it was heard.
@@ -137,7 +138,7 @@ struct LyricRow: View {
         VStack(alignment: .leading, spacing: 6) {
             if showsSpeaker {
                 HStack(spacing: 8) {
-                    Avatar(name: line.speakerName, isNamed: true, size: 22)
+                    Avatar(name: line.speakerName, size: 22, appearance: line.appearance)
                     Text(line.speakerName).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
                     if line.isOverlapping {
                         Text("Overlapping").font(Typo.caption).foregroundStyle(Palette.secondary)

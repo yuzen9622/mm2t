@@ -133,3 +133,13 @@ import Testing
         #expect(TermReplacement.apply(fixes, to: "RAE 與 RAG") == "RAG 與 Ragas")
     }
 }
+
+@Suite struct ChangedPassageTests {
+    @Test func onlyTheChangedLinesAreSent() throws {
+        let passage = try #require(VocabularyLearning.changedPassage(from: "# 摘要\n採用 RAE\n結尾", to: "# 摘要\n採用 RAG\n結尾"))
+        #expect(passage.old == "採用 RAE")
+        #expect(passage.new == "採用 RAG")
+        #expect(VocabularyLearning.changedPassage(from: "a\nb", to: "a\nb") == nil)
+        #expect(VocabularyLearning.changedPassage(from: "a", to: "a\nb") == nil)
+    }
+}

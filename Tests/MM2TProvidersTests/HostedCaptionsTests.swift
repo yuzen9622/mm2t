@@ -65,6 +65,22 @@ struct HostedCaptionsTests {
         #expect(saved.withLock { $0 } == ["assigned-to-batch"])
     }
 
+    @Test func timedSonioxResponsePreservesSpeakerAndAudioClockAcrossTheFinalBoundary() async throws {
+        let socket = Socket()
+        let hosted = makeProvider(paidServer()) { _ in socket }
+        let session = try await hosted.open(.init(languageCode: "zh", hints: [], sampleRate: 16_000))
+        let config = try Self.config(socket.frames[0])
+        #expect(config["enable_speaker_diarization"] as? Bool == true)
+        #expect(config["enable_endpoint_detection"] as? Bool == true)
+        socket.reply(#"{"tokens":[{"text":"測試","start_ms":120,"end_ms":500,"speaker":"1","is_final":true},{"text":"。","start_ms":500,"end_ms":500,"speaker":"1","is_final":true},{"text":"第二位","start_ms":2400,"end_ms":3100,"speaker":"2","is_final":false}]}"#)
+        var events = session.events.makeAsyncIterator()
+        #expect(try await events.next() == .timed(
+            final: [.init(text: "測試。", range: .init(start: 0.12, end: 0.5), speaker: "1")],
+            partial: [.init(text: "第二位", range: .init(start: 2.4, end: 3.1), speaker: "2")]))
+        await session.close()
+        await hosted.stop(retainingLeaseFor: nil)
+    }
+
     @Test(arguments: [("zh", false), ("en", true)])
     func sendsSonioxFramesAndConvertsCommittedAndReplacingPartialTokens(language: String, traditional: Bool) async throws {
         let server = paidServer()

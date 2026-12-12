@@ -47,6 +47,14 @@ public actor LiveTranscriber {
     private let configurationIsCurrent: @MainActor @Sendable () -> Bool
     private var invalidated = false
 
+    private var microphonePreview: (@Sendable ([TimedWord]) async -> Void)?
+
+    /// In an online meeting, display recognized microphone speech while its speaker snapshot is pending.
+    func showMicrophonePreview(_ sink: @escaping @Sendable ([TimedWord]) async -> Void) {
+        microphonePreview = sink
+    }
+
+    private var showsSpeakers = false
     private var nextBoundaryCheck = 0
     private var trackContext: [Track: String] = [:]
     private var audioContext: [Track: [Int16]] = [:]
@@ -94,7 +102,17 @@ public actor LiveTranscriber {
 
     /// Receives the transcript so far, with speakers, after each piece. Display only.
     public func showTranscript(_ sink: @escaping LiveRecordingProcessor.TranscriptSink) async {
+        await showTranscript { lines, _ in await sink(lines) }
+    }
+
+    func showTranscript(_ sink: @escaping LiveRecordingProcessor.CoveredTranscriptSink) async {
+        showsSpeakers = canShowTranscript
         await processing?.setTranscriptSink(sink)
+    }
+
+    func captionVoices(mode: RecordingMode, turns: [LiveCaptions.Turn]) async -> [CaptionVoice]? {
+        guard showsSpeakers, !isFinishing, !invalidated, await configurationIsCurrent() else { return nil }
+        return try? await processing?.captionVoices(mic: mic, remote: remote, mode: mode, turns: turns)
     }
 
     /// Seconds of the recording transcribed so far.
@@ -275,13 +293,17 @@ public actor LiveTranscriber {
                 }
                 let separationSeconds = Self.seconds(since: started) - prepareSeconds - recognitionSeconds
                 commit(pieceAudio, result: result, rate: rate)
+                if !final, !isFinishing, let microphonePreview, !result.0.words.isEmpty {
+                    let micWords = echo?.droppingEcho(from: result.0.words) ?? result.0.words
+                    if !micWords.isEmpty { await microphonePreview(micWords) }
+                }
                 consecutiveFailures = 0
                 retryAfter = nil
                 Self.logger.info("event=live_piece elapsed_seconds=\(Self.seconds(since: started), privacy: .public) audio_seconds=\(Double(range.count) / Double(rate), privacy: .public) prepare_seconds=\(prepareSeconds, privacy: .public) recognition_seconds=\(recognitionSeconds, privacy: .public) separation_seconds=\(separationSeconds, privacy: .public) final=\(final, privacy: .public)")
                 if let processing, !final, await isConfigurationCurrent(), !isFinishing, let transcript = currentTranscription,
                    let manifest = try? RecordingManifest.read(from: mic.deletingLastPathComponent()) {
-                    await processing.checkpoint(transcript, manifest: manifest)
                     await processing.updateTranscript(transcript, manifest: manifest)
+                    await processing.checkpoint(transcript, manifest: manifest)
                 }
                 if final, end == available { return }
             } catch {
@@ -350,8 +372,11 @@ public actor LiveTranscriber {
     /// Give Breeze a complete phrase when possible. A pause must be shared by both tracks.
     /// In a noisy room use Silero to distinguish background noise from continuing speech.
     private func speechBoundary(_ whisper: WhisperCpp?, available: Int, remoteFrames: Int, rate: Int, final: Bool) async throws -> Int? {
-        let start = cut + 30 * rate
-        let limit = cut + 40 * rate
+        // Keep the hosted service's piece contract and the longer context for saved files.
+        let previews = !final && !savedRecording && hostedMeeting == nil && showsSpeakers
+        let micPreview = !final && microphonePreview != nil && chain.routes.first?.source == .local
+        let start = cut + (micPreview ? 4 : previews ? 8 : 30) * rate
+        let limit = cut + (micPreview || previews ? 12 : 40) * rate
         let stop = min(available, limit)
         guard stop >= start + rate / 2 else { return final ? available : nil }
         guard final || stop >= nextBoundaryCheck else { return nil }

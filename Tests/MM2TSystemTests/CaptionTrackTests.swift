@@ -3,10 +3,8 @@ import Testing
 @testable import MM2TSystem
 
 @Suite struct CaptionTrackTests {
-    @Test func captionSourceFollowsMeetingCaptureMode() {
-        #expect(SystemAudioCapture.off.captionTrack == .me)
-        #expect(SystemAudioCapture.app("us.zoom.xos").captionTrack == .remote)
-        #expect(SystemAudioCapture.automatic(ignoring: []).captionTrack == .remote)
+    @Test func liveMixIncludesBothSidesWithoutClipping() {
+        #expect(CaptionAudio.mix([0.6, 0, 0.8, -1], [0, 0.4, 0.5, -0.3]) == [0.6, 0.4, 1, -1])
     }
 
     @Test func thePipelineTapSeesExactlyWhatIsWritten() throws {

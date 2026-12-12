@@ -177,15 +177,23 @@ public struct SpeakerEditing: Sendable {
     @discardableResult
     public func delete(_ speaker: SpeakerID, in meetingID: MeetingID) async throws -> Meeting {
         var meeting = try await editableMeeting(meetingID)
-        let index = try speakerIndex(speaker, in: meeting)
-        let removed = meeting.speakers[index]
-        if let person = removed.person, let stored = await voiceprints.person(person),
-           removed.learnableEmbeddings.contains(where: stored.embeddings.contains) {
-            try await forgetVoice(of: removed.id, in: meetingID)
+        let id = meeting.resolve(speaker)
+        guard id != .me else { throw SpeakerEditError.cannotEditMe }
+        guard let removed = meeting.speakers.first(where: { $0.id == id }) ?? meeting.backgroundSpeakers.first(where: { $0.id == id }) else {
+            throw SpeakerEditError.unknownSpeaker(id)
         }
         let main = meeting.separatedTrack ?? .remote
         let segments: [Track: [SpeakerSegment]] = main == .me
             ? [.me: meeting.remoteSegments] : [.remote: meeting.remoteSegments, .me: meeting.micSegments ?? []]
+        if let transcription = meeting.transcription {
+            let tracks = Set(segments.compactMap { track, turns in turns.contains { $0.speaker == removed.id } ? track : nil })
+            let words = (meeting.utterances + meeting.backgroundUtterances).filter { $0.speaker == removed.id }.flatMap(\.words)
+            meeting.transcription = try SpeakerWordDeletion.removing(words, from: transcription, tracks: tracks)
+        }
+        if let person = removed.person, let stored = await voiceprints.person(person),
+           removed.learnableEmbeddings.contains(where: stored.embeddings.contains) {
+            try await voiceprints.removeEmbeddings(removed.learnableEmbeddings, from: person)
+        }
         var deleted = meeting.deletedSpeakerRanges ?? [:]
         var overlaps = meeting.deletedSpeakerSharedRanges ?? [:]
         for (track, turns) in segments {
@@ -204,17 +212,10 @@ public struct SpeakerEditing: Sendable {
         }
         meeting.deletedSpeakerRanges = deleted.isEmpty ? nil : deleted
         meeting.deletedSpeakerSharedRanges = overlaps.isEmpty ? nil : overlaps
-        if let transcription = meeting.transcription {
-            func keeping(_ track: Track, _ transcript: TrackTranscript) -> TrackTranscript {
-                let turns = segments[track] ?? []
-                return transcript.keeping {
-                    Alignment.speaker(for: $0, in: turns, preferUserOnTie: track == .me && main != .me) != removed.id
-                }
-            }
-            meeting.transcription = Transcription(me: keeping(.me, transcription.me), remote: keeping(.remote, transcription.remote))
-        }
         meeting.mergedSpeakers = meeting.mergedSpeakers.filter { meeting.resolve($0.key) != removed.id }
-        meeting.speakers.remove(at: index)
+        meeting.speakers.removeAll { $0.id == removed.id }
+        meeting.backgroundSpeakers.removeAll { $0.id == removed.id }
+        meeting.backgroundUtterances.removeAll { $0.speaker == removed.id }
         meeting.utterances.removeAll { $0.speaker == removed.id }
         meeting.remoteSegments.removeAll { $0.speaker == removed.id }
         meeting.micSegments?.removeAll { $0.speaker == removed.id }

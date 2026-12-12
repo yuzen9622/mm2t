@@ -36,6 +36,7 @@ public struct ActivityDay: Hashable, Sendable, Identifiable {
 }
 
 public struct VoiceRow: Hashable, Sendable, Identifiable {
+    public let appearance: SpeakerAppearance
     public let id: String
     public let name: String
     public let seconds: TimeInterval
@@ -124,10 +125,10 @@ public final class DashboardModel {
     }
 
     public func reload() async {
-        let names = await voiceprints.names()
+        let people = await voiceprints.allPersons()
         let meetings = ((try? await library.list()) ?? []).filter { $0.status == .completed }
         let vocabulary = settings.settings.vocabulary
-        let snapshot = Self.snapshot(meetings, names: names, vocabulary: vocabulary, done: status.done, me: meLabel, today: now(), user: await voiceprints.user()?.id)
+        let snapshot = Self.snapshot(meetings, people: people, vocabulary: vocabulary, done: status.done, me: meLabel, today: now())
         loadedTodos = snapshot.todos
         stats = snapshot.stats
         activity = snapshot.activity
@@ -268,8 +269,11 @@ public final class DashboardModel {
     }
 
     /// `meetings` are completed ones, newest first.
-    static func snapshot(_ meetings: [Meeting], names: [PersonID: String], vocabulary: [String],
-                         done: Set<String>, me: String, today: Date, user: PersonID? = nil) -> Snapshot {
+    static func snapshot(_ meetings: [Meeting], people: [Person], vocabulary: [String],
+                         done: Set<String>, me: String, today: Date) -> Snapshot {
+        let names = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
+        let user = people.first { $0.isUser == true }?.id
+        let appearances = Dictionary(uniqueKeysWithValues: people.map { ($0.id.description, SpeakerAppearance(person: $0.id, portraitID: $0.portraitID)) })
         var result = Snapshot()
         var talk: [String: (name: String, seconds: TimeInterval, meetings: Int)] = [:]
         var mine: TimeInterval = 0, alongsideMe: TimeInterval = 0
@@ -329,7 +333,8 @@ public final class DashboardModel {
         }
         let longest = talk.values.map(\.seconds).max() ?? 0
         result.voices = talk.sorted { $0.value.seconds > $1.value.seconds }.prefix(6).map {
-            VoiceRow(id: $0.key, name: $0.value.name, seconds: $0.value.seconds, meetings: $0.value.meetings,
+            let key = $0.key == "me" ? user?.description ?? "me" : $0.key
+            return VoiceRow(appearance: appearances[key] ?? SpeakerAppearance(key: key), id: $0.key, name: $0.value.name, seconds: $0.value.seconds, meetings: $0.value.meetings,
                      fraction: longest > 0 ? $0.value.seconds / longest : 0)
         }
         result.terms = zip(vocabulary, counts).filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(Self.cloudSize).map { TermRow(term: $0.0, count: $0.1) }

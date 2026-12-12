@@ -248,7 +248,6 @@ import Testing
         let world = try World(collabConfiguration: .init(apiURL: api, webURL: api))
         var settings = world.app.settings.settings
         settings.transcriptionService = .mm2t
-        settings.initializeCaptionSources(for: .mm2t)
         settings.localCaptionModel = .nemotron
         settings.liveCaptions = true
         world.app.settings.settings = settings
@@ -300,13 +299,8 @@ import Testing
         }
         world.app.settings.settings.liveCaptions = true
         #expect(world.app.settings.settings.effectiveCaptionModel == nil)
-        let expected = migrated ? [TranscriptionSource.cloud] : [.local, .cloud]
-        #expect(world.app.settings.settings.captionSources == expected)
         world.app.settings.settings.transcriptionService = .mm2t
-        let switched: [TranscriptionSource] = migrated ? [.mm2t] : [.local, .mm2t]
-        #expect(world.app.settings.settings.captionSources == switched)
-        let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(world.app.settings.settings))
-        #expect(saved.captionSources == switched)
+        world.app.settings.settings = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(world.app.settings.settings))
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         #expect(await eventually { world.capture.captions.status == .live })
         #expect(world.catalog.hostedStreaming.sessions.get.count == 1)
@@ -321,7 +315,6 @@ import Testing
         world.app.settings.settings.transcriptionService = .mm2t
         let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(world.app.settings.settings))
         world.app.settings.settings = saved
-        #expect(saved.captionSources == [.local, .mm2t])
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         #expect(await eventually { world.capture.captions.status == .live })
         #expect(world.catalog.hostedStreaming.sessions.get.count == 1)
@@ -330,7 +323,7 @@ import Testing
         await world.capture.stop()
     }
 
-    @Test func captionsFollowTheTranscriptionOrderStartingWithTheServer() async throws {
+    @Test func automaticUsesInstalledLocalBeforeConfiguredServer() async throws {
         let world = try World()
         world.app.settings.settings = try JSONDecoder().decode(AppSettings.self, from:
             Data(#"{"transcriptionOrder":["selfHosted","cloud","local"],"liveCaptions":true}"#.utf8))
@@ -340,7 +333,8 @@ import Testing
         await world.capture.startManually(RecordingTarget(bundleID: "us.zoom.xos", name: "週會", platform: .zoom))
         #expect(await eventually { world.capture.captions.status == .live })
         #expect(world.catalog.selfHostedURLs.get.contains(URL(string: "http://gpu.tailnet:8123")!))
-        #expect(world.catalog.selfHostedStreaming.sessions.get.count == 1)
+        #expect(world.catalog.localStreaming.sessions.get.count == 1)
+        #expect(world.catalog.selfHostedStreaming.sessions.get.isEmpty)
         #expect(world.catalog.streaming.requests.get.isEmpty)
         await world.capture.stop()
     }
