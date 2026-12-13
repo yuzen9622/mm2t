@@ -458,15 +458,6 @@ public actor LiveTranscriber {
                 pieces[channel].context = result.context
             }
             results = heard
-        } else if let qwen = breeze as? QwenASR {
-            var heard: [[TimedWord]] = []
-            for (channel, samples) in zip(active, pcm) {
-                let previous = trackContext[channel == 0 ? .me : .remote]
-                let words = try await qwen.recordingTrack(samples, hints: hints + [previous].compactMap { $0 })
-                pieces[channel].context = words.last?.text
-                heard.append(words)
-            }
-            results = heard
         } else {
             results = try await breeze.transcribeTracks(pcm, hints: hints)
         }

@@ -49,6 +49,7 @@ public struct LocalTranscriptionModel: Sendable {
 /// On-device transcription with WhisperKit, the last source in the chain: it cannot be
 /// unreachable, so every failure stops the chain with a message. Loads the model on first use.
 public struct LocalTranscription: TranscriptionProvider {
+    public var acceptsVoiceprintNames: Bool { false }
     let engine: WhisperEngine
     let language: TranscriptionLanguage
 
@@ -64,7 +65,11 @@ public struct LocalTranscription: TranscriptionProvider {
 
     /// One worker per active track of a short, 16 kHz recording window.
     public func transcribeTracks(_ tracks: [[Float]], hints: [String]) async throws -> [[TimedWord]] {
-        try await engine.transcribeTracks(tracks, hints: hints, language: language)
+        var results = try await engine.transcribeTracks(tracks, hints: hints, language: language)
+        for index in results.indices where PromptEcho.containsList(Alignment.joined(results[index]), hints: hints) {
+            results[index] = try await engine.transcribeTracks([tracks[index]], hints: [], language: language)[0]
+        }
+        return results
     }
 
     /// The same loaded model told to expect another language; loading it takes minutes, so it is shared.
@@ -74,7 +79,9 @@ public struct LocalTranscription: TranscriptionProvider {
 
     public func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords {
         do {
-            return .unlabeled(try await engine.transcribe(audio: audio, hints: hints, language: language))
+            let words = try await engine.transcribe(audio: audio, hints: hints, language: language)
+            guard PromptEcho.containsList(Alignment.joined(words), hints: hints) else { return .unlabeled(words) }
+            return .unlabeled(try await engine.transcribe(audio: audio, hints: [], language: language))
         } catch let error as ProviderError {
             throw error.asTranscriptionError
         } catch is CancellationError {
@@ -99,7 +106,12 @@ extension LocalTranscription: ProgressiveClipTranscriber {
                            onPartial: @escaping @Sendable (String) -> Void) async throws -> String {
         do {
             let clip = Self.resampled(samples, from: request.sampleRate, to: WhisperKit.sampleRate)
-            return Alignment.joined(try await engine.transcribe(clip: clip, hints: request.hints, languageCode: request.languageCode, onPartial: onPartial))
+            let words = try await engine.transcribe(clip: clip, hints: request.hints, languageCode: request.languageCode) { text in
+                if !PromptEcho.containsList(text, hints: request.hints) { onPartial(text) }
+            }
+            let text = Alignment.joined(words)
+            guard PromptEcho.containsList(text, hints: request.hints) else { return text }
+            return Alignment.joined(try await engine.transcribe(clip: clip, hints: [], languageCode: request.languageCode, onPartial: onPartial))
         } catch let error as ProviderError {
             throw error.asTranscriptionError
         } catch is CancellationError {

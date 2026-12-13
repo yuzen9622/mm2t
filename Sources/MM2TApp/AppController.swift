@@ -256,11 +256,11 @@ public final class AppController {
                         scratch: scratch.appending(path: "speakers"), checkpointsEnabled: pipeline != nil && current.summaryService != .mm2t, originalMic: mic,
                         configurationIsCurrent: configurationIsCurrent)
                 } else { processing = nil }
-                let names = await voiceprints.spokenNames()
+                let hints = await chain.recognitionHints(voiceprints: voiceprints, vocabulary: current.vocabulary)
                 guard configurationIsCurrent(), !Task.isCancelled else { await processing?.discard(); return nil }
                 return LiveTranscriber(
                     mic: mic, remote: remote,
-                    chain: chain, hints: names + current.vocabulary.filter { !names.contains($0) },
+                    chain: chain, hints: hints,
                     scratch: scratch, hostedMeeting: current.transcriptionService == .mm2t ? directory.lastPathComponent : nil,
                     processing: processing, keepsPlayback: true, configurationIsCurrent: configurationIsCurrent)
             },
@@ -283,12 +283,10 @@ public final class AppController {
                 ) else { return nil }
                 captions.timer?.log("caption_provider_built")
                 captions.timer?.log("caption_translation_configured")
-                let names = await voiceprints.spokenNames()
-                captions.timer?.log("caption_names_loaded")
                 return CaptionStream(
                     provider: provider,
                     languageCode: nil,
-                    hints: names + current.vocabulary.filter { !names.contains($0) }, captions: captions,
+                    hints: current.vocabulary, captions: captions,
                     retainHostedLease: { settings.settings.transcriptionService == .mm2t })
             },
             enqueueRecording: { id, live in
