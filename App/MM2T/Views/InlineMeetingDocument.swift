@@ -14,7 +14,7 @@ struct InlineMeetingDocument: View {
         let source: NSRange
         let display: NSRange
         let caret: Int
-        let font: NSFont
+        var font: NSFont
         let spacingBefore: CGFloat
         let spacingAfter: CGFloat
     }
@@ -63,6 +63,14 @@ struct InlineMeetingDocument: View {
             }
             show(markdown)
         }
+        .onChange(of: Typo.readingSize) { old, new in
+            guard let layout else { return }
+            // Keep the original ranges and the live editing buffer intact.
+            self.layout = MeetingMarkdown.layout(layout.source, style: .onScreen)
+            if let font = edit?.font {
+                edit?.font = NSFontManager.shared.convert(font, toSize: font.pointSize + new - old)
+            }
+        }
         .onChange(of: editable) { if !editable { finish() } }
     }
 
@@ -70,7 +78,7 @@ struct InlineMeetingDocument: View {
 
     private func show(_ source: String) {
         edit = nil
-        layout = MeetingMarkdown.layout(source, style: .meetingDocument)
+        layout = MeetingMarkdown.layout(source, style: .onScreen)
     }
 
     private func replacing(_ edit: Edit, in layout: MeetingMarkdown.Layout, with text: String) -> String {
@@ -103,7 +111,7 @@ struct InlineMeetingDocument: View {
             let source = replacing(edit, in: previous, with: buffer)
             if source != previous.source {
                 if old.source.location >= NSMaxRange(edit.source) { insertion += (buffer as NSString).length - edit.source.length }
-                current = MeetingMarkdown.layout(source, style: .meetingDocument)
+                current = MeetingMarkdown.layout(source, style: .onScreen)
             }
         }
         guard let block = current.blocks.last(where: { $0.source.location <= insertion }) ?? current.blocks.first else { return }
@@ -260,6 +268,7 @@ private struct SourceField: NSViewRepresentable {
     }
 
     func updateNSView(_ view: Editor, context: Context) {
+        if view.font != font { view.font = font }
         view.changed = changed
         view.finish = finish
     }

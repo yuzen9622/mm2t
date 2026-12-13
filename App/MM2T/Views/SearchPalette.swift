@@ -131,7 +131,7 @@ private struct SearchPalette: View {
         return HStack(spacing: 10) {
             Icon("search", size: 17).foregroundStyle(model.query.isEmpty ? Palette.muted : Palette.orange)
             TextField("Search meetings, transcripts and people", text: $model.query)
-                .font(.system(size: 16, weight: .regular, design: .rounded))
+                .font(.system(size: Typo.adjusted(16), weight: .regular, design: .rounded))
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .focusEffectDisabled()
@@ -325,7 +325,7 @@ private struct SearchPalette: View {
                     let name = hit.speaker.flatMap { model.names[$0] }
                     Avatar(name: name ?? "", size: 16).frame(width: 15)
                 }
-                SearchSnippet(hit: hit).frame(height: 26)
+                SearchSnippet(hit: hit).frame(height: Typo.adjusted(26))
                 if let time = hit.time {
                     Text(verbatim: MeetingPresentation.timestamp(time))
                         .font(Typo.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize()

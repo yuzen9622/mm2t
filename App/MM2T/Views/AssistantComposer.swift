@@ -38,7 +38,7 @@ struct AssistantComposerBar: View {
             Icon("input-ai", size: 17)
                 .foregroundStyle(showsPlaceholder ? Palette.muted : Palette.orange)
                 .frame(height: 30)
-            AssistantInput(text: $draft, references: $references, focused: $focused, height: $height, hasMarkedText: $hasMarkedText,
+            AssistantInput(font: InputTextView.inputFont, text: $draft, references: $references, focused: $focused, height: $height, hasMarkedText: $hasMarkedText,
                 live: live, submit: { if canSubmit && !isRunning { submit() } }, leave: leave)
                 .frame(height: height)
                 .padding(.vertical, max(0, (30 - InputTextView.singleLineHeight) / 2))
@@ -75,6 +75,7 @@ struct AssistantComposerBar: View {
 }
 
 private struct AssistantInput: NSViewRepresentable {
+    let font: NSFont
     @Binding var text: String
     @Environment(FilingDragState.self) private var filingDrag
     @Binding var references: Set<MeetingID>
@@ -134,6 +135,7 @@ private struct AssistantInput: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let editor = scroll.documentView as? InputTextView else { return }
+        if editor.font != font { editor.font = font }
         if editor.composed.text != text && !editor.hasMarkedText() { editor.string = text }
         editor.placeholder = placeholder
         editor.needsDisplay = true
@@ -185,7 +187,7 @@ private final class InputTextView: NSTextView {
         typingAttributes = [.font: Self.inputFont, .foregroundColor: NSColor(Palette.text)]
         didChangeText()
     }
-    static var inputFont: NSFont { .systemFont(ofSize: 15).withRoundedDesign }
+    static var inputFont: NSFont { .systemFont(ofSize: Typo.adjusted(15)).withRoundedDesign }
     static var singleLineHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: inputFont)) }
 
     var placeholder = "" {

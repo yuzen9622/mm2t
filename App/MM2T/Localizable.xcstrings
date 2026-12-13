@@ -7312,6 +7312,46 @@
         }
       }
     },
+    "Body Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內文字級"
+          }
+        }
+      }
+    },
+    "Increase Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大文字"
+          }
+        }
+      }
+    },
+    "Decrease Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "縮小文字"
+          }
+        }
+      }
+    },
+    "Actual Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還原預設字級"
+          }
+        }
+      }
+    },
     "Toggle Sidebar" : {
       "localizations" : {
         "zh-Hant" : {

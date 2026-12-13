@@ -16,6 +16,11 @@ struct MainApp: App {
 
         Window(Text("mm2t"), id: WindowID.main) {
             RootGuard(delegate: delegate) { app in MainWindow(app: app) }
+                .background {
+                    // Also accept the unshifted plus key on US keyboards.
+                    Button("Increase Text Size") { TextSize.shared.increase() }
+                        .keyboardShortcut("=").hidden()
+                }
                 .windowSharingNone()
         }
         .windowStyle(.hiddenTitleBar)
@@ -35,6 +40,19 @@ struct MainApp: App {
                 }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .disabled(delegate.app?.showsSetup ?? true)
+            }
+            CommandGroup(after: .sidebar) {
+                let size = TextSize.shared
+                Divider()
+                Button("Increase Text Size") { size.increase() }
+                    .keyboardShortcut("+")
+                    .disabled(!size.canIncrease)
+                Button("Decrease Text Size") { size.decrease() }
+                    .keyboardShortcut("-")
+                    .disabled(!size.canDecrease)
+                Button("Actual Text Size") { size.reset() }
+                    .keyboardShortcut("0")
+                    .disabled(size.offset == 0)
             }
             CommandGroup(after: .textEditing) {
                 Button("Search…") { MainNavigation.shared.searchOpen.toggle() }
@@ -56,7 +74,9 @@ struct RootGuard<Content: View>: View {
 
     var body: some View {
         if let app = delegate.app {
-            content(app).liveLanguage()
+            content(app)
+                .font(.system(size: Typo.adjusted(NSFont.systemFontSize)))
+                .liveLanguage()
         } else {
             ContentUnavailableView {
                 Label("mm2t could not start", systemImage: "exclamationmark.triangle")

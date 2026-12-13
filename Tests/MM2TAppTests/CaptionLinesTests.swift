@@ -86,6 +86,14 @@ import Testing
         }
     }
 
+    @Test func largerCaptionsReflowWithoutLosingText() {
+        let text = String(repeating: "即時字幕", count: 30)
+        let larger = CaptionLineBreaker(width: breaker.width, fontSize: 26)
+        let counts = larger.counts(text)
+        #expect(counts.count > breaker.counts(text).count)
+        #expect(counts.reduce(0, +) == text.count)
+    }
+
     @Test func japaneseWrapsBetweenCharactersWithinTheWidth() {
         let japanese = "来週の会議では予算の見直しについてもう一度話し合いましょう。資料は金曜日までに共有してください。音声認識の遅延も、デモの前に必ず下げる必要があります。"
         let wrapped = lines(japanese)

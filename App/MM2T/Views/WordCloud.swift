@@ -28,7 +28,7 @@ struct WordCloud: View {
         var placed: [PlacedWord] = []
         for (rank, term) in terms.enumerated() {
             let weight = (Double(term.count) / peak).squareRoot()
-            let base = NSFont.systemFont(ofSize: 12 + 40 * weight, weight: weight > 0.5 ? .semibold : .medium)
+            let base = NSFont.systemFont(ofSize: Typo.adjusted(12 + 40 * weight), weight: weight > 0.5 ? .semibold : .medium)
             let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: base.pointSize) } ?? base
             let measured = (term.term as NSString).size(withAttributes: [.font: font])
             let textSize = CGSize(width: ceil(measured.width), height: ceil(measured.height))

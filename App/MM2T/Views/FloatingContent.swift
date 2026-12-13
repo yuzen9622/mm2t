@@ -353,7 +353,7 @@ struct EndingSoon: View {
                 let left = max(1, Int(deadline.timeIntervalSince(context.date).rounded(.up)))
                 HStack(spacing: 8) {
                     Text(verbatim: "\(left)")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.system(size: Typo.adjusted(13), weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText(countsDown: true))
                         .frame(width: 24, height: 24)
