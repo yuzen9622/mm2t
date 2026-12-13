@@ -212,6 +212,11 @@ public actor LiveRecordingProcessor {
         var result: [CaptionVoice] = []
         for turn in turns {
             try Task.checkCancellation()
+            if let cached = turnOwners[turn.id],
+               cached.sourceKey != turn.source || cached.range.overlap(with: turn.range) <= 0 {
+                turnOwners[turn.id] = nil
+                recheckAt[turn.id] = nil
+            }
             let target = recheckAt[turn.id] ?? 2
             let start = turn.range.start
             let recorded = Double(available) / 16_000 - start
@@ -266,12 +271,13 @@ public actor LiveRecordingProcessor {
                     if let reference {
                         owner = reference
                     } else {
-                        owner = await identify(turn, vector: vector, track: track, pipeline: pipeline, matchedUser: direct)
+                        owner = await identify(turn, vector: vector, pipeline: pipeline, matchedUser: direct)
                     }
                     if matched, let old = turnOwners[turn.id] {
                         samples.removeAll { $0.owner.range == old.range && $0.owner.appearance == old.appearance && old.range.start == start }
                     }
-                    turnOwners[turn.id] = owner
+                    turnOwners[turn.id] = CaptionVoice(range: turn.range, speaker: owner.speaker,
+                                                      appearance: owner.appearance, sourceKey: turn.source)
                     if case .me = owner.speaker { recheckAt[turn.id] = nil }
                     if case .person = owner.speaker { recheckAt[turn.id] = nil }
                 }
@@ -292,7 +298,7 @@ public actor LiveRecordingProcessor {
         return result
     }
 
-    private func identify(_ turn: LiveCaptions.Turn, vector: Embedding?, track: Track,
+    private func identify(_ turn: LiveCaptions.Turn, vector: Embedding?,
                           pipeline: MeetingProcessingPipeline, matchedUser: Bool) async -> CaptionVoice {
         if let vector, matchedUser {
             let portrait = await pipeline.voiceprints.user().map { SpeakerAppearance(person: $0.id, portraitID: $0.portraitID) }
@@ -320,7 +326,7 @@ public actor LiveRecordingProcessor {
             // carry a name across a short reply if that label was ambiguous.
             let candidates = samples.filter { $0.source == turn.source }
             if let previous = candidates.last, candidates.allSatisfy({ $0.owner.appearance == previous.owner.appearance }),
-               previous.owner.speaker != .me || track == .me {
+               previous.owner.speaker != .me {
                 return previous.owner
             }
         }

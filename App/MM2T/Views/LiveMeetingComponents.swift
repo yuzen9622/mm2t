@@ -5,42 +5,16 @@ import SwiftUI
 struct LiveBubbleList: View {
     let bubbles: [LiveTranscript.Bubble]
     let width: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var displayed: [LiveTranscript.Bubble]?
-    @State private var moving = false
-
     var body: some View {
-        let rows = displayed ?? bubbles
+        let rows = bubbles
         VStack(spacing: 0) {
-            ForEach(rows.indices, id: \.self) { index in
-                let row = rows[index]
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 let above = index > 0 && row.sameSpeaker(as: rows[index - 1])
                 let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1])
                 LiveBubble(speaker: row.speaker, speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
                            translation: row.translation, width: width, joinsAbove: above, joinsBelow: below)
                     .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
-                    .transition(.opacity)
             }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: rows.count)
-        .onChange(of: bubbles, initial: true) { old, new in
-            guard !moving else { return }
-            if !reduceMotion, let flight = LiveTranscript.attributionTransition(from: old, to: new) {
-                displayed = flight
-                moving = true
-            } else {
-                displayed = new
-            }
-        }
-        .task(id: moving && !reduceMotion) {
-            guard moving else { return }
-            if !reduceMotion {
-                do { try await Task.sleep(for: .seconds(0.42)) } catch { return }
-            }
-            moving = false
-        }
-        .onChange(of: moving) { _, active in
-            if !active { displayed = bubbles }
         }
     }
 }
