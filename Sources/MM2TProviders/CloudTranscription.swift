@@ -1,6 +1,25 @@
 import Foundation
 import MM2TCore
 
+/// Soniox rejects the whole job above 8,000 context tokens. Keep complete terms,
+/// using UTF-8 bytes as a conservative budget when no provider tokenizer is available.
+enum SonioxContext {
+    static func make(terms: [String], previous: String? = nil) -> [String: Any] {
+        var remaining = 7900
+        var kept: [String] = []
+        for term in terms {
+            let size = term.utf8.count + 3
+            guard size <= remaining else { continue }
+            kept.append(term)
+            remaining -= size
+        }
+        var context: [String: Any] = [:]
+        if !kept.isEmpty { context["terms"] = kept }
+        if let previous, previous.utf8.count <= remaining { context["text"] = previous }
+        return context
+    }
+}
+
 public struct CloudTranscription: TranscriptionProvider {
     let endpoint: CloudEndpoint
     let key: Secret
@@ -79,8 +98,16 @@ public struct CloudTranscription: TranscriptionProvider {
             }
             let phrases = hints + [TranscriptionContext.current?.previousText].compactMap { $0 }
             if !phrases.isEmpty {
+                var remaining = 10_000
                 let limit = endpoint.model == "MAI-Transcribe-2" ? 200 : phrases.count
-                definition["phraseList"] = ["phrases": Array(phrases.prefix(limit))]
+                let selected = phrases.prefix(limit).filter { phrase in
+                    guard endpoint.model == "MAI-Transcribe-2.5" else { return true }
+                    let words = phrase.split(whereSeparator: \.isWhitespace).count
+                    guard words <= remaining else { return false }
+                    remaining -= words
+                    return true
+                }
+                if !selected.isEmpty { definition["phraseList"] = ["phrases": selected] }
             }
             form.add("definition", String(decoding: try JSONSerialization.data(withJSONObject: definition), as: UTF8.self))
             form.addFile("audio", filename: file.filename, mimeType: file.mimeType, data: file.data)
@@ -144,9 +171,7 @@ public struct CloudTranscription: TranscriptionProvider {
         do {
             var config: [String: Any] = ["file_id": uploaded.id, "model": endpoint.model, "enable_speaker_diarization": speakers]
             if let code = language.code { config["language_hints"] = [code] }
-            var context: [String: Any] = [:]
-            if !hints.isEmpty { context["terms"] = hints }
-            if let previous = TranscriptionContext.current?.previousText { context["text"] = previous }
+            let context = SonioxContext.make(terms: hints, previous: TranscriptionContext.current?.previousText)
             if !context.isEmpty { config["context"] = context }
             let job: Resource = try decode(await send("POST", jobs, type: "application/json", body: JSONSerialization.data(withJSONObject: config)))
             let url = jobs.appending(component: job.id)
