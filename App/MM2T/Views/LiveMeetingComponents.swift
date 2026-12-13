@@ -51,55 +51,81 @@ struct LiveBubble: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            if !mine {
-                if joinsAbove {
-                    Color.clear.frame(width: 28, height: 0)
-                } else if speaker != nil {
-                    badge
-                } else {
-                    Image(systemName: "waveform").font(.system(size: 17, weight: .light))
-                        .foregroundStyle(Palette.secondary).frame(width: 28, height: 28)
-                        .background(Palette.tonal, in: Circle()).accessibilityHidden(true)
-                        .modifier(RecognitionPulse(active: !reduceMotion))
+        TranscriptBubble(mine: mine, width: width, joinsAbove: joinsAbove, joinsBelow: joinsBelow) {
+            if speaker != nil {
+                badge
+            } else {
+                Image(systemName: "waveform").font(.system(size: 17, weight: .light))
+                    .foregroundStyle(Palette.secondary).frame(width: 28, height: 28)
+                    .background(Palette.tonal, in: Circle()).accessibilityHidden(true)
+                    .modifier(RecognitionPulse(active: !reduceMotion))
+            }
+        } header: {
+            Text(verbatim: name)
+                .modifier(RecognitionPulse(active: speaker == nil && !reduceMotion))
+                .id(name)
+        } content: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: text).italic(speaker == nil)
+                    .foregroundStyle(speaker == nil ? Palette.secondary : Palette.text)
+                    .contentTransition(.identity)
+                if let translation {
+                    Text(verbatim: translation).foregroundStyle(Palette.secondary)
+                        .padding(.top, 8)
+                        .overlay(alignment: .topLeading) { Rectangle().fill(Palette.selected).frame(height: 1) }
                 }
             }
-            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
-                if !joinsAbove {
-                    Text(verbatim: name).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
-                        .modifier(RecognitionPulse(active: speaker == nil && !reduceMotion))
-                        .id(name)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: text).italic(speaker == nil)
-                        .foregroundStyle(speaker == nil ? Palette.secondary : Palette.text)
-                        .contentTransition(.identity)
-                    if let translation {
-                        Text(verbatim: translation).foregroundStyle(Palette.secondary)
-                            .padding(.top, 8)
-                            .overlay(alignment: .topLeading) { Rectangle().fill(Palette.selected).frame(height: 1) }
-                    }
-                }
-                .font(Typo.body).lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 13).padding(.vertical, 10)
-                .background(mine ? Palette.field : Palette.card, in: UnevenRoundedRectangle(
-                    topLeadingRadius: !mine && joinsAbove ? 4 : 18,
-                    bottomLeadingRadius: !mine && joinsBelow ? 4 : 18,
-                    bottomTrailingRadius: mine && joinsBelow ? 4 : 18,
-                    topTrailingRadius: mine && joinsAbove ? 4 : 18
-                ))
-                .textSelection(.enabled)
-            }
-            .frame(maxWidth: min(740, width * 0.76), alignment: mine ? .trailing : .leading)
-            if mine {
-                if joinsAbove { Color.clear.frame(width: 28, height: 0) } else { badge }
-            }
+            .textSelection(.enabled)
+        } controls: {
+            EmptyView()
         }
-        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.42), value: mine)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: mine)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [name, text, translation].compactMap { $0 }.joined(separator: "\n")))
+    }
+}
+
+struct TranscriptBubble<Badge: View, Header: View, Content: View, Controls: View>: View {
+    let mine: Bool
+    let width: CGFloat
+    let joinsAbove: Bool
+    let joinsBelow: Bool
+    var fill: Color? = nil
+    @ViewBuilder let badge: Badge
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: Content
+    @ViewBuilder let controls: Controls
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            if !mine { avatar }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+                if !joinsAbove {
+                    header.font(Typo.captionStrong).foregroundStyle(Palette.secondary)
+                }
+                HStack(spacing: 8) {
+                    if mine { controls }
+                    content
+                        .font(Typo.body).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 13).padding(.vertical, 10)
+                        .background(fill ?? (mine ? Palette.field : Palette.card), in: UnevenRoundedRectangle(
+                            topLeadingRadius: !mine && joinsAbove ? 4 : 18,
+                            bottomLeadingRadius: !mine && joinsBelow ? 4 : 18,
+                            bottomTrailingRadius: mine && joinsBelow ? 4 : 18,
+                            topTrailingRadius: mine && joinsAbove ? 4 : 18
+                        ))
+                    if !mine { controls }
+                }
+                .frame(maxWidth: min(740, width * 0.76), alignment: mine ? .trailing : .leading)
+            }
+            if mine { avatar }
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+    }
+
+    @ViewBuilder private var avatar: some View {
+        if joinsAbove { Color.clear.frame(width: 28, height: 0) } else { badge }
     }
 }
 
