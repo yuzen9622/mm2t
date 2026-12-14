@@ -42,7 +42,8 @@ private struct MCPConnectionsSheet: View {
     @State private var pending: MCPConnections.Grant?
     @State private var working = false
     @State private var setupFailed = false
-    @State private var copied = false
+    private enum CopyKind { case prompt, command }
+    @State private var copied: CopyKind?
     @State private var resetCopy: Task<Void, Never>?
     @State private var installed = [MCPClient: UUID]()
     @State private var highlighted: MCPClient?
@@ -87,7 +88,13 @@ private struct MCPConnectionsSheet: View {
                 PillButton("Close", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
                 if !managing {
-                    PillButton(copied ? "Copied" : "Copy setup prompt", icon: copied ? "check" : "copy",
+                    if client != nil {
+                        PillButton(copied == .command ? "Copied" : "Copy command", icon: copied == .command ? "check" : "command",
+                                   minWidth: 108) { start(installation: nil, copy: .command) }
+                            .motion(Motion.touch, value: copied)
+                            .disabled(scanning)
+                    }
+                    PillButton(copied == .prompt ? "Copied" : "Copy setup prompt", icon: copied == .prompt ? "check" : "copy",
                                kind: direct == nil ? .primary : .ghost, minWidth: 118) {
                         start(installation: nil)
                     }
@@ -120,7 +127,7 @@ private struct MCPConnectionsSheet: View {
                     if !model.failed {
                         MCPBridge.remove(id: grant.id, fixture: fixture)
                         installed = installed.filter { $0.value != grant.id }
-                        copied = false
+                        copied = nil
                         if model.grants.isEmpty { managing = false }
                     }
                 }
@@ -144,7 +151,7 @@ private struct MCPConnectionsSheet: View {
                             if !selected {
                                 client = item.id
                                 setupFailed = false
-                                copied = false
+                                copied = nil
                             }
                         } label: {
                             HStack(spacing: 8) {
@@ -192,7 +199,7 @@ private struct MCPConnectionsSheet: View {
         }.frame(height: min(CGFloat(model.grants.count) * 56, 218))
     }
 
-    private func start(installation: MCPClient.Installation?) {
+    private func start(installation: MCPClient.Installation?, copy: CopyKind = .prompt) {
         guard !working, !scanning, let executable = Bundle.main.executableURL else { return }
         working = true
         setupFailed = false
@@ -212,14 +219,21 @@ private struct MCPConnectionsSheet: View {
                     guard await server.install(installation, fixture: fixture) else { throw CancellationError() }
                     installed[installation.id] = id
                 } else {
+                    let text: String
+                    switch copy {
+                    case .prompt: text = server.prompt
+                    case .command:
+                        guard let command = client?.shellCommand(server) else { throw CocoaError(.fileWriteInvalidFileName) }
+                        text = command
+                    }
                     let board = NSPasteboard.general
                     board.clearContents()
-                    guard board.setString(server.prompt, forType: .string) else { throw CocoaError(.fileWriteUnknown) }
+                    guard board.setString(text, forType: .string) else { throw CocoaError(.fileWriteUnknown) }
                     resetCopy?.cancel()
-                    copied = true
+                    copied = copy
                     resetCopy = Task {
                         do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                        copied = false
+                        copied = nil
                     }
                 }
             } catch {

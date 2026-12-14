@@ -168,6 +168,22 @@ import Testing
         }
     }
 
+    @Test func copyableCommandUsesTheSameArgumentsAndQuotesShellMetacharacters() throws {
+        let id = UUID()
+        let path = "/Test App/Sam's $(echo injected); mm2t"
+        let server = MCPSetup(executable: URL(filePath: path), id: id)
+        for client in MCPClient.allCases {
+            let command = try #require(client.shellCommand(server))
+            #expect(!command.contains("mm2t_agent_") && !command.contains("Authorization"))
+            #expect(command.contains("'/Test App/Sam'\\''s $(echo injected); mm2t'"))
+            #expect(!command.contains("\n"))
+        }
+        let simple = MCPSetup(executable: URL(filePath: "/Applications/mm2t.app/Contents/MacOS/mm2t"), id: id)
+        #expect(MCPClient.claude.shellCommand(simple) ==
+            "claude mcp add --transport stdio --scope user \(simple.name) -- \(simple.command) mm2t-mcp \(id.uuidString.lowercased())")
+        #expect(MCPClient.codex.shellCommand(MCPSetup(executable: URL(filePath: "/Mac\nApp"), id: id)) == nil)
+    }
+
     @Test func clientSetupDoesNotRequireBearerInPromptOrArguments() {
         let id = UUID()
         let server = MCPSetup(executable: URL(filePath: "/Test App/mm2t"), id: id)

@@ -73,11 +73,30 @@ public enum MCPClient: String, CaseIterable, Sendable {
         } catch { return false }
     }
 
+    /// Mirror direct installation, keeping the grant secret in the signed Mac app.
+    /// Quote each word independently for the user's interactive zsh or bash.
+    public func shellCommand(_ server: MCPSetup) -> String? {
+        let executable = switch self {
+        case .codex: "codex"
+        case .claude: "claude"
+        case .hermes: "hermes"
+        case .agy: "agy"
+        }
+        let words = [executable] + arguments(server)
+        guard !words.contains(where: { $0.rangeOfCharacter(from: .newlines) != nil }) else { return nil }
+        return words.map { word in
+            if !word.isEmpty && word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_./".contains($0)) }) {
+                return word
+            }
+            return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }.joined(separator: " ")
+    }
+
     public func arguments(_ server: MCPSetup) -> [String] {
         let command = [server.command] + server.args
         switch self {
         case .codex: return ["mcp", "add", server.name, "--"] + command
-        case .claude: return ["mcp", "add", "--scope", "user", "--transport", "stdio", server.name, "--"] + command
+        case .claude: return ["mcp", "add", "--transport", "stdio", "--scope", "user", server.name, "--"] + command
         case .agy: return ["mcp", "add", server.name, "--"] + command
         case .hermes:
             return ["mcp", "add", server.name, "--command", server.command, "--args"] + server.args

@@ -46,7 +46,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連線或複製提示詞後，助理可讀寫所有會議、共享空間與行事曆，控制錄音、派遣 Mbot 並在會議中公開發言。"
+            "value" : "連線或複製指令、提示詞後，助理可讀寫所有會議、共享空間與行事曆，控制錄音、派遣 Mbot 並在會議中公開發言。"
           }
         }
       }
@@ -167,6 +167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連結行事曆後，這裡會顯示 Google Meet 和 Teams 會議。"
+          }
+        }
+      }
+    },
+    "Copy command" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製指令"
           }
         }
       }
