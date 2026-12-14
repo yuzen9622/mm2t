@@ -14,8 +14,7 @@ import Testing
         var handled: [String] = []
     }
 
-    @Test(.enabled(if: api != nil && email != nil), .timeLimit(.minutes(3)))
-    func relaysAgentCommandsThroughTheLiveBackend() async throws {
+    private func signIn() async throws -> (CollabService, String) {
         let api = try #require(Self.api), email = try #require(Self.email)
         var request = URLRequest(url: api.appending(path: "v1/auth/dev"))
         request.httpMethod = "POST"
@@ -33,6 +32,58 @@ import Testing
         let service = CollabService(baseURL: api, load: { secret }, save: { _ in })
         let owner = try #require(user["id"] as? String)
 
+        return (service, owner)
+    }
+
+    @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_AUDIO_ID"] != nil))
+    func savesARecordedMeetingFromTheLiveBackend() async throws {
+        let (service, owner) = try await signIn()
+        let id = try #require(ProcessInfo.processInfo.environment["MBOT_AUDIO_ID"])
+        let model = MbotAttendances(http: service, owner: { owner })
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".webm")
+        defer { try? FileManager.default.removeItem(at: file) }
+        await model.saveAudio(id, to: file)
+        #expect(model.error == nil)
+        let bytes = try Data(contentsOf: file)
+        #expect(bytes.starts(with: [0x1a, 0x45, 0xdf, 0xa3]))
+        await model.saveAudio(UUID().uuidString, to: file)
+        #expect(model.error != nil)
+        let unchanged = try Data(contentsOf: file)
+        #expect(unchanged == bytes)
+    }
+
+    @Test(.enabled(if: api != nil && email != nil))
+    func scheduleAndCancelFollowUpThroughTheLiveBackend() async throws {
+        let (service, owner) = try await signIn()
+        let model = MbotAttendances(http: service, owner: { owner })
+        let date = Date(timeIntervalSinceNow: 7200)
+        let link = "https://meet.google.com/sch-test-abc"
+        let job = "整理會後決議"
+        let scheduled = await model.dispatch(url: link, instructions: "", afterMeeting: job, joinAt: date)
+        try #require(scheduled)
+        let item = try #require(model.items.first { $0.live && $0.meetingUrl == link })
+        #expect(item.status == "scheduled")
+        let time = try #require(item.scheduledDate)
+        #expect(abs(time.timeIntervalSince(date)) < 1)
+        let repeated = await model.dispatch(url: link, instructions: "", afterMeeting: job, joinAt: date)
+        #expect(repeated)
+        #expect(model.items.filter { $0.live && $0.meetingUrl == link }.count == 1)
+        #expect(model.followUps.filter { $0.attendanceId == item.id }.map(\.instructions) == [job])
+        let conflict = await model.dispatch(url: link, instructions: "", afterMeeting: "另一個任務", joinAt: date)
+        #expect(!conflict)
+        await model.refresh()
+        #expect(model.error != nil)
+        await model.leave(item.id)
+        #expect(model.error == nil)
+        #expect(model.items.first { $0.id == item.id }?.status == "cancelled")
+        #expect(model.followUps.first { $0.attendanceId == item.id }?.status == "cancelled")
+        let zoom = await model.dispatch(url: "https://zoom.us/j/1234567890", instructions: "")
+        #expect(!zoom && model.error != nil)
+    }
+
+    @Test(.enabled(if: api != nil && email != nil), .timeLimit(.minutes(3)))
+    func relaysAgentCommandsThroughTheLiveBackend() async throws {
+        let (service, owner) = try await signIn()
         let log = Log()
         let handlers = MacCommandHandlers(
             recordingStart: { title in log.handled.append("recording_start:\(title ?? "")"); return ["recording": .bool(true)] },

@@ -6792,12 +6792,12 @@
         }
       }
     },
-    "Paste a Google Meet, Zoom or Microsoft Teams meeting link." : {
+    "Paste a Google Meet or Microsoft Teams meeting link." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請貼上 Google Meet、Zoom 或 Microsoft Teams 的會議連結。"
+            "value" : "請貼上 Google Meet 或 Microsoft Teams 的會議連結。"
           }
         }
       }
@@ -6862,12 +6862,12 @@
         }
       }
     },
-    "What should it do? (optional)" : {
+    "In-meeting instructions (public, optional)" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要它做什麼？（選填）"
+            "value" : "會中交辦（公開，選填）"
           }
         }
       }
@@ -6878,6 +6878,196 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "mm2t 無法完成這項操作，請再試一次。"
+          }
+        }
+      }
+    },
+    "After the meeting (optional)" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會後交辦，例如整理決議和待辦（選填）"
+          }
+        }
+      }
+    },
+    "Schedule" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排程"
+          }
+        }
+      }
+    },
+    "Join at" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入會時間"
+          }
+        }
+      }
+    },
+    "Mbot records audio, captions and chat. In-meeting instructions appear in chat. Follow-up results stay in mm2t." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mbot 會錄音並記錄字幕與聊天。會中交辦會公開在聊天室，會後成果可在 mm2t 查看。"
+          }
+        }
+      }
+    },
+    "Follow-up ready" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會後成果"
+          }
+        }
+      }
+    },
+    "Follow-up failed" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會後任務失敗"
+          }
+        }
+      }
+    },
+    "Waiting for meeting to end" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待散會"
+          }
+        }
+      }
+    },
+    "Preparing follow-up" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在整理會後成果"
+          }
+        }
+      }
+    },
+    "Zoom requires authorization for Mbot to join." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mbot 需取得 Zoom 授權才能入會。"
+          }
+        }
+      }
+    },
+    "Admission timed out" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等候放行逾時"
+          }
+        }
+      }
+    },
+    "Could not announce recording. Mbot left." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法發送錄音公告，Mbot 已離開。"
+          }
+        }
+      }
+    },
+    "A different follow-up is already scheduled for this meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議已有其他會後交辦。"
+          }
+        }
+      }
+    },
+    "No chat or captions yet." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前沒有聊天或字幕。"
+          }
+        }
+      }
+    },
+    "Could not save the meeting audio." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存會議原音。"
+          }
+        }
+      }
+    },
+    "No recording is available for this meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場會議沒有可供下載的錄音。"
+          }
+        }
+      }
+    },
+    "Based on chat and platform captions. Check the recording if the spoken language was misidentified." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成果依據聊天室與平台字幕整理。若字幕語言與發言不符，請核對原音。"
+          }
+        }
+      }
+    },
+    "Platform captions" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平台字幕"
+          }
+        }
+      }
+    },
+    "Save audio" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存原音"
+          }
+        }
+      }
+    },
+    "Chat and captions" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天與字幕"
           }
         }
       }

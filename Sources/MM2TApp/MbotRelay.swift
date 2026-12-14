@@ -422,16 +422,56 @@ extension AppController {
         public let platform: String
         public let meetingUrl: String
         public let botName: String
+        public let executor: String?
         public let status: String
         public let reason: String?
         public let capture: String
         public let roomUrl: String?
+        public let joinAt: String?
+        public var scheduledDate: Date? {
+            guard let joinAt else { return nil }
+            let format = ISO8601DateFormatter()
+            format.formatOptions.insert(.withFractionalSeconds)
+            return format.date(from: joinAt) ?? ISO8601DateFormatter().date(from: joinAt)
+        }
         public var id: String { attendanceId }
         public var live: Bool { ["scheduled", "joining", "waiting_admission", "in_call"].contains(status) }
     }
 
+    public struct Entry: Decodable, Identifiable, Sendable {
+        public let seq: Int
+        public let kind: String
+        public let sender: String
+        public let text: String
+        public let at: String
+        public var id: Int { seq }
+        public var date: Date? {
+            (try? Date(at, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(at, strategy: .iso8601))
+        }
+    }
+
+    public func entries(for id: String, after: Int) async -> [Entry]? {
+        let query = [URLQueryItem(name: "after", value: String(after))]
+        let page: History? = await call("GET", ["mbot", "attendances", id], nil, query: query)
+        return page?.events
+    }
+
+    public struct FollowUp: Decodable, Identifiable, Sendable {
+        public let taskId: String
+        public let attendanceId: String
+        public let instructions: String
+        public let status: String
+        public let result: String?
+        public var id: String { taskId }
+    }
+
     public private(set) var items: [Attendance] = []
-    public private(set) var error: String?
+    public private(set) var followUps: [FollowUp] = []
+    private var refreshing = false
+    private var pending: (dispatch: Dispatch, id: String)?
+    private var actionError: String?
+    private var refreshError: String?
+    public var error: String? { actionError ?? refreshError }
     public private(set) var busy = false
     @ObservationIgnored private let http: any MbotHTTP
     @ObservationIgnored private let owner: () -> String?
@@ -442,18 +482,63 @@ extension AppController {
     }
 
     public func refresh() async {
-        guard let page: Page = await call("GET", ["mbot", "attendances"], nil) else { return }
+        guard let current = owner() else {
+            items = []
+            followUps = []
+            pending = nil
+            return
+        }
+        guard !refreshing, !busy else { return }
+        refreshing = true
+        defer { refreshing = false }
+        guard let page: Page = await call("GET", ["mbot", "attendances"], nil), owner() == current else { return }
         items = page.attendances
+        guard let tasks: Tasks = await call("GET", ["mbot", "tasks"], nil), owner() == current else { return }
+        followUps = tasks.tasks
+        refreshError = nil
     }
 
     /// Returns true once the backend accepted the meeting link.
     @discardableResult
-    public func dispatch(url: String, instructions: String) async -> Bool {
+    public func dispatch(url: String, instructions: String, afterMeeting: String = "", joinAt: Date? = nil) async -> Bool {
+        guard !busy else { return false }
         let text = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body = try? JSONEncoder().encode(Dispatch(meetingUrl: url.trimmingCharacters(in: .whitespacesAndNewlines), instructions: text.isEmpty ? nil : text))
+        let job = afterMeeting.trimmingCharacters(in: .whitespacesAndNewlines)
+        let link = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let host = URL(string: link)?.host?.lowercased(), host == "zoom.us" || host.hasSuffix(".zoom.us") {
+            actionError = Self.message("zoom_authorization_required")
+            return false
+        }
+        var dispatch = Dispatch(meetingUrl: link, instructions: text.isEmpty ? nil : text, afterMeeting: job.isEmpty ? nil : job,
+                                joinAt: joinAt.map { ISO8601DateFormatter().string(from: $0) })
+        let id = pending.flatMap { $0.dispatch == dispatch ? $0.id : nil } ?? UUID().uuidString
+        pending = (dispatch, id)
+        dispatch.requestId = id
+        let body = try? JSONEncoder().encode(dispatch)
         guard let _: Attendance = await call("POST", ["mbot", "attendances"], body) else { return false }
+        pending = nil
         await refresh()
         return true
+    }
+
+    public func saveAudio(_ id: String, to url: URL) async {
+        guard !busy, let user = owner() else { return }
+        busy = true
+        defer { busy = false }
+        actionError = nil
+        do {
+            let (audio, status) = try await http.mbotRequest("GET", path: ["mbot", "attendances", id, "audio"],
+                                                             query: [], body: nil, owner: user)
+            guard user == owner() else { return }
+            guard status == 200, !audio.isEmpty else {
+                actionError = status == 404 ? String(localized: "No recording is available for this meeting.")
+                    : String(localized: "Could not save the meeting audio.")
+                return
+            }
+            try await Task.detached(priority: .userInitiated) { try audio.write(to: url, options: .atomic) }.value
+        } catch {
+            actionError = String(localized: "Could not save the meeting audio.")
+        }
     }
 
     public func leave(_ id: String) async {
@@ -467,35 +552,49 @@ extension AppController {
         await refresh()
     }
 
-    private func call<T: Decodable>(_ method: String, _ path: [String], _ body: Data?) async -> T? {
-        guard let owner = owner() else { error = String(localized: "Sign in to send your Mbot."); return nil }
-        busy = true
-        defer { busy = false }
+    private func call<T: Decodable>(_ method: String, _ path: [String], _ body: Data?, query: [URLQueryItem] = []) async -> T? {
+        func fail(_ message: String) {
+            if method == "GET" { refreshError = message } else { actionError = message }
+        }
+        guard let owner = owner() else { fail(String(localized: "Sign in to send your Mbot.")); return nil }
+        if method != "GET" { busy = true }
+        defer { if method != "GET" { busy = false } }
         do {
-            let (data, status) = try await http.mbotRequest(method, path: path, query: [], body: body, owner: owner)
+            let (data, status) = try await http.mbotRequest(method, path: path, query: query, body: body, owner: owner)
             guard (200..<300).contains(status) else {
                 let code = (try? JSONDecoder().decode(Failure.self, from: data))?.error
-                error = Self.message(code)
+                fail(Self.message(code))
                 return nil
             }
-            error = nil
+            guard self.owner() == owner else { return nil }
+            if method != "GET" { actionError = nil }
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            self.error = String(localized: "Can't reach mm2t. Check your connection.")
+            fail(String(localized: "Can't reach mm2t. Check your connection."))
             return nil
         }
     }
 
     private static func message(_ code: String?) -> String {
         switch code {
-        case "unsupported_meeting_url": String(localized: "Paste a Google Meet, Zoom or Microsoft Teams meeting link.")
+        case "zoom_authorization_required": String(localized: "Zoom requires authorization for Mbot to join.")
+        case "unsupported_meeting_url": String(localized: "Paste a Google Meet or Microsoft Teams meeting link.")
+        case "request_conflict": String(localized: "A different follow-up is already scheduled for this meeting.")
         case "meeting_ended": String(localized: "This Mbot has already left the meeting.")
         default: String(localized: "mm2t couldn't do that. Try again.")
         }
     }
 
     private struct Page: Decodable { let attendances: [Attendance] }
-    private struct Dispatch: Encodable { let meetingUrl: String; let instructions: String? }
+    private struct History: Decodable { let events: [Entry] }
+    private struct Tasks: Decodable { let tasks: [FollowUp] }
+    private struct Dispatch: Encodable, Equatable {
+        let meetingUrl: String
+        let instructions: String?
+        let afterMeeting: String?
+        let joinAt: String?
+        var requestId: String?
+    }
     private struct Failure: Decodable { let error: String }
 }
 

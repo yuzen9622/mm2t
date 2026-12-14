@@ -4,6 +4,13 @@ import Foundation
 import Testing
 
 @MainActor @Suite struct MbotRelayTests {
+    @Test func readsTheFullEventTimestampIncludingItsTimeZone() throws {
+        let data = Data(#"{"seq":7,"kind":"chat","sender":"A","text":"Mbot","at":"2026-12-14T09:42:57.942Z"}"#.utf8)
+        let entry = try JSONDecoder().decode(MbotAttendances.Entry.self, from: data)
+        let date = try #require(entry.date)
+        #expect(abs(date.timeIntervalSince1970 - 1797241377.942) < 0.001)
+    }
+
     private struct Sent: Sendable { let path: [String]; let body: Data }
     private struct Report {
         let path: [String]
