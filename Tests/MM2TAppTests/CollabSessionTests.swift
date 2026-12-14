@@ -43,6 +43,36 @@ import Testing
         #expect(account.avatar == nil)
     }
 
+    @Test func avatarSurvivesTokenRefreshWithoutPhotoUntilProfileRemovesIt() async throws {
+        let fixture = try await Fixture()
+        CollabBackend.avatarPath.set("photo")
+        let account = fixture.newAccount()
+        account.observeSignIn()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        let photo = try #require(account.avatar)
+
+        try await account.service.refresh()
+        try #require(await waitForCollabEvent { account.user?.name == "Renamed" })
+        #expect(account.avatar === photo)
+        #expect(CollabBackend.requests.get.filter { $0 == "/photo" }.count == 1)
+
+        CollabBackend.avatarPath.set(nil)
+        await account.refreshProfile()
+        #expect(account.avatar == nil)
+    }
+
+    @Test func accountSwitchDoesNotCarryOverAvatarWhenProfileIsUnavailable() async throws {
+        let fixture = try await Fixture()
+        CollabBackend.avatarPath.set("photo")
+        let account = fixture.newAccount()
+        account.observeSignIn()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        CollabBackend.profileUnavailable.set(true)
+        try await account.completeSignIn(code: "other", verifier: Fixture.verifier)
+        #expect(account.user?.id == "other")
+        #expect(account.avatar == nil)
+    }
+
     @Test func avatarRetriesOnProfileRefreshAndClearsWhenRemoved() async throws {
         let fixture = try await Fixture()
         let account = fixture.account
@@ -1586,6 +1616,9 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
             let id = exchange["code"] == "other" ? "other" : "test"
             Self.expired.set(false)
             response = (200, Data("{\"accessToken\":\"\(id)-access\",\"refreshToken\":\"\(id)-refresh\",\"user\":\(identity(id))}".utf8))
+        case "/v1/auth/refresh":
+            let renamed = user.replacingOccurrences(of: "Host", with: "Renamed")
+            response = (200, Data(#"{"accessToken":"renewed","refreshToken":"next","user":\#(renamed)}"#.utf8))
         case "/photo":
             #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
             let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!

@@ -156,7 +156,7 @@ public actor CollabService {
     private struct Login: Decodable, Sendable {
         let accessToken: String
         let refreshToken: String
-        let user: CollabUser
+        var user: CollabUser
         var tokens: Tokens { Tokens(accessToken: accessToken, refreshToken: refreshToken) }
     }
 
@@ -389,10 +389,12 @@ public actor CollabService {
             defer { if version == generation { refreshing = nil } }
             do {
                 let request = try Request(post: ["auth", "refresh"], body: ["refreshToken": current.refreshToken])
-                let login = try await decode(Login.self, from: request)
+                var login = try await decode(Login.self, from: request)
                 guard version == generation, signedInUser == nil || signedInUser?.id == login.user.id else {
                     throw CollabError.notSignedIn
                 }
+                // Older refresh responses omit the photo. Only a full profile can confirm removal.
+                if login.user.avatarUrl == nil { login.user.avatarUrl = signedInUser?.avatarUrl }
                 try store(login)
                 return login.tokens
             } catch CollabError.notSignedIn {
