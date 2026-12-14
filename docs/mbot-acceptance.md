@@ -2,6 +2,19 @@
 
 2026-12-14，以 Mac 的 `feat/mbot-app` 和服務端的 `feat/mbot` 工作樹驗證。Mac 使用獨立簽章識別碼、合成聲紋與測試帳號，連到本機 API 和獨立的 PostgreSQL。實際入會使用服務端的 Mbot 帳號。這份紀錄涵蓋下表的情境，完整產品條件見 [Mbot SDD](mbot-sdd.md)。
 
+## 合入 development 後的本機驗證
+
+2026-12-14，Mac 分支以 `c297d8b` 合入 `development` 的 `2b6ab17`，再以 `121e0a0` 修正遠端編輯後的畫面更新。這一輪使用本機 API、隔離版 Mac 與已有的 Teams 測試錄音。下節的真人入會結果來自前一輪。下一輪由主持人放行，重驗 Meet、Teams 與外部代理後再決定是否合回。
+
+| 項目 | 結果 |
+|---|---|
+| 合併 | 保留 development 的 758 筆字串與 Mbot 新增的 39 筆。Mbot 變更列在 Unreleased，1.8.1 起的既有紀錄完整保留。摘要解析遇到無效日期時保留其他欄位，只有星期幾時移除推測的時刻。整場更正從 `TermPropagation.meeting` 取得結果。 |
+| Mac 建置 | 隔離 Debug 簽章通過。檢查 App 797 筆與 Widget 14 筆本地化字串。未簽章 Release Archive 成功，App 與 Widget 都包含 arm64、x86_64。 |
+| Swift | 合併後執行 `swift test`，1,229 項通過、56 項略過，含 AliMeeting 四人分離與跨片段辨識。畫面修正後執行 `swift test --skip RealAudioTests`，1,228 項通過、55 項略過。兩輪有重複案例。 |
+| 服務端與網頁 | 型別檢查與 lint 通過。Mbot 9 項含本機 Chrome 6 項、共用 schema 8 項、API 252 項、Web 111 項通過，另略過 1 項付費模型測試。並行執行時曾出現 Meet 等待逾時、API 啟動與降級清理測試失敗。Mbot 重新執行通過，API 與 Web 以 `--no-file-parallelism` 重跑通過。 |
+| 隔離版 Mac | MCP 分兩段送入 29 秒 Teams 測試音訊，重送仍只有一場會議。mm2t 雲端轉錄與摘要均回傳 HTTP 200。以回傳連結開啟同一場，已開啟的摘要、逐字稿、推測姓名與未分類清單均顯示更正後的姓名。待辦重送只建立一次。單場更名後可指派負責人，新講者聲紋樣本為 0。 |
+| 權限與離線 | 唯讀代理寫入回傳 `permission_denied`，限資料夾的代理修改未分類會議回傳 `not_found`。退出隔離版並等候在線狀態過期後回傳 `mac_offline`。三次拒絕後會議檔 SHA-256 均未改變。測試排程及交辦均已取消，測試權杖均已撤銷。 |
+
 ## 平台與 Mac
 
 | 情境 | 實際觀察 | 還需要的證據 |
