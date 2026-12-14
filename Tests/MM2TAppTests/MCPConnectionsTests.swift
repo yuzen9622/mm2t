@@ -58,6 +58,27 @@ import Testing
         #expect(model.failed && model.grants.count == 1 && !model.busy)
     }
 
+    @Test func onlyReusesLocalGrantsWithIdenticalPermissionsAndAccount() async {
+        let api = Backend()
+        final class Account { var owner: String? = "owner" }
+        let account = Account()
+        let model = MCPConnections(http: api, apiURL: url, user: "owner", owner: { account.owner })
+        let a = UUID(), b = UUID()
+        await model.create(name: "Codex", permissions: [.dispatch], folderIds: [a, b])
+        model.forgetToken()
+        let id = api.id
+        #expect(model.reusableID(client: .codex, permissions: [.dispatch], folderIds: [b, a]) { $0 == id } == id)
+        #expect(model.reusableID(client: .codex, permissions: [.dispatch], folderIds: [a, b]) { _ in false } == nil)
+        #expect(model.reusableID(client: .claude, permissions: [.dispatch], folderIds: [a, b]) { _ in true } == nil)
+        #expect(model.reusableID(client: .codex, permissions: [], folderIds: [a, b]) { _ in true } == nil)
+        #expect(model.reusableID(client: .codex, permissions: [.dispatch], folderIds: nil) { _ in true } == nil)
+        await model.refresh()
+        #expect(model.reusableID(client: .codex, permissions: [], folderIds: nil) { _ in true } == nil)
+        #expect(model.reusableID(client: .codex, permissions: [], folderIds: []) { _ in true } == id)
+        account.owner = "other"
+        #expect(model.reusableID(client: .codex, permissions: [], folderIds: []) { _ in true } == nil)
+    }
+
     @Test func switchingAccountsHidesTheTokenAndPreventsFurtherRequests() async throws {
         let api = Backend()
         final class Account { var owner: String? = "owner" }

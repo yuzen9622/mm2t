@@ -508,7 +508,7 @@ extension AppController {
 
     /// Returns true once the backend accepted the meeting link.
     @discardableResult
-    public func dispatch(url: String, instructions: String, afterMeeting: String = "", joinAt: Date? = nil) async -> Bool {
+    public func dispatch(url: String, instructions: String, afterMeeting: String = "", joinAt: Date? = nil, requestID: String? = nil) async -> Bool {
         guard !busy else { return false }
         let text = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         let job = afterMeeting.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -519,7 +519,7 @@ extension AppController {
         }
         var dispatch = Dispatch(meetingUrl: link, instructions: text.isEmpty ? nil : text, afterMeeting: job.isEmpty ? nil : job,
                                 joinAt: joinAt.map { ISO8601DateFormatter().string(from: $0) })
-        let id = pending.flatMap { $0.dispatch == dispatch ? $0.id : nil } ?? UUID().uuidString
+        let id = requestID ?? pending.flatMap { $0.dispatch == dispatch ? $0.id : nil } ?? UUID().uuidString
         pending = (dispatch, id)
         dispatch.requestId = id
         let body = try? JSONEncoder().encode(dispatch)

@@ -902,7 +902,7 @@ The CPU extractor uses ONNX Runtime 1.28.2 (MIT), kaldi-native-fbank 1.23.1 (Apa
 
 ## Model brand icons
 
-The model picker uses [Lobe Icons 2.13.0](https://github.com/lobehub/lobe-icons) from @lobehub/icons-static-png, plus the [Soniox](https://soniox.com/icons/favicon-96x96.png) and [MediaTek](https://www.mediatek.com/hubfs/fav-icon.ico) website icons. Brand marks belong to their respective owners.
+The model picker uses [Lobe Icons 2.13.0](https://github.com/lobehub/lobe-icons) from @lobehub/icons-static-png, plus the [Soniox](https://soniox.com/icons/favicon-96x96.png), [Hermes Agent](https://hermesagent.com/docs/img/apple-touch-icon.png) and [MediaTek](https://www.mediatek.com/hubfs/fav-icon.ico) website icons. Brand marks belong to their respective owners.
 
 MIT License
 

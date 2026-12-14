@@ -1,0 +1,185 @@
+import CryptoKit
+import Foundation
+import MM2TCore
+import Observation
+
+/// A URL is a candidate, never permission to record. Only confirmed calendar events
+/// can trigger a background dispatch. Browser and extension suggestions are manual.
+@MainActor @Observable public final class MbotPlanner {
+    public struct Meeting: Identifiable, Equatable, Sendable {
+        public let title: String
+        public let url: URL
+        public let start: Date?
+        public let end: Date?
+        public let key: String
+        let confirmed: Bool
+        public var id: String { key + ":" + String(Int(start?.timeIntervalSince1970 ?? 0)) }
+        public var platform: String { key.hasPrefix("meet:") ? "Google Meet" : "Microsoft Teams" }
+        public func requestID() -> String {
+            "calendar-" + SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    public static func key(_ url: URL) -> String? {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return nil }
+        let parts = url.path.split(separator: "/")
+        if host == "meet.google.com", parts.count == 1, let code = parts.first,
+           code.wholeMatch(of: /[a-z]{3}-[a-z]{4}-[a-z]{3}/) != nil { return "meet:" + code }
+        guard ["teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft"].contains(host) else { return nil }
+        if parts.count >= 3, parts[0] == "l", parts[1] == "meetup-join",
+           let thread = parts[2].removingPercentEncoding, !thread.contains("/") { return "teams:" + thread }
+        if parts.count >= 2, parts[0] == "meet", parts[1].wholeMatch(of: /[0-9]+/) != nil { return "teams:" + parts[1] }
+        return nil
+    }
+
+    public static func meetLink(_ link: URL) -> URL? {
+        guard link.scheme == "mm2t", link.host == "mbot", link.user == nil, link.password == nil,
+              link.port == nil, link.query == nil, link.fragment == nil,
+              link.path.wholeMatch(of: /\/meet\/[a-z]{3}-[a-z]{4}-[a-z]{3}/) != nil else { return nil }
+        return URL(string: "https://meet.google.com/" + link.lastPathComponent)
+    }
+
+    public private(set) var meetings: [Meeting] = []
+    public private(set) var connected = Set<CalendarSourceKind>()
+    public private(set) var loading = false
+    public private(set) var failed = false
+    public private(set) var autoJoin = false
+    public private(set) var hasChosen = false
+    public private(set) var browser: Meeting?
+    public private(set) var automaticError: String?
+    private var browserID: String?
+    private var generation = 0
+    private var ownerID: String?
+    private let sources: [any CalendarSource]
+    private let defaults: UserDefaults
+    private let owner: () -> String?
+    private let now: () -> Date
+    private let makeModel: () -> MbotAttendances?
+    @ObservationIgnored private var loop: Task<Void, Never>?
+
+    init(sources: [any CalendarSource], defaults: UserDefaults, owner: @escaping () -> String?,
+         now: @escaping () -> Date, makeModel: @escaping () -> MbotAttendances?) {
+        self.sources = sources
+        self.defaults = defaults
+        self.owner = owner
+        self.now = now
+        self.makeModel = makeModel
+    }
+
+    public func observe(_ signals: SystemSignals) {
+        guard owner() != nil else { browser = nil; return }
+        if let browserID, !signals.micBundleIDs.contains(browserID) { browser = nil; self.browserID = nil }
+        guard let bundle = signals.frontmostBundleID, MeetingDetector.browsers.contains(bundle),
+              signals.micBundleIDs.contains(bundle), let url = signals.browserURL, let key = Self.key(url) else { return }
+        browserID = bundle
+        browser = Meeting(title: "", url: url, start: nil, end: nil, key: key, confirmed: false)
+    }
+
+    private func preference(_ user: String) -> String { "mbot.autoJoin.v1." + user }
+
+    func accountChanged() {
+        if let ownerID, ownerID == owner() { return }
+        generation += 1
+        loop?.cancel()
+        ownerID = owner()
+        meetings = []
+        browser = nil
+        connected = []
+        failed = false
+        automaticError = nil
+        loading = false
+        autoJoin = ownerID.map { defaults.object(forKey: preference($0)) != nil } ?? false
+        hasChosen = ownerID.map { defaults.bool(forKey: preference($0) + ".chosen") } ?? false
+        startLoop()
+    }
+
+    public func setAutoJoin(_ enabled: Bool) {
+        guard let user = ownerID, user == owner(), !enabled || !connected.isEmpty else { return }
+        generation += 1
+        loading = false
+        autoJoin = enabled
+        hasChosen = true
+        defaults.set(true, forKey: preference(user) + ".chosen")
+        automaticError = nil
+        if enabled {
+            defaults.set(connected.map(\.rawValue), forKey: preference(user))
+            defaults.set(now(), forKey: preference(user) + ".since")
+        } else {
+            defaults.removeObject(forKey: preference(user))
+            defaults.removeObject(forKey: preference(user) + ".since")
+        }
+        startLoop()
+    }
+
+    private func startLoop() {
+        loop?.cancel()
+        guard autoJoin else { return }
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                guard self != nil else { return }
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(45))
+            }
+        }
+    }
+
+    public func refresh() async {
+        guard !loading, let user = ownerID, user == owner() else { return }
+        loading = true
+        let revision = generation
+        defer { if generation == revision { loading = false } }
+        let date = now()
+        let until = date.addingTimeInterval(7 * 86400)
+        var result: [Meeting] = []
+        var available = Set<CalendarSourceKind>()
+        var problem = false
+        let permitted = defaults.stringArray(forKey: preference(user)) ?? []
+        for source in sources where await source.status() == .connected {
+            guard revision == generation, !Task.isCancelled, user == owner() else { return }
+            available.insert(source.kind)
+            do {
+                let events = try await source.events(from: date, to: until)
+                guard await source.status() == .connected else { available.remove(source.kind); continue }
+                for event in events where !event.isAllDay && event.start < until && event.end > date && event.start < event.end {
+                    guard let url = event.link, let key = Self.key(url) else { continue }
+                    let meeting = Meeting(title: event.title, url: url, start: event.start, end: event.end, key: key,
+                                          confirmed: event.accepted && permitted.contains(source.kind.rawValue))
+                    if let index = result.firstIndex(where: { $0.id == meeting.id }) {
+                        if meeting.confirmed { result[index] = meeting }
+                    } else { result.append(meeting) }
+                }
+            } catch { problem = true }
+        }
+        guard revision == generation, !Task.isCancelled, user == owner() else { return }
+        meetings = result.sorted { ($0.start ?? date, $0.title) < ($1.start ?? date, $1.title) }
+        connected = available
+        failed = problem
+        guard autoJoin, let since = defaults.object(forKey: preference(user) + ".since") as? Date else { return }
+        for meeting in meetings where meeting.confirmed {
+            guard revision == generation, user == owner(), !Task.isCancelled else { return }
+            guard let start = meeting.start, let end = meeting.end, start >= since, start <= now(), end > now(),
+                  now().timeIntervalSince(start) < 300 else { continue }
+            let key = preference(user) + ".handled"
+            var handled = defaults.stringArray(forKey: key) ?? []
+            let request = meeting.requestID()
+            guard !handled.contains(request), let model = makeModel() else { continue }
+            await model.refresh()
+            guard revision == generation, autoJoin, user == owner(), !Task.isCancelled, end > now(),
+                  now().timeIntervalSince(start) < 300 else { return }
+            guard model.error == nil else { automaticError = model.error; continue }
+            let exists = model.items.contains { item in
+                guard let link = URL(string: item.meetingUrl), Self.key(link) == meeting.key else { return false }
+                return item.live || item.scheduledDate.map { $0 >= start.addingTimeInterval(-300) && $0 < end } == true
+            }
+            if !exists {
+                let sent = await model.dispatch(url: meeting.url.absoluteString, instructions: "", requestID: request)
+                if generation == revision { automaticError = model.error }
+                guard sent else { continue }
+            }
+            // A rejection or explicit leave is final, even on the next poll or launch.
+            handled.append(request)
+            defaults.set(Array(handled.suffix(256)), forKey: key)
+        }
+    }
+}

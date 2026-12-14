@@ -22,9 +22,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var credentials: any CredentialStoring = Self.credentials
             var includesSummaries = true
             var fixture = false
+            var calendars: [any CalendarSource]?
             #if DEBUG
             if let isolated = try AssistantScenarioRunner.fixtureDefaults() { defaults = isolated; fixture = true }
-            if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { credentials = ReplayCredentials() }
+            if fixture {
+                calendars = []
+                if UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { credentials = ReplayCredentials() }
+                if UserDefaults.standard.bool(forKey: "MM2TFixtureCalendars") { calendars = nil }
+                if UserDefaults.standard.bool(forKey: "MM2TReplayCalendar") { calendars = [ReplayCalendar()] }
+            }
             if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureIntel") {
                 machine = MachineProfile(isAppleSilicon: false, memoryBytes: machine.memoryBytes)
             }
@@ -54,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             #endif
             app = try AppController.live(defaults: defaults, credentials: credentials, signedInPage: signedIn,
-                                         calendars: fixture ? [] : nil, recordingTitle: String(localized: "Recording"),
+                                         calendars: calendars, recordingTitle: String(localized: "Recording"),
                                          recorder: recorder, permissions: LivePermissions(), shareWidget: !fixture, machine: machine, includesSummaries: includesSummaries)
             #if DEBUG
             if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { app?.settings.settings.hidesFromScreenCapture = false }
@@ -105,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ReplayBenchmarkRunner.output != nil { Task { await ReplayBenchmarkRunner.run(app) } }
         // Replay meeting links in the isolated app even when Launch Services points at a release build.
         if fixture, let raw = UserDefaults.standard.string(forKey: "MM2TReplayMeetingURL"),
-           let url = URL(string: raw), url.scheme == "mm2t", url.host == "meeting" {
+           let url = URL(string: raw), url.scheme == "mm2t", url.host == "meeting" || MbotPlanner.meetLink(url) != nil {
             application(NSApp, open: [url])
         }
         #endif
@@ -124,7 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// event's call. Recording is left to the usual prompt once the call is live.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            if url.scheme == "mm2t", url.host == "meeting", url.pathComponents.count == 2,
+            if let meeting = MbotPlanner.meetLink(url) {
+                MainNavigation.shared.mbotLink = meeting
+                WindowOpener.open(WindowID.main)
+            } else if url.scheme == "mm2t", url.host == "meeting", url.pathComponents.count == 2,
                let uuid = UUID(uuidString: url.lastPathComponent), let app {
                 let id = MeetingID(uuid)
                 Task {

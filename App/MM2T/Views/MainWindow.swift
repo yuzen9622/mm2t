@@ -46,6 +46,7 @@ final class MainNavigation {
 
     static let shared = MainNavigation()
     var request: Request?
+    var mbotLink: URL?
     /// Settings open as a dialog over the main window, on this section.
     var settingsOpen = false
     var searchOpen = false
@@ -112,6 +113,7 @@ enum ContentColumn {
 
 struct MainWindow: View {
     let app: AppController
+    @State private var invitation: URL?
     @State private var liveSidebarCollapsed = true
     @State private var choosingRecording = false
     @State private var importingRecording = false
@@ -174,6 +176,17 @@ struct MainWindow: View {
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
                     .transition(arrival)
+            }
+        }
+        .onChange(of: navigation.mbotLink, initial: true) {
+            if let link = navigation.mbotLink {
+                invitation = link
+                navigation.mbotLink = nil
+            }
+        }
+        .sheet(isPresented: Binding(get: { invitation != nil }, set: { if !$0 { invitation = nil } })) {
+            if let invitation {
+                MbotInvitation(app: app, link: invitation) { self.invitation = nil }.id(invitation)
             }
         }
         .modifier(AvatarCropLayer())

@@ -120,7 +120,7 @@ public struct TranscriptEditing: Sendable {
 
 /// The video-call address in a calendar event.
 public enum MeetingLink {
-    static let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com", "meet.jit.si"]
+    static let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft", "webex.com", "whereby.com", "meet.jit.si"]
 
     /// The first address of a known meeting service in `texts` (an event's URL, location and notes, in that order).
     public static func find(in texts: [String]) -> URL? {

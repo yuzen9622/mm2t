@@ -28,12 +28,24 @@ import Observation
     public private(set) var failed = false
     private var issued: Created?
     public var token: String? { owner() == user ? issued?.token : nil }
+    public var issuedID: UUID? { owner() == user ? issued?.id : nil }
 
     package init(http: any MbotHTTP, apiURL: URL, user: String, owner: @escaping () -> String?) {
         self.http = http
         endpoint = apiURL.appending(component: "mcp")
         self.user = user
         self.owner = owner
+    }
+
+    /// A repeated setup may reuse only the same account, client, scope and local credential.
+    public func reusableID(client: MCPClient, permissions: Set<Permission>, folderIds: [UUID]?,
+                           isLocal: (UUID) -> Bool) -> UUID? {
+        guard owner() == user, !busy, !failed else { return nil }
+        let scopes = Set(permissions.map(\.rawValue)).union(["meetings:read"])
+        return grants.first { grant in
+            grant.name == client.rawValue && Set(grant.scopes) == scopes &&
+                grant.folderIds.map(Set.init) == folderIds.map(Set.init) && isLocal(grant.id)
+        }?.id
     }
 
     public func forgetToken() { issued = nil }

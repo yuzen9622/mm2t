@@ -63,7 +63,7 @@ struct AccountMenuButton: View {
                 if account != nil { row("Account", icon: "user-circle") { showSettings(.account) } }
                 if user != nil {
                     row("Send Mbot to a Meeting", icon: "video") { mbot = app.makeMbotAttendances() }
-                    row("MCP Connections", icon: "key") { connections = app.makeMCPConnections() }
+                    row("MCP Connections", icon: "plug-connected") { connections = app.makeMCPConnections() }
                 }
                 row("Settings", icon: "settings") { showSettings(.general) }
                 row("Models and services", icon: SettingsSection.models.icon) { showSettings(.models) }
@@ -80,8 +80,9 @@ struct AccountMenuButton: View {
             .dropdownLayer()
         }
         .sheet(isPresented: Binding(get: { mbot != nil }, set: { if !$0 { mbot = nil } })) {
-            if let mbot { MbotSheet(model: mbot) { self.mbot = nil } }
+            if let mbot { MbotSheet(app: app, model: mbot) { self.mbot = nil } }
         }
+        .onChange(of: app.collabAccount?.user?.id) { mbot = nil }
         .mcpSheet($connections, app: app)
         .onChange(of: open) { _, isOpen in
             if isOpen, let account, account.user != nil {

@@ -1,6 +1,356 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Add Mbot" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入 Mbot"
+          }
+        }
+      }
+    },
+    "Add Mbot to Google Meet?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要讓 Mbot 加入這場 Google Meet 嗎？"
+          }
+        }
+      }
+    },
+    "Add a shortcut to Google Meet" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Google Meet 顯示加入按鈕"
+          }
+        }
+      }
+    },
+    "Add the Mbot" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add the Mbot"
+          }
+        }
+      }
+    },
+    "Add this local stdio MCP server on this Mac. Keep other connections unchanged. Verify with meeting_status only. Do not join a meeting, record or ask for a token." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在這台 Mac 上新增下方的本機 stdio MCP 伺服器，保留其他連線。只呼叫 meeting_status 驗證，請勿入會、錄音或索取權杖。"
+          }
+        }
+      }
+    },
+    "Allow Mbot to join automatically?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許 Mbot 自動加入會議嗎？"
+          }
+        }
+      }
+    },
+    "Allow auto-join" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許自動加入"
+          }
+        }
+      }
+    },
+    "Auto-join calendar meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動加入行事曆會議"
+          }
+        }
+      }
+    },
+    "Connecting or copying grants Mbot dispatch, capture controls and tasks. Only meetings this assistant joins are shared." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線或複製即授權助理派遣 Mbot、控制收音與管理交辦。只分享這位助理派遣的會議。"
+          }
+        }
+      }
+    },
+    "Choose your assistant" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇你的 AI 助理"
+          }
+        }
+      }
+    },
+    "Connect a calendar to see Google Meet and Teams calls here." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結行事曆後，這裡會顯示 Google Meet 和 Teams 會議。"
+          }
+        }
+      }
+    },
+    "Connect through Hermes. Choose this model in Hermes." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過 Hermes 連線，請在 Hermes 中選擇這個模型。"
+          }
+        }
+      }
+    },
+    "Copy setup prompt" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製提示詞"
+          }
+        }
+      }
+    },
+    "Could not prepare the extension." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法準備擴充功能。"
+          }
+        }
+      }
+    },
+    "Couldn’t configure this client. Check its installation or copy the setup prompt." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法設定這個用戶端。請檢查安裝狀態，或改用複製提示詞。"
+          }
+        }
+      }
+    },
+    "Find meetings on your calendar" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從行事曆找會議"
+          }
+        }
+      }
+    },
+    "In Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked. Select the folder shown in Finder, then reload Meet." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Chrome 開啟 chrome://extensions，開啟「開發人員模式」，按「載入未封裝項目」，選取 Finder 顯示的資料夾，再重新載入 Meet。"
+          }
+        }
+      }
+    },
+    "In progress" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進行中"
+          }
+        }
+      }
+    },
+    "Instructions and timing" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交辦事項與入會時間"
+          }
+        }
+      }
+    },
+    "Invitation sent. Check Mbot for admission status." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已送出邀請，可在「派 Mbot 入會」查看狀態。"
+          }
+        }
+      }
+    },
+    "Keep manual" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "維持手動加入"
+          }
+        }
+      }
+    },
+    "Manage access" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理授權"
+          }
+        }
+      }
+    },
+    "Manual setup" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動設定"
+          }
+        }
+      }
+    },
+    "Mbot records audio, captions and chat. Ask everyone before adding it." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mbot 會錄音並記錄字幕與聊天。加入前請先取得所有與會者同意。"
+          }
+        }
+      }
+    },
+    "Next 7 days" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未來 7 天"
+          }
+        }
+      }
+    },
+    "No upcoming Meet or Teams calls" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "近期沒有 Meet 或 Teams 會議"
+          }
+        }
+      }
+    },
+    "Past meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過去的會議"
+          }
+        }
+      }
+    },
+    "Paste a Meet or Teams link" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上 Meet 或 Teams 連結"
+          }
+        }
+      }
+    },
+    "Paste the prompt into your agent on this Mac. It does not include a token." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請將提示詞貼到這台 Mac 的 AI 助理。內容不含權杖。"
+          }
+        }
+      }
+    },
+    "Permissions" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "權限"
+          }
+        }
+      }
+    },
+    "Setup saved. Open a new conversation to use mm2t." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存設定。請開啟新對話使用 mm2t。"
+          }
+        }
+      }
+    },
+    "Show extension folder" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示擴充功能資料夾"
+          }
+        }
+      }
+    },
+    "Some calendars couldn’t be refreshed." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分行事曆無法更新。"
+          }
+        }
+      }
+    },
+    "Use the setup prompt in an agent that supports local MCP servers." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在支援本機 MCP 的 AI 助理中貼上提示詞。"
+          }
+        }
+      }
+    },
+    "While mm2t is running, Mbot will join future Meet and Teams calls you host or accept on connected calendars. It records audio, captions and chat. Get everyone’s consent first. Turn this off here at any time." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mm2t 執行期間，Mbot 會自動加入目前已連結行事曆中，接下來由你主辦或已接受的 Meet 和 Teams 會議。Mbot 會錄音並記錄字幕與聊天，請先取得所有與會者同意。你可以隨時在這裡關閉。"
+          }
+        }
+      }
+    },
     "MCP Connections" : {
       "localizations" : {
         "zh-Hant" : {
@@ -7972,16 +8322,6 @@
         }
       }
     },
-    "Meeting link" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會議連結"
-          }
-        }
-      }
-    },
     "Not admitted" : {
       "localizations" : {
         "zh-Hant" : {
@@ -8108,16 +8448,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "入會時間"
-          }
-        }
-      }
-    },
-    "Mbot records audio, captions and chat. In-meeting instructions appear in chat. Follow-up results stay in mm2t." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mbot 會錄音並記錄字幕與聊天。會中交辦會公開在聊天室，會後成果可在 mm2t 查看。"
           }
         }
       }
@@ -8268,6 +8598,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聊天與字幕"
+          }
+        }
+      }
+    },
+    "Connect assistant" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線"
           }
         }
       }

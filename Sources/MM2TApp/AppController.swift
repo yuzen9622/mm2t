@@ -66,6 +66,7 @@ public final class AppController {
     public let meetings: MeetingListModel
     public let people: VoiceprintsModel
     public let dashboard: DashboardModel
+    public let mbotPlanner: MbotPlanner
     public let todoStatus: TodoStatus
     public let assistantConversations: AssistantConversations
     public let assistantPreferences: AssistantPreferences
@@ -172,6 +173,10 @@ public final class AppController {
                           pendingEndsFile: paths.root.appending(path: "collaboration-pending-ends.json"), session: collabSession)
         }
         collabAccount = account
+        mbotPlanner = MbotPlanner(sources: calendars, defaults: defaults, owner: { account?.user?.id }, now: now) {
+            guard let account else { return nil }
+            return MbotAttendances(http: account.service, owner: { account.user?.id })
+        }
         let accountURL = collabConfiguration?.apiURL
         let pipelineSetup = PipelineSetup(library: library, voiceprints: voiceprints, credentials: credentials, catalog: catalog,
                                           account: account?.service, includesSummaries: includesSummaries)
@@ -459,7 +464,12 @@ public final class AppController {
             let relay = makeMbotRelay(account: account, title: recordingTitle, store: relayDefaults)
             mbotRelay = relay
             let previous = account.onUserChanged
-            account.onUserChanged = { previous?(); relay.accountChanged() }
+            account.onUserChanged = { [weak mbotPlanner] in
+                previous?()
+                relay.accountChanged()
+                mbotPlanner?.accountChanged()
+            }
+            mbotPlanner.accountChanged()
             relay.accountChanged()
         }
         Task(priority: .utility) {
@@ -650,7 +660,10 @@ public final class AppController {
         guard watchMeetings, monitor == nil, !needsOnboarding else { return }
         let monitor = SystemSignalMonitor()
         monitor.start { [weak self] signals, _ in
-            Task { await self?.capture.handle(signals) }
+            Task {
+                self?.mbotPlanner.observe(signals)
+                await self?.capture.handle(signals)
+            }
         }
         self.monitor = monitor
         let hotkey = GlobalHotkeyMonitor(hotkey: { [settings] in settings.settings.recordShortcut }) { [weak self] in
