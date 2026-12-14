@@ -101,6 +101,7 @@ public final class AppController {
     @ObservationIgnored private var voiceHotkey: GlobalHotkeyMonitor?
     @ObservationIgnored private let recordingTitle: String
     /// Runs agents' commands for this Mac while an account is signed in.
+    @ObservationIgnored private let relayDefaults: UserDefaults
     @ObservationIgnored private var mbotRelay: MbotRelay?
     /// Set while the shortcut field in Settings is listening, so pressing the current shortcut
     /// there to replace it does not also start or stop a recording.
@@ -151,6 +152,7 @@ public final class AppController {
         assistantConversations = AssistantConversations(directory: paths.assistantConversations)
         assistantPreferences = AssistantPreferences(file: paths.assistantPreferences)
         self.recordingTitle = recordingTitle
+        relayDefaults = defaults
         let settings = SettingsStore(defaults: defaults, machine: machine, installedBreeze: offlineInstallers[.transcription]?.isDownloaded)
         let library = MeetingLibrary(root: paths.meetings)
         let voiceprints = try VoiceprintStore(fileURL: paths.voiceprints)
@@ -437,7 +439,7 @@ public final class AppController {
         await cloudSync?.start()
         collabAccount?.observeSignIn()
         if let account = collabAccount, mbotRelay == nil {
-            let relay = makeMbotRelay(account: account, title: recordingTitle)
+            let relay = makeMbotRelay(account: account, title: recordingTitle, store: relayDefaults)
             mbotRelay = relay
             let previous = account.onUserChanged
             account.onUserChanged = { previous?(); relay.accountChanged() }
@@ -574,6 +576,10 @@ public final class AppController {
     }
 
     public func importRecording(_ source: URL) async throws -> MeetingID {
+        try await importRecording(source, id: MeetingID())
+    }
+
+    func importRecording(_ source: URL, id: MeetingID) async throws -> MeetingID {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         let directory = paths.root.appending(path: "Imports").appending(path: UUID().uuidString)
@@ -582,7 +588,6 @@ public final class AppController {
         let recording = try await Task.detached(priority: .userInitiated) {
             try RecordingImport.decode(source, in: directory)
         }.value
-        let id = MeetingID()
         do {
             _ = try await library.create(recording, id: id)
         } catch {

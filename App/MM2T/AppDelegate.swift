@@ -1,5 +1,6 @@
 import AppKit
 import MM2TApp
+import MM2TCore
 import MM2TLocal
 import MM2TProviders
 import MM2TSystem
@@ -98,6 +99,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await app.launch(watchMeetings: !fixture) }
         #if DEBUG
         if ReplayBenchmarkRunner.output != nil { Task { await ReplayBenchmarkRunner.run(app) } }
+        // Replay meeting links in the isolated app even when Launch Services points at a release build.
+        if fixture, let raw = UserDefaults.standard.string(forKey: "MM2TReplayMeetingURL"),
+           let url = URL(string: raw), url.scheme == "mm2t", url.host == "meeting" {
+            application(NSApp, open: [url])
+        }
         #endif
         // Opening the app shows its window; without this a launch leaves only the menu bar icon.
         // While setup is unfinished the window shows setup and nothing else.
@@ -113,7 +119,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A desktop widget's Join click arrives as an `mm2t:` link naming an event; the app opens that
     /// event's call. Recording is left to the usual prompt once the call is live.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls { app?.widget?.open(url) }
+        for url in urls {
+            if url.scheme == "mm2t", url.host == "meeting", url.pathComponents.count == 2,
+               let uuid = UUID(uuidString: url.lastPathComponent), let app {
+                let id = MeetingID(uuid)
+                Task {
+                    guard (try? await app.library.meeting(id)) != nil else { return }
+                    MainNavigation.shared.open(.meetings, meeting: id)
+                }
+            } else {
+                app?.widget?.open(url)
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

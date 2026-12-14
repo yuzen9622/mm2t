@@ -25,6 +25,7 @@ import Testing
         init(commands: [String], failReports: Int = 0) { pending = commands; self.failReports = failReports }
 
         func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int) {
+            if path.contains("audio"), let last = path.last, let byte = UInt8(last) { return (Data([byte]), 200) }
             if method == "GET" {
                 let page = "{\"commands\":[\((pending + redeliver).joined(separator: ","))]}"
                 pending = []
@@ -64,6 +65,36 @@ import Testing
 
     private func command(_ id: String, _ kind: String, _ args: String) -> String {
         "{\"commandId\":\"\(id)\",\"kind\":\"\(kind)\",\"args\":\(args)}"
+    }
+
+    @Test func importsPartsInOrderAndCleansUpOnlyTheStagingFile() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        var actions = handlers(Calls(), folder: nil)
+        actions.importRoot = root
+        actions.recordingImport = { file, meeting in
+            #expect(file.lastPathComponent == "訪談.wav")
+            let contents = try Data(contentsOf: file)
+            #expect(contents == Data([0, 1]))
+            #expect(meeting.rawValue == id)
+            return ["jobId": .string(id.uuidString)]
+        }
+        let relay = MbotRelay(http: Backend(commands: []), owner: { "alice" }, handlers: actions)
+        func run(_ name: String) async throws -> (String, MacResult) {
+            let raw = command(id.uuidString, "recording_import", "{\"filename\":\"\(name)\",\"parts\":2}")
+            return await relay.run(try JSONDecoder().decode(MacCommand.self, from: Data(raw.utf8)))
+        }
+        let invalid = try await run("../secret.wav")
+        #expect(invalid.0 == "failed")
+        let result = try await run("訪談.wav")
+        #expect(result.1["jobId"] == .string(id.uuidString))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        let pending = MbotRelay.importProgress(MeetingID(id), job: .needsSetup([]), status: .pending(next: .transcribe))
+        #expect(pending["state"] == .string("needs_setup"))
+        #expect(pending["url"] == nil)
+        let done = MbotRelay.importProgress(MeetingID(id), job: nil, status: .completed)
+        #expect(done["url"] == .string("mm2t://meeting/" + id.uuidString))
     }
 
     @Test func runsEachCommandOnceAndReportsWhatHappened() async throws {

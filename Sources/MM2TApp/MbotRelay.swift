@@ -12,6 +12,8 @@ extension CollabService: MbotHTTP {}
 /// A command an agent queued for this Mac, as the backend hands it over.
 package struct MacCommand: Decodable, Sendable, Equatable {
     package struct Args: Decodable, Sendable, Equatable {
+        package var filename: String?
+        package var parts: Int?
         package var title: String?
         package var meetingId: String?
         package var speaker: String?
@@ -60,6 +62,9 @@ package struct MacRefusal: Error, Equatable {
 
 /// What this Mac does for each command. AppController wires the real capture, library and settings.
 @MainActor package struct MacCommandHandlers {
+    package var importRoot: URL = FileManager.default.temporaryDirectory
+    package var recordingImport: (URL, MeetingID) async throws -> MacResult = { _, _ in throw MacRefusal("unsupported_command") }
+    package var importStatus: (MeetingID) async throws -> MacResult = { _ in throw MacRefusal("unsupported_command") }
     package var recordingStart: (_ title: String?) async throws -> MacResult
     package var recordingStop: () async throws -> MacResult
     package var recordingStatus: () async throws -> MacResult
@@ -190,9 +195,60 @@ package struct MacRefusal: Error, Equatable {
         }
     }
 
+    /// Stream the parts into a private staging directory. No path or network location comes from the agent.
+    private func importAudio(_ command: MacCommand) async throws -> MacResult {
+        let args = command.args
+        guard args.folderIds == nil, let uuid = UUID(uuidString: command.commandId),
+              let name = args.filename, !name.hasPrefix("."), name.count <= 160,
+              name.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:").union(.controlCharacters)) == nil,
+              ["wav", "m4a", "aac", "aif", "aiff", "mp3", "caf", "flac"].contains((name as NSString).pathExtension.lowercased()),
+              let count = args.parts, (1...512).contains(count), let user = owner() else { throw MacRefusal("invalid_request") }
+        let directory = handlers.importRoot.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: name)
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { throw MacRefusal("import_failed") }
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        for part in 0..<count {
+            try Task.checkCancellation()
+            let (chunk, status) = try await http.mbotRequest("GET", path: ["mac", "commands", command.commandId, "audio", String(part)],
+                                                            query: [], body: nil, owner: user)
+            guard status == 200, (1...524288).contains(chunk.count), owner() == user else { throw MacRefusal("import_failed") }
+            try handle.write(contentsOf: chunk)
+        }
+        try handle.close()
+        try Task.checkCancellation()
+        return try await handlers.recordingImport(file, MeetingID(uuid))
+    }
+
+    package static func importProgress(_ id: MeetingID, job: JobState?, status: ProcessingStatus) -> MacResult {
+        var result: MacResult = ["meetingId": .string(id.rawValue.uuidString)]
+        switch job {
+        case .queued: result["state"] = .string("queued")
+        case .running(let step):
+            result["state"] = .string("running")
+            if let step { result["step"] = .string(step.rawValue) }
+        case .needsSetup: result["state"] = .string("needs_setup")
+        case .failed: result["state"] = .string("failed")
+        case .completed, nil:
+            switch status {
+            case .completed: result["state"] = .string("completed")
+            case .failed: result["state"] = .string("failed")
+            case .pending: result["state"] = .string("pending")
+            }
+        }
+        if status.isComplete(.align) {
+            result["url"] = .string("mm2t://meeting/" + id.rawValue.uuidString)
+        }
+        return result
+    }
+
     private func perform(_ command: MacCommand) async throws -> MacResult {
         let args = command.args
         switch command.kind {
+        case "recording_import": return try await importAudio(command)
+        case "recording_import_status": return try await handlers.importStatus(granted(args))
         case "recording_start": return try await handlers.recordingStart(args.title)
         case "recording_stop": return try await handlers.recordingStop()
         case "recording_status": return try await handlers.recordingStatus()
@@ -271,12 +327,28 @@ package struct MacRefusal: Error, Equatable {
 extension AppController {
     /// The relay as this app runs it: recording through the capture controller, edits through the library,
     /// voiceprints only where the agent asked to learn.
-    func makeMbotRelay(account: CollabAccount, title: String) -> MbotRelay {
+    func makeMbotRelay(account: CollabAccount, title: String, store: UserDefaults) -> MbotRelay {
         let capture = capture, library = library, voiceprints = voiceprints, settings = settings, folders = folders
         func state() -> MacResult {
             ["recording": .bool(capture.state.isCapturing), "state": .string(String(describing: capture.state))]
         }
         let handlers = MacCommandHandlers(
+            importRoot: paths.root.appending(path: "Imports"),
+            recordingImport: { [weak self] file, id in
+                guard let self else { throw MacRefusal("mac_offline") }
+                // The server allocates the UUID. A crash between creating the meeting and saving the
+                // relay report must never create another meeting or replace the existing tracks.
+                if !FileManager.default.fileExists(atPath: self.paths.meetings.appending(path: id.description).path) {
+                    _ = try await self.importRecording(file, id: id)
+                } else {
+                    _ = try await library.meeting(id)
+                }
+                return ["meetingId": .string(id.rawValue.uuidString), "jobId": .string(id.rawValue.uuidString)]
+            },
+            importStatus: { [queue] id in
+                let meeting = try await library.meeting(id)
+                return MbotRelay.importProgress(id, job: queue.jobs[id], status: meeting.status)
+            },
             recordingStart: { requested in
                 if capture.state.isCapturing { return state().merging(["alreadyRecording": .bool(true)]) { $1 } }
                 await capture.startNow(title: requested?.isEmpty == false ? requested! : title)
@@ -339,7 +411,7 @@ extension AppController {
                 return result
             },
             folder: { folders.folder(of: $0) })
-        return MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers, store: .standard)
+        return MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers, store: store)
     }
 }
 
