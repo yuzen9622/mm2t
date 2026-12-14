@@ -1,6 +1,56 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Choose Grok or DeepSeek in Hermes." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可在 Hermes 選用 Grok 或 DeepSeek。"
+          }
+        }
+      }
+    },
+    "Connecting or copying gives the assistant full access to all meetings, recording, Mbot, public chat, shared rooms and calendars." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線或複製提示詞後，助理可讀寫所有會議、共享空間與行事曆，控制錄音、派遣 Mbot 並在會議中公開發言。"
+          }
+        }
+      }
+    },
+    "Finding assistants on this Mac…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找這台 Mac 上的助理⋯"
+          }
+        }
+      }
+    },
+    "Limited access" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分功能"
+          }
+        }
+      }
+    },
+    "Manage connections" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理連線"
+          }
+        }
+      }
+    },
     "Add Mbot" : {
       "localizations" : {
         "zh-Hant" : {
@@ -81,42 +131,12 @@
         }
       }
     },
-    "Connecting or copying grants Mbot dispatch, capture controls and tasks. Only meetings this assistant joins are shared." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連線或複製即授權助理派遣 Mbot、控制收音與管理交辦。只分享這位助理派遣的會議。"
-          }
-        }
-      }
-    },
-    "Choose your assistant" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇你的 AI 助理"
-          }
-        }
-      }
-    },
     "Connect a calendar to see Google Meet and Teams calls here." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "連結行事曆後，這裡會顯示 Google Meet 和 Teams 會議。"
-          }
-        }
-      }
-    },
-    "Connect through Hermes. Choose this model in Hermes." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過 Hermes 連線，請在 Hermes 中選擇這個模型。"
           }
         }
       }
@@ -181,16 +201,6 @@
         }
       }
     },
-    "Instructions and timing" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交辦事項與入會時間"
-          }
-        }
-      }
-    },
     "Invitation sent. Check Mbot for admission status." : {
       "localizations" : {
         "zh-Hant" : {
@@ -207,26 +217,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "維持手動加入"
-          }
-        }
-      }
-    },
-    "Manage access" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理授權"
-          }
-        }
-      }
-    },
-    "Manual setup" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手動設定"
           }
         }
       }
@@ -267,46 +257,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "過去的會議"
-          }
-        }
-      }
-    },
-    "Paste a Meet or Teams link" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "貼上 Meet 或 Teams 連結"
-          }
-        }
-      }
-    },
-    "Paste the prompt into your agent on this Mac. It does not include a token." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請將提示詞貼到這台 Mac 的 AI 助理。內容不含權杖。"
-          }
-        }
-      }
-    },
-    "Permissions" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "權限"
-          }
-        }
-      }
-    },
-    "Setup saved. Open a new conversation to use mm2t." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已儲存設定。請開啟新對話使用 mm2t。"
           }
         }
       }
@@ -361,26 +311,6 @@
         }
       }
     },
-    "Use this server URL and the bearer token in your MCP client. You can only copy the token here. Never paste it into a chat." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 MCP 用戶端填入上方伺服器網址與 Bearer 權杖。關閉後就無法再複製這組權杖。請勿貼入聊天室。"
-          }
-        }
-      }
-    },
-    "Copy token" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "複製權杖"
-          }
-        }
-      }
-    },
     "Revoke" : {
       "localizations" : {
         "zh-Hant" : {
@@ -401,152 +331,12 @@
         }
       }
     },
-    "Create token" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "建立權杖"
-          }
-        }
-      }
-    },
     "Revoke this connection?" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "撤銷這個用戶端的授權？"
-          }
-        }
-      }
-    },
-    "Client name, e.g. Codex" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用戶端名稱，例如 Codex"
-          }
-        }
-      }
-    },
-    "Meeting access" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可讀取的會議"
-          }
-        }
-      }
-    },
-    "Only meetings this client sends Mbot to" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅限這個用戶端派 Mbot 參加的會議"
-          }
-        }
-      }
-    },
-    "All meetings" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有會議"
-          }
-        }
-      }
-    },
-    "The client can read meeting content in this selection and may send it to its model. Grant only what it needs." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用戶端可讀取選定範圍的會議內容，並可能傳給它使用的模型。請只勾選需要的其他權限。"
-          }
-        }
-      }
-    },
-    "This combination also allows importing audio into mm2t." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這組權限也允許將音檔匯入 mm2t。"
-          }
-        }
-      }
-    },
-    "Send Mbot, control capture and manage tasks" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "派遣 Mbot、控制會議收音與管理交辦"
-          }
-        }
-      }
-    },
-    "Post publicly in meeting chat" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在會議聊天室公開發言"
-          }
-        }
-      }
-    },
-    "Edit transcripts, tasks, vocabulary and speaker profiles" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編輯逐字稿、待辦、詞彙與講者聲紋"
-          }
-        }
-      }
-    },
-    "Start and stop recording on this Mac" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在這台 Mac 開始與停止錄音"
-          }
-        }
-      }
-    },
-    "Create and edit shared rooms" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "建立與編輯協作空間"
-          }
-        }
-      }
-    },
-    "Read calendar events" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "讀取行事曆活動"
-          }
-        }
-      }
-    },
-    "Create and reschedule calendar events" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "建立行事曆活動與更改時間"
           }
         }
       }
@@ -8402,16 +8192,6 @@
         }
       }
     },
-    "In-meeting instructions (public, optional)" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會中交辦（公開，選填）"
-          }
-        }
-      }
-    },
     "mm2t couldn't do that. Try again." : {
       "localizations" : {
         "zh-Hant" : {
@@ -8422,32 +8202,12 @@
         }
       }
     },
-    "After the meeting (optional)" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會後交辦，例如整理決議和待辦（選填）"
-          }
-        }
-      }
-    },
     "Schedule" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "排程"
-          }
-        }
-      }
-    },
-    "Join at" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "入會時間"
           }
         }
       }

@@ -13,6 +13,9 @@ import Observation
         public let name: String
         public let scopes: [String]
         public let folderIds: [UUID]?
+        public var fullAccess: Bool {
+            folderIds == nil && Set(scopes).isSuperset(of: Permission.allCases.map(\.rawValue) + ["meetings:read"])
+        }
         enum CodingKeys: String, CodingKey { case id, name, scopes, folderIds = "folder_ids" }
     }
 
@@ -38,14 +41,27 @@ import Observation
     }
 
     /// A repeated setup may reuse only the same account, client, scope and local credential.
-    public func reusableID(client: MCPClient, permissions: Set<Permission>, folderIds: [UUID]?,
+    func reusableID(client: MCPClient?, permissions: Set<Permission>, folderIds: [UUID]?,
                            isLocal: (UUID) -> Bool) -> UUID? {
         guard owner() == user, !busy, !failed else { return nil }
         let scopes = Set(permissions.map(\.rawValue)).union(["meetings:read"])
         return grants.first { grant in
-            grant.name == client.rawValue && Set(grant.scopes) == scopes &&
+            grant.name == (client?.rawValue ?? "MCP") && Set(grant.scopes) == scopes &&
                 grant.folderIds.map(Set.init) == folderIds.map(Set.init) && isLocal(grant.id)
         }?.id
+    }
+
+    /// Both setup actions use the complete tool set. A narrower, older grant
+    /// stays unchanged until its owner explicitly revokes it.
+    public func prepareConnection(for client: MCPClient?, isLocal: (UUID) -> Bool) async -> UUID? {
+        await refresh()
+        guard !failed, !busy, owner() == user, issued == nil else { return nil }
+        let permissions = Set(Permission.allCases)
+        if let id = reusableID(client: client, permissions: permissions, folderIds: nil, isLocal: isLocal) {
+            return id
+        }
+        await create(name: client?.rawValue ?? "MCP", permissions: permissions, folderIds: nil)
+        return issuedID
     }
 
     public func forgetToken() { issued = nil }

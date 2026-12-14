@@ -79,6 +79,51 @@ import Testing
         #expect(model.reusableID(client: .codex, permissions: [], folderIds: []) { _ in true } == nil)
     }
 
+    @Test func simplifiedSetupOpensAllToolsWithoutChangingAnExistingLimitedConnection() async throws {
+        let api = Backend()
+        let model = MCPConnections(http: api, apiURL: url, user: "owner", owner: { "owner" })
+        let id = await model.prepareConnection(for: .codex) { _ in true }
+        #expect(id == model.issuedID && id != nil)
+        let data = try #require(await api.body)
+        let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["folderIds"] == nil || body["folderIds"] is NSNull)
+        let scopes = try #require(body["scopes"] as? [String])
+        #expect(Set(scopes) == ["meetings:read", "meetings:write", "mbot:dispatch", "mbot:speak",
+                                "mac:record", "rooms:write", "calendar:read", "calendar:write"])
+        #expect(model.grants.map(\.fullAccess) == [true, false])
+        #expect(await api.sent == ["GET agent-tokens", "POST agent-tokens"])
+    }
+
+    @Test func promptIsAvailableWithoutAnInstalledClient() async throws {
+        let api = Backend()
+        let model = MCPConnections(http: api, apiURL: url, user: "owner", owner: { "owner" })
+        let id = await model.prepareConnection(for: nil) { _ in false }
+        #expect(id != nil && model.grants.first?.name == "MCP")
+        #expect(model.grants.first?.fullAccess == true)
+    }
+
+    @Test func discoverySkipsMissingAndBrokenLaunchersAndKeepsTheWorkingHermesPath() async throws {
+        let file = FileManager.default
+        let dir = file.temporaryDirectory.appending(component: UUID().uuidString)
+        try file.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? file.removeItem(at: dir) }
+        let valid = dir.appending(component: "MCP test")
+        try Data("#!/bin/sh\n[ \"$*\" = 'mcp add --help' ]\n".utf8).write(to: valid)
+        try file.setAttributes([.posixPermissions: 0o700], ofItemAtPath: valid.path)
+        let broken = URL(filePath: "/usr/bin/false")
+        let result = await MCPClient.discover { client in
+            switch client {
+            case .codex: [valid]
+            case .claude: [dir.appending(component: "missing")]
+            case .hermes: [broken, valid]
+            case .agy: [broken]
+            }
+        }
+        #expect(result.map(\.id) == [.codex, .hermes])
+        #expect(result.last?.executable == valid)
+        #expect(await MCPClient.discover { _ in [] }.isEmpty)
+    }
+
     @Test func switchingAccountsHidesTheTokenAndPreventsFurtherRequests() async throws {
         let api = Backend()
         final class Account { var owner: String? = "owner" }

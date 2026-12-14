@@ -6,22 +6,71 @@ public enum MCPClient: String, CaseIterable, Sendable {
     case claude = "Claude Code"
     case hermes = "Hermes"
     case agy = "Antigravity"
-    case grok = "Grok"
-    case deepSeek = "DeepSeek"
 
-    public var viaHermes: Bool { self == .grok || self == .deepSeek }
-
-    public var executable: URL? {
+    private var candidates: [URL] {
         switch self {
-        case .codex: return AssistantCLI.codexCLI.executable
-        case .claude: return AssistantCLI.claudeCLI.executable
-        case .agy: return AssistantCLI.antigravityCLI.executable
-        case .hermes, .grok, .deepSeek:
+        case .codex: return [AssistantCLI.codexCLI.executable].compactMap { $0 }
+        case .claude: return [AssistantCLI.claudeCLI.executable].compactMap { $0 }
+        case .agy: return [AssistantCLI.antigravityCLI.executable].compactMap { $0 }
+        case .hermes:
             let home = FileManager.default.homeDirectoryForCurrentUser
-            return [home.appending(path: ".local/bin/hermes"), home.appending(path: ".hermes/hermes-agent/venv/bin/hermes"),
-                    URL(filePath: "/opt/homebrew/bin/hermes"), URL(filePath: "/usr/local/bin/hermes")]
-                .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+            let paths = AssistantCLI.searchPath.split(separator: ":").filter { $0.hasPrefix("/") }
+                .map { URL(filePath: String($0)).appending(component: "hermes") }
+            return [home.appending(path: ".hermes/hermes-agent/venv/bin/hermes")] + paths
         }
+    }
+
+    public struct Installation: Identifiable, Sendable {
+        public let id: MCPClient
+        let executable: URL
+    }
+
+    public static func installed() async -> [Installation] {
+        await discover { $0.candidates }
+    }
+
+    static func discover(candidates: @escaping @Sendable (Self) -> [URL]) async -> [Installation] {
+        await withTaskGroup(of: Installation?.self) { group in
+            for client in allCases {
+                group.addTask {
+                    var seen = Set<URL>()
+                    for url in candidates(client) where seen.insert(url.resolvingSymlinksInPath()).inserted {
+                        guard !Task.isCancelled else { return nil }
+                        if await supportsMCP(url) { return Installation(id: client, executable: url) }
+                    }
+                    return nil
+                }
+            }
+            var found: [Self: Installation] = [:]
+            for await result in group {
+                if let result { found[result.id] = result }
+            }
+            return allCases.compactMap { found[$0] }
+        }
+    }
+
+    // A launcher can survive removal of its runtime. Check local CLI support
+    // without a sign-in, model request or change to the agent's configuration.
+    private static func supportsMCP(_ url: URL) async -> Bool {
+        guard FileManager.default.isExecutableFile(atPath: url.path) else { return false }
+        let process = Process()
+        process.executableURL = url
+        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        process.environment = ProcessInfo.processInfo.environment.merging(["PATH": AssistantCLI.searchPath]) { _, path in path }
+        process.arguments = ["mcp", "add", "--help"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            defer { if process.isRunning { process.terminate() } }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while process.isRunning {
+                guard ContinuousClock.now < deadline else { return false }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return process.terminationStatus == 0
+        } catch { return false }
     }
 
     public func arguments(_ server: MCPSetup) -> [String] {
@@ -30,7 +79,7 @@ public enum MCPClient: String, CaseIterable, Sendable {
         case .codex: return ["mcp", "add", server.name, "--"] + command
         case .claude: return ["mcp", "add", "--scope", "user", "--transport", "stdio", server.name, "--"] + command
         case .agy: return ["mcp", "add", server.name, "--"] + command
-        case .hermes, .grok, .deepSeek:
+        case .hermes:
             return ["mcp", "add", server.name, "--command", server.command, "--args"] + server.args
         }
     }
@@ -54,13 +103,13 @@ public struct MCPSetup: Sendable, Encodable {
         return String(localized: "Add this local stdio MCP server on this Mac. Keep other connections unchanged. Verify with meeting_status only. Do not join a meeting, record or ask for a token.") + "\n" + configuration
     }
 
-    public func install(_ client: MCPClient, fixture: URL? = nil) async -> Bool {
-        guard let executable = client.executable else { return false }
+    public func install(_ installation: MCPClient.Installation, fixture: URL? = nil) async -> Bool {
+        let client = installation.id
         let args = client.arguments(self)
-        let hermes = client == .hermes || client.viaHermes
+        let hermes = client == .hermes
         return await Task.detached {
             let process = Process()
-            process.executableURL = executable
+            process.executableURL = installation.executable
             process.arguments = args
             let input = Pipe()
             let output = Pipe()
@@ -68,6 +117,7 @@ public struct MCPSetup: Sendable, Encodable {
             process.standardError = FileHandle.nullDevice
             process.standardInput = hermes ? input.fileHandleForReading : FileHandle.nullDevice
             var env = ProcessInfo.processInfo.environment
+            env["PATH"] = AssistantCLI.searchPath
             if let fixture {
                 // The isolated build never registers with an everyday client profile.
                 guard client == .codex else { return false }

@@ -9,12 +9,6 @@ struct MbotSheet: View {
     let model: MbotAttendances
     let dismiss: () -> Void
     @Environment(\.openURL) private var openURL
-    @State private var url = ""
-    @State private var instructions = ""
-    @State private var afterMeeting = ""
-    @State private var scheduled = false
-    @State private var joinAt = Date().addingTimeInterval(900)
-    @State private var options = false
     @State private var calendars = false
     @State private var consent = false
     @State private var history = false
@@ -23,7 +17,6 @@ struct MbotSheet: View {
     @State private var now = Date()
 
     private var planner: MbotPlanner { app.mbotPlanner }
-    private var cleaned: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var live: [MbotAttendances.Attendance] { model.items.filter(\.live) }
     private var choices: [MbotPlanner.Meeting] {
         var choices = planner.meetings.filter { ($0.end ?? .distantFuture) > now }
@@ -79,24 +72,6 @@ struct MbotSheet: View {
                             }
                         }.padding(14).background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
                     }
-                    HStack {
-                        FieldBox { TextField("Paste a Meet or Teams link", text: $url) }
-                        PillButton(scheduled ? "Schedule" : "Add Mbot", kind: .primary, action: send)
-                            .disabled(cleaned.isEmpty || model.busy || (scheduled && joinAt <= now))
-                    }
-                    DisclosureGroup("Instructions and timing", isExpanded: $options) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            FieldBox { TextField("In-meeting instructions (public, optional)", text: $instructions) }
-                            FieldBox { TextField("After the meeting (optional)", text: $afterMeeting) }
-                            HStack {
-                                Toggle("Schedule", isOn: $scheduled)
-                                if scheduled {
-                                    DatePicker("Join at", selection: $joinAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                                        .labelsHidden()
-                                }
-                            }
-                        }.padding(.top, 8)
-                    }
                     Button("Add a shortcut to Google Meet") { extensionHelp.toggle() }
                         .buttonStyle(.link).font(Typo.caption)
                         .popover(isPresented: $extensionHelp) {
@@ -113,7 +88,7 @@ struct MbotSheet: View {
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4).padding(.vertical, 2)
-            }.frame(height: choices.isEmpty && live.isEmpty && !options && !history ? 208 : 302)
+            }.frame(height: choices.isEmpty && live.isEmpty && !history ? 138 : 252)
             if let error = model.error ?? planner.automaticError {
                 Text(verbatim: error).font(Typo.caption).foregroundStyle(Palette.danger)
             }
@@ -180,11 +155,8 @@ struct MbotSheet: View {
                     PillButton(next ? "Schedule" : "Add Mbot", kind: next ? .ghost : .primary) {
                         guard (meeting.end ?? .distantFuture) > Date() else { return }
                         Task {
-                            if await model.dispatch(url: meeting.url.absoluteString, instructions: instructions, afterMeeting: afterMeeting,
-                                                    joinAt: meeting.start.flatMap { $0 > Date() ? $0 : nil }) {
-                                instructions = ""
-                                afterMeeting = ""
-                            }
+                            _ = await model.dispatch(url: meeting.url.absoluteString, instructions: "",
+                                                     joinAt: meeting.start.flatMap { $0 > Date() ? $0 : nil })
                         }
                     }.disabled(model.busy)
                 }.padding(12).background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.control))
@@ -261,19 +233,6 @@ struct MbotSheet: View {
             NSWorkspace.shared.activateFileViewerSelecting([directory])
             extensionFailed = false
         } catch { extensionFailed = true }
-    }
-
-    private func send() {
-        guard !cleaned.isEmpty, !model.busy, !scheduled || joinAt > Date() else { return }
-        Task {
-            if await model.dispatch(url: cleaned, instructions: instructions, afterMeeting: afterMeeting, joinAt: scheduled ? joinAt : nil) {
-                url = ""
-                instructions = ""
-                afterMeeting = ""
-                scheduled = false
-                joinAt = Date().addingTimeInterval(900)
-            }
-        }
     }
 
     private static func resultText(_ source: String) -> AttributedString {
