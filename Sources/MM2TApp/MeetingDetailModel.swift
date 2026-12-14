@@ -618,7 +618,7 @@ public final class MeetingDetailModel {
 
     /// Shows `new`, a version of the meeting saved by carrying or taking back a correction.
     private func replaceMeeting(_ old: Meeting, with new: Meeting) {
-        carryActionItemState(from: old, to: new)
+        todos?.carryActionItemState(from: old, to: new)
         meeting = new
         // A draft begun meanwhile was based on the older document; the user's words win.
         for kind in documentDrafts.keys {
@@ -674,18 +674,6 @@ public final class MeetingDetailModel {
             } catch {
                 errorMessage = error.localizedDescription
             }
-        }
-    }
-
-    private func carryActionItemState(from old: Meeting, to new: Meeting) {
-        guard let todos, let before = old.outputs.summary?.actionItems, let after = new.outputs.summary?.actionItems,
-              before.count == after.count else { return }
-        for index in before.indices where before[index] != after[index] {
-            let oldPrint = AssistantTaskRef.fingerprint(before[index]), newPrint = AssistantTaskRef.fingerprint(after[index])
-            todos.carry(TodoStatus.id(meeting: id, index: index),
-                        marksFrom: AssistantTaskRef.markKey(in: old, at: index, fingerprint: oldPrint),
-                        to: AssistantTaskRef.markKey(in: new, at: index, fingerprint: newPrint),
-                        anchor: newPrint, replacing: oldPrint)
         }
     }
 

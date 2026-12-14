@@ -131,6 +131,45 @@ import Testing
         #expect(await backend.sent.count == 5)
     }
 
+    @Test func aRelayCorrectionRefreshesOpenViewsAndCarriesActionItemState() async throws {
+        let url = try #require(URL(string: "https://mbot.invalid"))
+        let world = try World(collabConfiguration: .init(apiURL: url, webURL: url))
+        let account = try #require(world.app.collabAccount)
+        let relay = world.app.makeMbotRelay(account: account, title: "測試", store: world.defaults)
+        var meeting = try await world.recordedMeeting()
+        meeting.utterances[0].text = "小林負責交稿"
+        meeting.outputs.summary = Summary(headline: "小林交稿", decisions: [], discussionPoints: [],
+            actionItems: [.init(text: "小林交稿", owner: .me, sources: [meeting.utterances[0].id])])
+        try await world.library.save(meeting)
+        let detail = world.detail(meeting.id)
+        await detail.load()
+        let first = try #require(detail.presentation?.summary?.actionItems.first)
+        let oldKey = try #require(detail.markKey(first))
+        let todos = world.app.todoStatus
+        todos.set(.pinned, for: oldKey, enabled: true)
+        detail.toggleDone(first)
+
+        let revision = world.queue.revision
+        let raw = command("c1", "transcript_correct",
+                          #"{"meetingId":"\#(meeting.id.rawValue)","scope":"meeting","from":"小林","to":"林經理"}"#)
+        let correction = try JSONDecoder().decode(MacCommand.self, from: Data(raw.utf8))
+        let result = await relay.run(correction)
+        #expect(result.0 == "done")
+        #expect(world.queue.revision == revision + 1)
+        await detail.load()
+        await world.app.meetings.reload()
+        #expect(world.app.meetings.rows.first?.headline == "林經理交稿")
+        let moved = try #require(detail.presentation?.summary?.actionItems.first)
+        let newKey = try #require(detail.markKey(moved))
+        #expect(newKey != oldKey)
+        #expect(todos.marks[newKey] == [.pinned])
+        #expect(todos.marks[oldKey] == nil)
+        #expect(detail.isDone(moved))
+        let unchanged = await relay.run(correction)
+        #expect(unchanged.1["changedUtterances"] == .int(0))
+        #expect(world.queue.revision == revision + 1)
+    }
+
     @Test func keepsFolderLimitedAgentsInsideTheirFolders() async throws {
         let meeting = UUID().uuidString
         let backend = Backend(commands: [

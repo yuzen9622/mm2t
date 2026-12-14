@@ -155,6 +155,11 @@ extension Meeting {
     mutating func replaceTerms(with fix: (String) -> String, leaving: Set<MeetingDocumentKind>) {
         metadata.title = fix(metadata.title)
         for index in utterances.indices { utterances[index].text = fix(utterances[index].text) }
+        // Only inferred labels are transcript text. Linked people and voiceprint matches keep their identity.
+        suggestions.items = suggestions.items.map { suggestion in
+            guard case let .inferred(name, reason) = suggestion.source else { return suggestion }
+            return NameSuggestion(speaker: suggestion.speaker, source: .inferred(name: fix(name), reason: fix(reason)))
+        }
         if var cleaned = outputs.cleaned {
             let translated = currentTranslation
             for index in cleaned.paragraphs.indices { cleaned.paragraphs[index].text = fix(cleaned.paragraphs[index].text) }

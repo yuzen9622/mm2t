@@ -48,6 +48,9 @@ public final class ProcessingQueue {
     /// Bumped whenever a meeting document may have changed, so open views reload.
     public private(set) var revision = 0
 
+    /// Relay edits change the same documents as queued jobs, without starting a new job.
+    func meetingDidChange() { revision += 1 }
+
     /// Called with each meeting a job finished processing.
     @ObservationIgnored public var onCompleted: (@MainActor (Meeting) -> Void)?
     @ObservationIgnored var onJobFinished: (@MainActor () -> Void)?

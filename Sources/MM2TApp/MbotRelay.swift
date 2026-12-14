@@ -329,6 +329,7 @@ extension AppController {
     /// voiceprints only where the agent asked to learn.
     func makeMbotRelay(account: CollabAccount, title: String, store: UserDefaults) -> MbotRelay {
         let capture = capture, library = library, voiceprints = voiceprints, settings = settings, folders = folders
+        let queue = queue, todos = todoStatus
         func state() -> MacResult {
             ["recording": .bool(capture.state.isCapturing), "state": .string(String(describing: capture.state))]
         }
@@ -345,7 +346,7 @@ extension AppController {
                 }
                 return ["meetingId": .string(id.rawValue.uuidString), "jobId": .string(id.rawValue.uuidString)]
             },
-            importStatus: { [queue] id in
+            importStatus: { id in
                 let meeting = try await library.meeting(id)
                 return MbotRelay.importProgress(id, job: queue.jobs[id], status: meeting.status)
             },
@@ -366,12 +367,14 @@ extension AppController {
                 let target: SpeakerEditing.Target = await voiceprints.person(named: name).map { .existing($0.id) } ?? .newPerson(name: name)
                 // One meeting only: no samples are taught or taken back.
                 try await editing.rename(speaker, in: meeting, to: target, learn: false, keepVoiceprints: true)
+                queue.meetingDidChange()
                 return ["meetingId": .string(meeting.rawValue.uuidString), "speaker": .string(speaker.rawValue), "name": .string(name)]
             },
             speakerLearnVoice: { meeting, speaker, person in
                 let editing = SpeakerEditing(library: library, voiceprints: voiceprints)
                 let target: SpeakerEditing.Target = await voiceprints.person(named: person).map { .existing($0.id) } ?? .newPerson(name: person)
                 try await editing.rename(speaker, in: meeting, to: target, learn: true)
+                queue.meetingDidChange()
                 return ["meetingId": .string(meeting.rawValue.uuidString), "speaker": .string(speaker.rawValue), "learned": .bool(true)]
             },
             vocabularyAdd: { term in
@@ -391,6 +394,10 @@ extension AppController {
                     // The meeting-wide path also updates the cleaned text, translation, summary and per-person notes.
                     corrected = try await editing.propagate([VocabularyCorrection(incorrect: from, correct: to)], in: meeting).meeting
                 }
+                if corrected != original {
+                    todos.carryActionItemState(from: original, to: corrected)
+                    queue.meetingDidChange()
+                }
                 let changed = zip(original.utterances, corrected.utterances).filter { $0.text != $1.text }.count
                 return ["meetingId": .string(meeting.rawValue.uuidString), "changedUtterances": .int(changed)]
             },
@@ -404,6 +411,7 @@ extension AppController {
                     speaker = current.speakers.first { $0.person.flatMap { names[$0] }?.compare(owner, options: .caseInsensitive) == .orderedSame }?.id
                 }
                 let updated = try await editing.addActionItem(text, owner: speaker, due: due, in: meeting)
+                queue.meetingDidChange()
                 var result: MacResult = ["meetingId": .string(meeting.rawValue.uuidString), "text": .string(text),
                                          "index": .int((updated.outputs.summary?.actionItems.count ?? 1) - 1),
                                          "ownerAssigned": .bool(speaker != nil)]

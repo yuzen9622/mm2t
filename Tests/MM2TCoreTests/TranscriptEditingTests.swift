@@ -46,6 +46,24 @@ import Testing
         #expect(again.outputs.cleaned == cleaned)
     }
 
+    @Test func meetingCorrectionsAndUndoIncludeInferredNamesButLeaveVoiceprintsAlone() async throws {
+        let world = try await World()
+        var meeting = try await world.processed()
+        let voice = NameSuggestion(speaker: SpeakerID("r2"), source: .voiceprint(PersonID(), similarity: 0.8))
+        meeting.suggestions.items = [
+            NameSuggestion(speaker: SpeakerID("r1"), source: .inferred(name: "小林", reason: "由小林負責")),
+            voice
+        ]
+        try await world.library.save(meeting)
+        let editing = TranscriptEditing(library: world.library)
+        let change = try await editing.propagate([.init(incorrect: "小林", correct: "林經理")], in: meeting.id)
+        #expect(change.meeting.suggestions.items.first?.source == .inferred(name: "林經理", reason: "由林經理負責"))
+        #expect(change.meeting.suggestions.items.last == voice)
+        #expect(change.meeting.speakers == meeting.speakers)
+        let reverted = try await editing.revert(change, in: meeting.id)
+        #expect(reverted.suggestions == meeting.suggestions)
+    }
+
     @Test func anAddedActionItemJoinsTheListWithoutSourceAndKeepsTheRest() async throws {
         let world = try await World()
         let meeting = try await world.processed()
