@@ -445,7 +445,7 @@ private struct WholeMeetingReply: Decodable {
             return PersonDigest(speaker: digest.speaker, points: cited(digest.points))
         }
         let actions = try summary.actionItems.map { action in
-            let due = ActionDeadline.parse(action.dueDate, timeZoneIdentifier: request.timeZoneIdentifier)
+            let due = request.actionDeadline(action.dueDate, sources: action.sources)
             guard action.dueDate == nil || due != nil else { throw malformed }
             return Summary.ActionItem(text: action.text, owner: action.owner.map(SpeakerID.init).flatMap { speakers.contains($0) ? $0 : nil },
                                       sources: action.sources.map(UtteranceID.init).filter(ids.contains), due: due)
