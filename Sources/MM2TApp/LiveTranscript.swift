@@ -245,7 +245,7 @@ public final class LiveTranscript {
             streamIdentities[turnID] = owner.map { (span.speaker, $0) }
             let text = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return }
-            if !rows.isEmpty && rows.last?.source == span.speaker && text.allSatisfy(\.isPunctuation) {
+            if let last = rows.last, last.source == span.speaker, text.allSatisfy(\.isPunctuation) {
                 rows[rows.count - 1].text += text
                 return
             }
