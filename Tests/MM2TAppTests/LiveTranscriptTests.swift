@@ -510,6 +510,18 @@ private final class Lines: @unchecked Sendable {
         #expect(try await hear(16, start: 13, mode: .systemOnly) != .me)
     }
 
+    @Test func scratchWriteFailureDoesNotDisableIndependentSpeakerPreview() async throws {
+        let session = TwoVoiceSession(turns: [.remote: [("S1", 0, 2)]])
+        let (processor, mic, remote) = try await processor(session: session)
+        // A file in place of the scratch directory makes the batch write fail deterministically.
+        try Data().write(to: mic.deletingLastPathComponent().appending(path: "spans"))
+        await processor.append(mic: mic, remote: remote, range: 0..<16_000)
+        let voices = try await processor.captionVoices(mic: mic, remote: remote, mode: .online)
+        #expect(voices?.first?.speaker != nil)
+        await processor.stopCheckpoints()
+        #expect(try await processor.captionVoices(mic: mic, remote: remote, mode: .online) == nil)
+    }
+
     @Test func speakerPreviewUsesTheFirstFlushAndReusesTheVoiceBeforeBatchRecognition() async throws {
         let session = TwoVoiceSession(turns: [.me: [("S1", 0, 1.8), ("S1", 2.1, 3.8), ("S2", 4.1, 6)]])
         let (processor, mic, remote) = try await processor(session: session)

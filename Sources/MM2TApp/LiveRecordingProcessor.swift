@@ -163,8 +163,10 @@ public actor LiveRecordingProcessor {
     /// Read each recorder flush independently of the ASR queue. Never feed raw
     /// audio to the cleaned stream or advance its checkpoint watermarks.
     func captionVoices(mic: URL, remote: URL, mode: RecordingMode, turns: [LiveCaptions.Turn] = []) async throws -> [CaptionVoice]? {
+        // Batch preparation can lose its scratch files while the original recordings
+        // remain readable. Caption previews use independent audio and model state.
         guard let session = session as? any CaptionDiarizationSession, let pipeline,
-              !failed, !isFinishing, !checkpointsStopped else { return nil }
+              !isFinishing, !checkpointsStopped else { return nil }
         let tracks: [(Track, URL)]
         switch mode {
         case .inPerson: tracks = [(.me, mic)]
