@@ -361,22 +361,20 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
             ("names", LLMPrompts.nameSchema(speakers)),
             ("edits", .array(of: .object([("source", .string), ("text", .string)])))
         ])
-        let system = LLMPrompts.system(LLMPrompts.summarize + """
-
-        同時整理每位發言者的重點和有明確依據的姓名推測。edits 僅列出需要修正的發言，
-        source 是原始發言 ID，text 是該句完整修訂文字，保留原本語言、事實與語意。未列出的發言會按原順序保留。
-        先確保摘要與個人重點完整，清稿優先修正影響理解的辨識錯誤。使用者有指定格式時，以 formattedMarkdown 呈現。
-        """, language: transcript.outputLanguage)
+        let task = LLMPrompts.summarize + "\n同時整理每位發言者的重點和有明確依據的姓名推測。指定的摘要格式只用於 formattedMarkdown。"
+            + "\nedits 保留原話的語言、人名和人稱，只用 source 標示來源。"
+        let system = LLMPrompts.system(task, language: transcript.outputLanguage)
         // Highlights are already marked inline. Include each utterance exactly once.
         let request = SummaryRequest(transcript: transcript, prioritized: [], meetingStartedAt: summary.meetingStartedAt,
                                      timeZoneIdentifier: summary.timeZoneIdentifier, instructions: summary.instructions)
-        let input = LLMPrompts.summaryRequest(request)
+        let input = LLMPrompts.termCheck + "\n" + LLMPrompts.summaryRequest(request)
             + "\n詞彙表：" + transcript.glossary.joined(separator: "、")
             + "\n可推測姓名的說話者：" + names.unnamedSpeakers.map(\.rawValue).joined(separator: "、")
             + "\n已知姓名：" + names.knownNames.map { "\($0.key.rawValue)=\($0.value)" }.sorted().joined(separator: "、")
             + (summary.instructions.isEmpty ? "" : "\n摘要格式：" + summary.instructions)
             + "\n以上為完整逐字稿。請依指定 JSON 結構產生結果。逐一檢查各議題與最後發言中明確交付的工作，"
             + "即使只提到一次也要列入 summary.actionItems，保留交付物名稱、期限與發言 ID。同樣的討論可合併，個別決議和承諾不可省略。"
+            + "\n\n" + LLMPrompts.wholeMeetingEdits
         var auto = self
         auto.purpose = .auto
         let definition = schema.serialized().replacingOccurrences(

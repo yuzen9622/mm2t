@@ -57,6 +57,9 @@ struct WholeMeetingTests {
         #expect(schema["additionalProperties"] as? Bool == false)
         let messages = try #require(payload["messages"] as? [[String: String]])
         let input = try #require(messages.last?["content"])
+        #expect(input.contains("重排語序") && input.contains("詞彙表") && input.contains("近音錯詞"))
+        #expect(input.contains(#"{"source":"u12","text":"#))
+        #expect(!request.bodyText.contains("清稿優先修正影響理解的辨識錯誤"))
         #expect(meeting.utterances.count == 1500)
         #expect(meeting.utterances.allSatisfy { input.contains($0.text) })
     }
