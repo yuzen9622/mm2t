@@ -352,22 +352,32 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
     public var wholeMeetingGenerator: (any WholeMeetingGenerator)? { hosted == nil ? nil : self }
 
     public func generateMeeting(summary: SummaryRequest, names: NameInferenceRequest) async throws -> GeneratedMeeting {
+        let outline: GeneratedMeeting
         do {
-            return try await meetingCompletion(summary: summary, names: names, includeEdits: true)
+            outline = try await meetingCompletion(summary: summary, names: names, includeEdits: true)
+            guard Self.needsSeparateCleanup(outline.cleaned) else { return outline }
         } catch is OutputTruncated {
             // Rewriting more utterances can exhaust the combined output even when the input fits.
-            // Keep the full meeting for decisions and use the normal chunked editor for the transcript.
+            // Keep the full meeting for decisions and edit the transcript separately.
             try Task.checkCancellation()
-            let outline: GeneratedMeeting
             do {
                 outline = try await meetingCompletion(summary: summary, names: names, includeEdits: false)
             } catch is OutputTruncated {
                 throw ProviderError(service, .meetingTooLong)
             }
-            try Task.checkCancellation()
-            let cleaned = try await cleanTranscript(summary.transcript)
-            return GeneratedMeeting(names: outline.names, cleaned: cleaned, digests: outline.digests, summary: outline.summary)
         }
+        try Task.checkCancellation()
+        let cleaned = try await tasks.cleanTranscript(summary.transcript, preservingLines: true)
+        return GeneratedMeeting(names: outline.names, cleaned: cleaned, digests: outline.digests, summary: outline.summary)
+    }
+
+    // A valid summary can come with empty or punctuation-only edits. Repeated restarts
+    // across several lines warrant a dedicated edit. Never rewrite words with the detector.
+    private static func needsSeparateCleanup(_ cleaned: CleanedTranscript) -> Bool {
+        let restart = #"([\p{Han}]{1,3})-+\1|(?:呃|欸|嗯|那個|就是|哎|齁|然後).{0,24}(?:呃|欸|嗯|那個|就是|哎|齁|然後)"#
+        return cleaned.paragraphs.lazy.filter {
+            $0.text.range(of: restart, options: .regularExpression) != nil
+        }.prefix(3).count == 3
     }
 
     private func meetingCompletion(summary: SummaryRequest, names: NameInferenceRequest, includeEdits: Bool) async throws -> GeneratedMeeting {
