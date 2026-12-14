@@ -3,29 +3,69 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-public enum AvatarPhoto {
-    /// Downsample before cropping. Never send the source file, its filename, or its metadata.
-    public static func jpeg(from url: URL) throws -> Data {
-        let thumbnailOptions: [CFString: Any] = [
+/// A local, orientation-corrected image and its crop. Coordinates start at the top left.
+public struct AvatarPhoto: Sendable {
+    public static let zoomRange: ClosedRange<CGFloat> = 1...4
+    public let image: CGImage
+    public private(set) var zoom: CGFloat = 1
+    private var center: CGPoint
+
+    public init(url: URL) throws {
+        let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1024
+            kCGImageSourceThumbnailMaxPixelSize: 4096
         ]
-        let size = 512
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary),
-              let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         else { throw CocoaError(.fileReadCorruptFile) }
+        self.init(image: image)
+    }
 
-        let side = CGFloat(size)
-        let scale = side / CGFloat(min(image.width, image.height))
-        let width = CGFloat(image.width) * scale
-        let height = CGFloat(image.height) * scale
+    init(image: CGImage) {
+        self.image = image
+        center = CGPoint(x: CGFloat(image.width) / 2, y: CGFloat(image.height) / 2)
+    }
+
+    public var isDefault: Bool {
+        zoom == 1 && center.x == CGFloat(image.width) / 2 && center.y == CGFloat(image.height) / 2
+    }
+
+    public func reset() -> Self { Self(image: image) }
+
+    private var side: CGFloat { CGFloat(min(image.width, image.height)) / zoom }
+
+    /// Movement is relative to the displayed crop diameter, independent of screen and output scale.
+    public func adjusted(zoom: CGFloat, drag: CGSize = .zero, diameter: CGFloat = 1) -> Self {
+        var result = self
+        result.zoom = min(max(zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+        let radius = result.side / 2
+        let scale = result.side / max(1, diameter)
+        result.center.x = min(max(center.x - drag.width * scale, radius), CGFloat(image.width) - radius)
+        result.center.y = min(max(center.y - drag.height * scale, radius), CGFloat(image.height) - radius)
+        return result
+    }
+
+    /// The preview and the encoder both lay out the entire photo relative to the same crop square.
+    public func imageFrame(diameter: CGFloat) -> CGRect {
+        let scale = diameter / side
+        return CGRect(x: diameter / 2 - center.x * scale, y: diameter / 2 - center.y * scale,
+                      width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+    }
+
+    /// Encode only the selected square. A fresh bitmap excludes the filename and source metadata.
+    public func jpeg() throws -> Data {
+        let size = 512
+        guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw CocoaError(.fileWriteUnknown) }
+        let diameter = CGFloat(size)
+        var frame = imageFrame(diameter: diameter)
+        frame.origin.y = diameter - frame.maxY // Core Graphics draws from the bottom left.
         context.setFillColor(gray: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        context.fill(CGRect(x: 0, y: 0, width: diameter, height: diameter))
         context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: (side - width) / 2, y: (side - height) / 2, width: width, height: height))
+        context.draw(image, in: frame)
 
         let data = NSMutableData()
         guard let square = context.makeImage(),

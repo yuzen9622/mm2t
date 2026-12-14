@@ -30,6 +30,7 @@ final class AccountAvatarDraft {
     private var owner: String?
     private var jpeg: Data?
     private var preview: NSImage?
+    private(set) var crop: AvatarPhoto?
     private(set) var loading = false
     private(set) var error: String?
     var pending: Bool { owner != nil }
@@ -43,6 +44,7 @@ final class AccountAvatarDraft {
         owner = nil
         jpeg = nil
         preview = nil
+        crop = nil
         error = nil
     }
 
@@ -51,7 +53,19 @@ final class AccountAvatarDraft {
         self.owner = owner
     }
 
-    func choose(for account: CollabAccount, selected: @escaping () -> Void) {
+    func edit(_ photo: AvatarPhoto, owner id: String, in editor: AvatarCropPresenter, selected: @escaping () -> Void) {
+        editor.request = .init(owner: id, photo: photo) { [weak self] crop, data in
+            guard let self else { return }
+            self.owner = id
+            self.crop = crop
+            jpeg = data
+            preview = NSImage(data: data)
+            error = nil
+            selected()
+        }
+    }
+
+    func choose(for account: CollabAccount, in editor: AvatarCropPresenter, selected: @escaping () -> Void) {
         guard let id = account.user?.id, !loading else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.jpeg, .png, .heic, .heif, .tiff, .webP]
@@ -61,14 +75,10 @@ final class AccountAvatarDraft {
         Task {
             defer { loading = false }
             do {
-                let data = try await Task.detached { try AvatarPhoto.jpeg(from: url) }.value
-                guard account.user?.id == id else { return }
-                owner = id
-                jpeg = data
-                preview = NSImage(data: data)
-                selected()
+                let photo = try await Task.detached { try AvatarPhoto(url: url) }.value
+                guard account.user?.id == id, !Task.isCancelled else { return }
+                edit(photo, owner: id, in: editor, selected: selected)
             } catch {
-                clear()
                 self.error = String(localized: "Can’t read this image. Choose another photo.")
             }
         }
@@ -98,11 +108,14 @@ struct AccountAvatarActions: View {
     let account: CollabAccount
     let draft: AccountAvatarDraft
     var selected: () -> Void = {}
+    @Environment(AvatarCropPresenter.self) private var editor
 
     var body: some View {
         HStack(spacing: 12) {
-            Button("Custom Avatar…") { draft.choose(for: account, selected: selected) }
-            if let user = account.user, account.hasCustomAvatar, !draft.restoring {
+            Button("Custom Avatar…") { draft.choose(for: account, in: editor, selected: selected) }
+            if let user = account.user, let crop = draft.crop {
+                Button("Edit Crop") { draft.edit(crop, owner: user.id, in: editor, selected: selected) }
+            } else if let user = account.user, account.hasCustomAvatar, !draft.restoring {
                 Button("Restore Login Photo") {
                     draft.restore(owner: user.id)
                     selected()

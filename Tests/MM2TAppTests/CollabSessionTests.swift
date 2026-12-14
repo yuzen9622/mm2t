@@ -100,14 +100,14 @@ import Testing
         let url = try temporaryDirectory().appending(path: "photo.png")
         let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
         try png.write(to: url)
-        let data = try AvatarPhoto.jpeg(from: url)
+        let data = try AvatarPhoto(url: url).jpeg()
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         #expect(CGImageSourceGetType(source) as String? == "public.jpeg")
         #expect(image.width == 512 && image.height == 512)
         #expect(data.count < 2 * 1024 * 1024)
         try Data("not an image".utf8).write(to: url)
-        #expect(throws: CocoaError.self) { try AvatarPhoto.jpeg(from: url) }
+        #expect(throws: CocoaError.self) { try AvatarPhoto(url: url).jpeg() }
     }
 
     @Test func uploadChangesMyAvatarAndAnOlderProfileCannotUndoIt() async throws {
