@@ -352,17 +352,38 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
     public var wholeMeetingGenerator: (any WholeMeetingGenerator)? { hosted == nil ? nil : self }
 
     public func generateMeeting(summary: SummaryRequest, names: NameInferenceRequest) async throws -> GeneratedMeeting {
+        do {
+            return try await meetingCompletion(summary: summary, names: names, includeEdits: true)
+        } catch is OutputTruncated {
+            // Rewriting more utterances can exhaust the combined output even when the input fits.
+            // Keep the full meeting for decisions and use the normal chunked editor for the transcript.
+            try Task.checkCancellation()
+            let outline: GeneratedMeeting
+            do {
+                outline = try await meetingCompletion(summary: summary, names: names, includeEdits: false)
+            } catch is OutputTruncated {
+                throw ProviderError(service, .meetingTooLong)
+            }
+            try Task.checkCancellation()
+            let cleaned = try await cleanTranscript(summary.transcript)
+            return GeneratedMeeting(names: outline.names, cleaned: cleaned, digests: outline.digests, summary: outline.summary)
+        }
+    }
+
+    private func meetingCompletion(summary: SummaryRequest, names: NameInferenceRequest, includeEdits: Bool) async throws -> GeneratedMeeting {
         let transcript = summary.transcript
         let speakers = Set(transcript.utterances.map(\.speaker)).sorted { $0.rawValue < $1.rawValue }
-        let formatted = !summary.instructions.isEmpty
-        let schema = JSON.object([
-            ("summary", LLMPrompts.summarySchema(speakers, formatted: formatted)),
+        var fields: [(String, JSON)] = [
+            ("summary", LLMPrompts.summarySchema(speakers, formatted: !summary.instructions.isEmpty)),
             ("people", LLMPrompts.digestSchema(speakers)),
-            ("names", LLMPrompts.nameSchema(speakers)),
-            ("edits", .array(of: .object([("source", .string), ("text", .string)])))
-        ])
-        let task = LLMPrompts.summarize + "\n同時整理每位發言者的重點和有明確依據的姓名推測。指定的摘要格式只用於 formattedMarkdown。"
-            + "\nedits 保留原話的語言、人名和人稱，只用 source 標示來源。"
+            ("names", LLMPrompts.nameSchema(speakers))
+        ]
+        var task = LLMPrompts.summarize + "\n同時整理每位發言者的重點和有明確依據的姓名推測。指定的摘要格式只用於 formattedMarkdown。"
+        if includeEdits {
+            fields.append(("edits", .array(of: .object([("source", .string), ("text", .string)]))))
+            task += "\nedits 保留原話的語言、人名和人稱，只用 source 標示來源。"
+        }
+        let schema = JSON.object(fields)
         let system = LLMPrompts.system(task, language: transcript.outputLanguage)
         // Highlights are already marked inline. Include each utterance exactly once.
         let request = SummaryRequest(transcript: transcript, prioritized: [], meetingStartedAt: summary.meetingStartedAt,
@@ -374,7 +395,7 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
             + (summary.instructions.isEmpty ? "" : "\n摘要格式：" + summary.instructions)
             + "\n以上為完整逐字稿。請依指定 JSON 結構產生結果。逐一檢查各議題與最後發言中明確交付的工作，"
             + "即使只提到一次也要列入 summary.actionItems，保留交付物名稱、期限與發言 ID。同樣的討論可合併，個別決議和承諾不可省略。"
-            + "\n\n" + LLMPrompts.wholeMeetingEdits
+            + (includeEdits ? "\n\n" + LLMPrompts.wholeMeetingEdits : "")
         var auto = self
         auto.purpose = .auto
         let definition = schema.serialized().replacingOccurrences(
@@ -397,12 +418,7 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
             response = try await submit()
         }
         guard response.status == 200 else { throw ProviderError(service, failure(response)) }
-        let content: String
-        do {
-            content = try Self.messageText(response.body, service: service)
-        } catch is OutputTruncated {
-            throw ProviderError(service, .meetingTooLong)
-        }
+        let content = try Self.messageText(response.body, service: service)
         guard let result = try? JSONDecoder().decode(WholeMeetingReply.self, from: Data(content.utf8)) else {
             throw ProviderError(service, .malformedResponse)
         }

@@ -64,6 +64,36 @@ struct WholeMeetingTests {
         #expect(meeting.utterances.allSatisfy { input.contains($0.text) })
     }
 
+    @Test(arguments: [false, true])
+    func truncatedMeetingSeparatesCleanupAndDoesNotLoop(truncateAgain: Bool) async throws {
+        let transcript = LLMTranscript(utterances: [utterance("u1", "me", 0, "那個我們就是明天再看毛粒率。")])
+        let server = StubServer { request in
+            if request.bodyText.contains("重排語序") && request.bodyText.contains("paragraphs") {
+                return .status(200, Fixture.chatCompletion(#"{"paragraphs":[{"speaker":"me","text":"我們明天再看毛利率。","sources":["u1"]}]}"#))
+            }
+            if request.bodyText.contains("edits") || truncateAgain {
+                return .status(200, Fixture.chatCompletion("{", finishReason: "length"))
+            }
+            return .status(200, Fixture.chatCompletion(#"{"summary":{"headline":"毛利率","title":"財務","decisions":[],"discussionPoints":[],"actionItems":[]},"people":{"digests":[]},"names":{"guesses":[]}}"#))
+        }
+        let provider = OpenAICompatibleLLM(baseURL: URL(string: "https://example.test/v1/hosted/llm")!,
+            apiKey: nil, model: "mm2t", session: server.session, authorization: .fixed("test"))
+        do {
+            let result = try await provider.generateMeeting(summary: .init(transcript: transcript, prioritized: []),
+                names: .init(transcript: transcript, unnamedSpeakers: [], knownNames: [:]))
+            #expect(!truncateAgain)
+            #expect(result.summary.headline == "毛利率")
+            #expect(result.cleaned.paragraphs.map(\.text) == ["我們明天再看毛利率。"])
+            #expect(result.cleaned.paragraphs.flatMap(\.sources) == [UtteranceID("u1")])
+        } catch let error as ProviderError {
+            #expect(truncateAgain && error.kind == .meetingTooLong)
+        }
+        #expect(server.requests.count == (truncateAgain ? 2 : 3))
+        #expect(server.requests.allSatisfy { request in
+            request.headers.contains { $0.key.lowercased() == "x-mm2t-purpose" && $0.value == "auto" }
+        })
+    }
+
     @Test func hostedMeetingKeepsValidResultsWhenOptionalDetailsAreInvalid() async throws {
         let content = #"""
         {"summary":{"headline":"驗收","title":"報告","decisions":[],"discussionPoints":[],"actionItems":[
