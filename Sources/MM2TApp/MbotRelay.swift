@@ -105,18 +105,45 @@ package struct MacRefusal: Error, Equatable {
 
     package func stop() { loop?.cancel(); loop = nil }
 
-    /// One round: claim the waiting commands and report each result. Network errors wait for the next round.
+    /// Results already worked out, by command. A command the backend hands out again (its report was lost) is
+    /// reported again, never run twice.
+    private var outcomes: [String: Data] = [:]
+    private var outcomeOrder: [String] = []
+    /// Reports the backend has not confirmed yet; they are sent again before the next claim.
+    private var unreported: [String] = []
+
+    /// One round: resend unconfirmed reports, claim the waiting commands and report each result.
+    /// Network errors wait for the next round.
     package func poll() async {
         guard let owner = owner() else { return }
+        for id in unreported { await report(id, owner: owner) }
         guard let (data, status) = try? await http.mbotRequest("GET", path: ["mac", "commands"],
                                                                 query: [URLQueryItem(name: "device", value: device)], body: nil, owner: owner),
               status == 200,
               let page = try? JSONDecoder().decode(Page.self, from: data) else { return }
         for command in page.commands {
-            let (outcome, result) = await run(command)
-            let body = try? JSONEncoder().encode(Report(status: outcome, result: result))
-            _ = try? await http.mbotRequest("POST", path: ["mac", "commands", command.commandId], query: [], body: body, owner: owner)
+            if outcomes[command.commandId] == nil {
+                let (outcome, result) = await run(command)
+                remember(command.commandId, (try? JSONEncoder().encode(Report(status: outcome, result: result))) ?? Data())
+            }
+            await report(command.commandId, owner: owner)
         }
+    }
+
+    private func report(_ id: String, owner: String) async {
+        guard let body = outcomes[id] else { unreported.removeAll { $0 == id }; return }
+        let sent = try? await http.mbotRequest("POST", path: ["mac", "commands", id], query: [], body: body, owner: owner)
+        if let (_, status) = sent, (200..<300).contains(status) {
+            unreported.removeAll { $0 == id }
+        } else if !unreported.contains(id) {
+            unreported.append(id)
+        }
+    }
+
+    private func remember(_ id: String, _ body: Data) {
+        outcomes[id] = body
+        outcomeOrder.append(id)
+        if outcomeOrder.count > 500 { outcomes[outcomeOrder.removeFirst()] = nil }
     }
 
     package func run(_ command: MacCommand) async -> (String, MacResult) {

@@ -16,14 +16,26 @@ import Testing
     private actor Backend: MbotHTTP {
         private(set) var sent: [Sent] = []
         private var pending: [String]
+        var lastMeeting = ""
+        func setMeeting(_ id: String) { lastMeeting = id }
 
-        init(commands: [String]) { pending = commands }
+        private var failReports: Int
+        private var redeliver: [String] = []
+
+        init(commands: [String], failReports: Int = 0) { pending = commands; self.failReports = failReports }
 
         func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int) {
             if method == "GET" {
-                let page = "{\"commands\":[\(pending.joined(separator: ","))]}"
+                let page = "{\"commands\":[\((pending + redeliver).joined(separator: ","))]}"
                 pending = []
+                redeliver = []
                 return (Data(page.utf8), 200)
+            }
+            if failReports > 0 {
+                // The report is lost, and the backend hands the command out again later.
+                failReports -= 1
+                if let id = path.last { redeliver.append("{\"commandId\":\"\(id)\",\"kind\":\"action_item_create\",\"args\":{\"meetingId\":\"\(lastMeeting)\",\"text\":\"寄報價單\",\"folderIds\":null}}") }
+                throw URLError(.timedOut)
             }
             sent.append(Sent(path: path, body: body ?? Data()))
             return (Data("{}".utf8), 200)
@@ -123,5 +135,22 @@ import Testing
         #expect(!due.hasTime && due.timeZoneIdentifier == "Asia/Taipei")
         #expect(due.dateComponents.year == 2026 && due.dateComponents.month == 12 && due.dateComponents.day == 19)
         #expect(calls.added.count == 1)
+    }
+
+    @Test func aCommandWhoseReportWasLostIsReportedAgainNotRunTwice() async throws {
+        let meeting = UUID().uuidString
+        let backend = Backend(commands: [
+            command("c1", "action_item_create", "{\"meetingId\":\"\(meeting)\",\"text\":\"寄報價單\",\"folderIds\":null}"),
+        ], failReports: 1)
+        await backend.setMeeting(meeting)
+        let calls = Calls()
+        let relay = MbotRelay(http: backend, owner: { "user-1" }, handlers: handlers(calls, folder: nil), device: "Test Mac")
+        await relay.poll()
+        await relay.poll()
+        await relay.poll()
+        #expect(calls.added.count == 1)
+        let reports = await reports(backend)
+        #expect(reports.map { $0.path.last! }.allSatisfy { $0 == "c1" })
+        #expect(!reports.isEmpty && reports.allSatisfy { $0.body["status"] as? String == "done" })
     }
 }
