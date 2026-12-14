@@ -175,6 +175,7 @@ struct FakeLLM: LLMProvider, StructuredGenerator {
     let answerChunks = Box(["Answer [m1] [m1.u1] [m99]"])
     let resumedAnswerChunks = Box<[String]>([])
     let answerInputs = Box<[String]>([])
+    let answerSystems = Box<[String]>([])
     let streamCancelled = Box(false)
     let holdsStream = Box(false)
     let failsStream = Box(false)
@@ -193,6 +194,7 @@ struct FakeLLM: LLMProvider, StructuredGenerator {
     }
     func streamText(system: String, input: String) -> AsyncThrowingStream<String, Error> {
         requestGroups.update { $0.append(HostedRequestGroup.current) }
+        answerSystems.update { $0.append(system) }
         answerInputs.update { $0.append(input) }
         return AsyncThrowingStream { continuation in
             let task = Task {
