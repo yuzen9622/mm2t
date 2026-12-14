@@ -1,6 +1,206 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "MCP Connections" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 連線"
+          }
+        }
+      }
+    },
+    "Use this server URL and the bearer token in your MCP client. You can only copy the token here. Never paste it into a chat." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 MCP 用戶端填入上方伺服器網址與 Bearer 權杖。關閉後就無法再複製這組權杖。請勿貼入聊天室。"
+          }
+        }
+      }
+    },
+    "Copy token" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製權杖"
+          }
+        }
+      }
+    },
+    "Revoke" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤銷授權"
+          }
+        }
+      }
+    },
+    "Could not update connections. Refresh before trying again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法更新連線，請先重新整理再試一次。"
+          }
+        }
+      }
+    },
+    "Create token" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立權杖"
+          }
+        }
+      }
+    },
+    "Revoke this connection?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤銷這個用戶端的授權？"
+          }
+        }
+      }
+    },
+    "Client name, e.g. Codex" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端名稱，例如 Codex"
+          }
+        }
+      }
+    },
+    "Meeting access" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可讀取的會議"
+          }
+        }
+      }
+    },
+    "Only meetings this client sends Mbot to" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅限這個用戶端派 Mbot 參加的會議"
+          }
+        }
+      }
+    },
+    "All meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有會議"
+          }
+        }
+      }
+    },
+    "The client can read meeting content in this selection and may send it to its model. Grant only what it needs." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端可讀取選定範圍的會議內容，並可能傳給它使用的模型。請只勾選需要的其他權限。"
+          }
+        }
+      }
+    },
+    "This combination also allows importing audio into mm2t." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這組權限也允許將音檔匯入 mm2t。"
+          }
+        }
+      }
+    },
+    "Send Mbot, control capture and manage tasks" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "派遣 Mbot、控制會議收音與管理交辦"
+          }
+        }
+      }
+    },
+    "Post publicly in meeting chat" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在會議聊天室公開發言"
+          }
+        }
+      }
+    },
+    "Edit transcripts, tasks, vocabulary and speaker profiles" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯逐字稿、待辦、詞彙與講者聲紋"
+          }
+        }
+      }
+    },
+    "Start and stop recording on this Mac" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這台 Mac 開始與停止錄音"
+          }
+        }
+      }
+    },
+    "Create and edit shared rooms" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立與編輯協作空間"
+          }
+        }
+      }
+    },
+    "Read calendar events" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取行事曆活動"
+          }
+        }
+      }
+    },
+    "Create and reschedule calendar events" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立行事曆活動與更改時間"
+          }
+        }
+      }
+    },
     "Low disk space. Free up space now." : {
       "localizations" : {
         "zh-Hant" : {

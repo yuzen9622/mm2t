@@ -53,6 +53,27 @@ import Testing
     }
 
     @Test(.enabled(if: api != nil && email != nil))
+    func managesAnIsolatedMCPConnectionThroughTheLiveBackend() async throws {
+        let (service, owner) = try await signIn()
+        let api = try #require(Self.api)
+        let connections = MCPConnections(http: service, apiURL: api, user: owner, owner: { owner })
+        await connections.create(name: "Codex", permissions: [.dispatch], folderIds: [])
+        let grant = try #require(connections.grants.first)
+        #expect(connections.token != nil)
+        connections.forgetToken()
+        await connections.refresh()
+        #expect(!connections.failed && connections.token == nil)
+        let loaded = connections.grants.first { $0.id == grant.id }
+        #expect(loaded?.name == "Codex")
+        #expect(loaded?.folderIds == [])
+        #expect(loaded?.scopes.sorted() == ["mbot:dispatch", "meetings:read"])
+        await connections.revoke(grant.id)
+        #expect(!connections.failed)
+        await connections.refresh()
+        #expect(!connections.failed && !connections.grants.contains { $0.id == grant.id })
+    }
+
+    @Test(.enabled(if: api != nil && email != nil))
     func scheduleAndCancelFollowUpThroughTheLiveBackend() async throws {
         let (service, owner) = try await signIn()
         let model = MbotAttendances(http: service, owner: { owner })

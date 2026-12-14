@@ -6,6 +6,7 @@ struct AccountMenuButton: View {
     @Environment(\.openURL) private var openURL
     @State private var open = false
     @State private var hovering = false
+    @State private var connections: MCPConnections?
     @State private var mbot: MbotAttendances?
 
     var body: some View {
@@ -60,7 +61,10 @@ struct AccountMenuButton: View {
                     Divider()
                 }
                 if account != nil { row("Account", icon: "user-circle") { showSettings(.account) } }
-                if user != nil { row("Send Mbot to a Meeting", icon: "video") { mbot = app.makeMbotAttendances() } }
+                if user != nil {
+                    row("Send Mbot to a Meeting", icon: "video") { mbot = app.makeMbotAttendances() }
+                    row("MCP Connections", icon: "key") { connections = app.makeMCPConnections() }
+                }
                 row("Settings", icon: "settings") { showSettings(.general) }
                 row("Models and services", icon: SettingsSection.models.icon) { showSettings(.models) }
                 row("Help", icon: "help-circle") { openURL(AppLinks.help) }
@@ -78,6 +82,7 @@ struct AccountMenuButton: View {
         .sheet(isPresented: Binding(get: { mbot != nil }, set: { if !$0 { mbot = nil } })) {
             if let mbot { MbotSheet(model: mbot) { self.mbot = nil } }
         }
+        .mcpSheet($connections, app: app)
         .onChange(of: open) { _, isOpen in
             if isOpen, let account, account.user != nil {
                 Task { await account.refreshProfile() }
