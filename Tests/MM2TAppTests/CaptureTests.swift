@@ -7,6 +7,42 @@ import Testing
 @MainActor @Suite struct CaptureTests {
     let zoom = DetectedMeeting.zoomDesktop
 
+    @Test func recordingStorageWarnings() async throws {
+        let world = try World()
+        let bytes = Box<Int64?>(0)
+        let capture = CaptureController(recorder: world.recorder, permissions: world.permissions,
+            library: world.library, recordingsDirectory: world.root, availableBytes: { _ in bytes.get },
+            now: { world.now.get })
+        await capture.startNow(title: "Test")
+        #expect(capture.state == .failed(.insufficientSpace))
+        #expect(world.recorder.last == nil)
+        capture.acknowledgeFailure()
+        bytes.update { $0 = 1 << 30 }
+        await capture.startNow(title: "Test")
+        let session = try #require(world.recorder.last)
+        #expect(capture.meters.lowStorage)
+        bytes.update { $0 = 4 << 30 }
+        world.now.update { $0 += 16 }
+        session.send(.levels(.init(me: .silent, remote: .silent)))
+        #expect(await eventually { !capture.meters.lowStorage })
+        bytes.set(32 << 20)
+        world.now.update { $0 += 16 }
+        session.send(.levels(.init(me: .silent, remote: .silent)))
+        #expect(await eventually { capture.meters.lowStorage })
+        #expect(capture.state.isCapturing)
+        session.send(.writeFailed("private file path"))
+        #expect(await eventually { capture.meters.writeFailed })
+        await capture.stop()
+        #expect(!capture.meters.writeFailed)
+    }
+
+    @Test func legacyDiskErrorsAreRecognizedWithoutMatchingOtherIOFailures() {
+        #expect(RecordingStorage.isFull("Error Domain=NSCocoaErrorDomain Code=640 \"path\""))
+        #expect(RecordingStorage.isFull("Error Domain=NSPOSIXErrorDomain Code=28 \"No space left on device\""))
+        #expect(!RecordingStorage.isFull("Error Domain=NSPOSIXErrorDomain Code=280"))
+        #expect(!RecordingStorage.isFull("HTTP 640"))
+    }
+
     @Test func aDetectedMeetingOnlyPromptsAndRecordsOnceTheUserStarts() async throws {
         let world = try World()
         await world.capture.handle(Signals.zoom())

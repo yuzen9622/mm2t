@@ -1,6 +1,76 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Low disk space. Free up space now." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足，請立即釋出空間。"
+          }
+        }
+      }
+    },
+    "Recording write failed. Check disk space." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音寫入失敗，請檢查磁碟空間。"
+          }
+        }
+      }
+    },
+    "Low disk space. Free up space now to keep recording and transcribing." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足，請立即釋出空間，以免錄音或轉錄中斷。"
+          }
+        }
+      }
+    },
+    "Couldn’t write recording data. Check disk space now. Some audio may be missing." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法寫入錄音資料，部分音訊可能遺失。請立即檢查磁碟空間。"
+          }
+        }
+      }
+    },
+    "Not enough disk space to record. Free up space and try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足，無法開始錄音。請先釋出空間再試一次。"
+          }
+        }
+      }
+    },
+    "Processing could not finish. Please retry." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "處理未完成，請重試。"
+          }
+        }
+      }
+    },
+    "Not enough disk space. Free up space on the recording drive, then retry." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足。請先釋出錄音所在磁碟的空間，再重試。"
+          }
+        }
+      }
+    },
     "AI Assistant" : {
       "localizations" : {
         "zh-Hant" : {

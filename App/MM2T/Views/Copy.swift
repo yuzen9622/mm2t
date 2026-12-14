@@ -58,12 +58,22 @@ enum Copy {
         }
     }
 
+    static func processingReason(_ reason: String) -> String {
+        if RecordingStorage.isFull(reason) {
+            return String(localized: "Not enough disk space. Free up space on the recording drive, then retry.")
+        }
+        if reason.contains("Error Domain=") {
+            return String(localized: "Processing could not finish. Please retry.")
+        }
+        return reason
+    }
+
     static func job(_ state: JobState) -> String {
         switch state {
         case .queued: String(localized: "Waiting to process")
         case .running(let step): Self.step(step)
         case .needsSetup: String(localized: "Waiting for setup")
-        case .failed(_, let reason): String(localized: "Processing failed: \(reason)")
+        case .failed(_, let reason): String(localized: "Processing failed: \(processingReason(reason))")
         case .completed: String(localized: "Done")
         }
     }
@@ -131,12 +141,17 @@ enum Copy {
 
     static func failure(_ failure: CaptureFailure) -> String {
         switch failure {
+        case .insufficientSpace:
+            String(localized: "Not enough disk space to record. Free up space and try again.")
         case .microphoneDenied:
             String(localized: "mm2t can't use the microphone. Allow it in System Settings, then try again.")
         case .recorder(.systemAudioCaptureUnavailable):
             String(localized: "mm2t can't record the meeting app's audio. Allow system audio recording in System Settings.")
         case .recorder(.noInputDevice):
             String(localized: "No microphone is connected.")
+        case .recorder(.fileSystem(let reason)) where RecordingStorage.isFull(reason),
+             .saveFailed(let reason) where RecordingStorage.isFull(reason):
+            String(localized: "Not enough disk space. Free up space on the recording drive, then retry.")
         case .recorder(let error):
             String(localized: "Recording could not start: \(String(describing: error))")
         case .saveFailed(let reason):

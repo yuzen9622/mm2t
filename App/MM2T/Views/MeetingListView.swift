@@ -206,7 +206,7 @@ struct MeetingCard: View {
         case .failed(let reason):
             HStack(alignment: .center, spacing: 12) {
                 Icon("alert-triangle", size: 16).foregroundStyle(Palette.danger)
-                Text(reason).foregroundStyle(Palette.danger).lineLimit(2)
+                Text(Copy.processingReason(reason)).foregroundStyle(Palette.danger).lineLimit(2)
                 Spacer()
                 if row.canProcess { PillButton("Retry", icon: "refresh", action: process) }
             }

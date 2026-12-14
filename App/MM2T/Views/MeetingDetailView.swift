@@ -218,7 +218,8 @@ struct MeetingDetailView: View {
         }
     }
 
-    @ViewBuilder private func failureDescription(_ step: ProcessingStep?, reason: String) -> some View {
+    @ViewBuilder private func failureDescription(_ step: ProcessingStep?, reason rawReason: String) -> some View {
+        let reason = Copy.processingReason(rawReason)
         if model.meeting?.outputs.summary != nil || model.meeting?.summaryMarkdown != nil {
             Text("The saved summary is available. Processing did not finish: \(reason)")
         } else if let step, step < .inferNames || app.settings.settings.summaryService != .mm2t {

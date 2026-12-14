@@ -540,6 +540,11 @@ struct RecordingCapsule: View {
     var body: some View {
         VStack(spacing: 10) {
             recordingBar
+            if capture.meters.writeFailed {
+                Text("Recording write failed. Check disk space.").foregroundStyle(Palette.danger)
+            } else if capture.meters.lowStorage {
+                Text("Low disk space. Free up space now.").foregroundStyle(Palette.orange)
+            }
             if let session = capture.collaboration {
                 CollabCapsuleRows(session: session)
             }
