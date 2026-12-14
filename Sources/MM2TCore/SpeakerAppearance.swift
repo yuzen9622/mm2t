@@ -4,14 +4,23 @@ import Foundation
 public struct SpeakerAppearance: Hashable, Sendable {
     public let key: String
     public let portraitID: String?
+    public let isUser: Bool
 
-    public init(key: String, portraitID: String? = nil) {
+    public static let me = SpeakerAppearance(key: SpeakerID.me.rawValue, isUser: true)
+
+    public init(key: String, portraitID: String? = nil, isUser: Bool = false) {
         self.key = key
-        self.portraitID = portraitID
+        // Earlier builds could store an explicit initial. It now follows the account.
+        self.portraitID = isUser && portraitID == "initial" ? nil : portraitID
+        self.isUser = isUser
     }
 
-    public init(person: PersonID, portraitID: String?) {
-        self.init(key: person.description, portraitID: portraitID)
+    public init(person: PersonID, portraitID: String?, isUser: Bool = false) {
+        self.init(key: person.description, portraitID: portraitID, isUser: isUser)
+    }
+
+    public init(_ person: Person) {
+        self.init(person: person.id, portraitID: person.portraitID, isUser: person.isUser == true)
     }
 
     public var hue: Double {
@@ -25,16 +34,17 @@ public struct SpeakerAppearance: Hashable, Sendable {
 
 public struct SpeakerAppearanceDirectory: Sendable {
     private let known: [PersonID: SpeakerAppearance]
-    private let user: SpeakerAppearance?
+    private let user: SpeakerAppearance
 
     public init(_ people: [Person]) {
-        known = Dictionary(uniqueKeysWithValues: people.map { ($0.id, SpeakerAppearance(person: $0.id, portraitID: $0.portraitID)) })
-        user = people.first { $0.isUser == true }.map { SpeakerAppearance(person: $0.id, portraitID: $0.portraitID) }
+        known = Dictionary(uniqueKeysWithValues: people.map { ($0.id, SpeakerAppearance($0)) })
+        user = known.values.first(where: \.isUser) ?? .me
     }
 
     public func appearance(for speaker: SpeakerID, in meeting: Meeting) -> SpeakerAppearance {
         let id = meeting.resolve(speaker)
-        let linked = id == .me ? user : meeting.speaker(id)?.person.flatMap { known[$0] }
+        if id == .me { return user }
+        let linked = meeting.speaker(id)?.person.flatMap { known[$0] }
         return linked ?? SpeakerAppearance(key: id.rawValue)
     }
 }

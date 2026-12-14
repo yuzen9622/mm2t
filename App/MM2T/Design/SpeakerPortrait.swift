@@ -69,10 +69,12 @@ import SwiftUI
 struct SpeakerPortraitPicker: View {
     let selected: String?
     let select: (String) -> Void
+    let title: LocalizedStringKey
 
     @State private var age: SpeakerPortrait.Age
 
-    init(selected: String?, select: @escaping (String) -> Void) {
+    init(selected: String?, title: LocalizedStringKey = "Choose Avatar", select: @escaping (String) -> Void) {
+        self.title = title
         self.selected = selected
         self.select = select
         _age = State(initialValue: SpeakerPortrait.options.first { $0.id == selected }?.age ?? .young)
@@ -80,7 +82,7 @@ struct SpeakerPortraitPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Choose Avatar").font(Typo.heading)
+            Text(title).font(Typo.heading)
             HStack(spacing: 2) {
                 ForEach(SpeakerPortrait.Age.allCases, id: \.self) { item in
                     Button { age = item } label: {

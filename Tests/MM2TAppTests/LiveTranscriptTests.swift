@@ -493,6 +493,7 @@ private final class Lines: @unchecked Sendable {
         }
         let result = try await processor.captionVoices(mic: mic, remote: remote, mode: .inPerson, turns: Array(turns.prefix(3)))
         #expect(result?.map(\.speaker) == [.me, .me, .unnamed("source-2")])
+        #expect(result?.map(\.appearance.isUser) == [true, true, false])
         try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: Array(repeating: 500, count: 61 * 16_000)), to: remote)
         let system = try await processor.captionVoices(mic: mic, remote: remote, mode: .systemOnly, turns: [turns[3]])
         #expect(system?.first?.speaker != .me)
@@ -640,6 +641,7 @@ private final class Lines: @unchecked Sendable {
         let known = Diarization(segments: [turn], overlaps: [], embeddings: [:], briefEmbeddings: [turn.cluster: [Embedding([1, 0])]])
         transcript.previewVoices(await pipeline.captionVoices(in: known, track: .me))
         #expect(transcript.pendingBubbles(from: captions).first?.speaker == .me)
+        #expect(transcript.pendingBubbles(from: captions).first?.appearance?.isUser == true)
         transcript.previewVoices(await pipeline.captionVoices(in: short, track: .me))
         #expect(transcript.pendingBubbles(from: captions).first?.speaker == .me)
     }

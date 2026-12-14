@@ -32,7 +32,7 @@ struct ServiceEditor: View {
             case .local, .qwenASR, .cohere:
                 LocalTranscriptionPicker(app: app)
             case .mm2t:
-                if let account = app.collabAccount { CollabAccountSettings(account: account, showsPlan: true) }
+                if let account = app.collabAccount { CollabAccountSettings(account: account, people: app.people, showsPlan: true) }
                 else { Text("mm2t plan sign-in is unavailable.").foregroundStyle(Palette.danger) }
             case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen:
                 if service == .microsoft {

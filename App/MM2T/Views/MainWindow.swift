@@ -168,6 +168,7 @@ struct MainWindow: View {
             }
             if stage == .app || (stage == .toApp && arriving) {
                 appContent
+                    .environment(app.collabAccount)
                     .task(id: app.queue.revision) { await app.meetings.reload() }
                     // Laid out at the app's size even while the window is still smaller, and clipped.
                     .frame(minWidth: Self.appMinimum.width, minHeight: Self.appMinimum.height)

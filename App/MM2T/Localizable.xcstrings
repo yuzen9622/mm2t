@@ -5103,6 +5103,96 @@
         }
       }
     },
+    "Built-in Avatars" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建頭像"
+          }
+        }
+      }
+    },
+    "Account Photo" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帳號頭像"
+          }
+        }
+      }
+    },
+    "Custom Avatar…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂頭像⋯"
+          }
+        }
+      }
+    },
+    "Restore Login Photo" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復登入照片"
+          }
+        }
+      }
+    },
+    "Update Account Photo" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新帳號頭像"
+          }
+        }
+      }
+    },
+    "Restore Default" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復預設"
+          }
+        }
+      }
+    },
+    "Can’t read this image. Choose another photo." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取這張圖片，請選擇其他照片。"
+          }
+        }
+      }
+    },
+    "Sign in again to update your avatar." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新登入後再更新頭像。"
+          }
+        }
+      }
+    },
+    "Couldn’t update your avatar. Try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法更新頭像，請再試一次。"
+          }
+        }
+      }
+    },
     "Choose Avatar" : {
       "localizations" : {
         "zh-Hant" : {

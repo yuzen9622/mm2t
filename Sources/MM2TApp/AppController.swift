@@ -364,7 +364,10 @@ public final class AppController {
             folders.errorMessage = CloudSync.Notice.network.message
         }
         cloudSync = sync
-        people.onChanged = { [weak sync] in sync?.trigger() }
+        people.onChanged = { [weak sync] in
+            sync?.trigger()
+            Task { await meetings.reload() }
+        }
         account?.onSyncAccessChanged = { [weak sync] in sync?.accountChanged() }
         queue.onJobFinished = { [weak account, weak sync] in
             sync?.trigger()

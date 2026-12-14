@@ -240,7 +240,7 @@ import Testing
         await detail.rename(SpeakerID("r1"), to: .existing(other))
         let dashboard = world.app.dashboard
         await dashboard.reload()
-        #expect(dashboard.voices.first { $0.id == "me" }?.appearance == SpeakerAppearance(person: me, portraitID: "13-silver-bun"))
+        #expect(dashboard.voices.first { $0.id == "me" }?.appearance == SpeakerAppearance(person: me, portraitID: "13-silver-bun", isUser: true))
         #expect(dashboard.voices.first { $0.id == other.description }?.appearance == SpeakerAppearance(person: other, portraitID: "14-bald"))
         try await store.setPortrait(nil, for: other)
         await dashboard.reload()

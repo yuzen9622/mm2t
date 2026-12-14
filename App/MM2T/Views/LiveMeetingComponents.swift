@@ -51,13 +51,13 @@ struct LiveBubble: View {
     }
 
     private var badge: some View {
-        let fallback: String
+        let fallback: SpeakerAppearance
         switch speaker {
-        case .me: fallback = SpeakerID.me.rawValue
-        case .unnamed(let key): fallback = key
-        default: fallback = name
+        case .me: fallback = .me
+        case .unnamed(let key): fallback = .init(key: key)
+        default: fallback = .init(key: name)
         }
-        return Avatar(name: name, size: 28, appearance: appearance ?? .init(key: fallback)).accessibilityHidden(true)
+        return Avatar(name: name, size: 28, appearance: appearance ?? fallback).accessibilityHidden(true)
     }
 
     var body: some View {

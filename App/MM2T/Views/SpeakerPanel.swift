@@ -196,7 +196,7 @@ struct RenameSheet: View {
                 FadingScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(people) { person in
-                            PersonPick(name: person.name, appearance: .init(person: person.id, portraitID: person.portraitID)) {
+                            PersonPick(name: person.name, appearance: SpeakerAppearance(person)) {
                                 commit(.existing(person.id), learn)
                                 dismiss()
                             }

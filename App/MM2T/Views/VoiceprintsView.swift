@@ -17,8 +17,7 @@ struct VoiceprintsView: View {
                 FadingScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(model.rows) { person in
-                            PersonCard(id: person.id, name: person.name, count: person.voiceprintCount,
-                                       channels: person.channels, portraitID: person.portraitID, selectPortrait: { portrait in
+                            PersonCard(person: person, selectPortrait: { portrait in
                                 Task { await model.setPortrait(portrait, for: person.id) }
                             }, edit: { editing = person }, delete: { deleting = person })
                             .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .opacity))
@@ -41,40 +40,38 @@ struct VoiceprintsView: View {
 }
 
 struct PersonCard: View {
-    let id: PersonID
-    let name: String
-    let count: Int
-    let channels: Set<VoiceChannel>
-    let portraitID: String?
-    let selectPortrait: (String?) -> Void
+    let person: PersonRow
+    let selectPortrait: (String) -> Void
     @State private var choosingPortrait = false
     let edit: () -> Void
     let delete: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Button { choosingPortrait = true } label: {
-                Avatar(name: name, size: 48, appearance: .init(person: id, portraitID: portraitID))
+            Button {
+                if person.appearance.isUser { edit() } else { choosingPortrait = true }
+            } label: {
+                Avatar(name: person.name, size: 48, appearance: person.appearance)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Choose Avatar"))
-            .accessibilityValue(Text(verbatim: name))
+            .accessibilityValue(Text(verbatim: person.name))
             .help("Choose Avatar")
             .popover(isPresented: $choosingPortrait) {
-                SpeakerPortraitPicker(selected: portraitID) { choice in
+                SpeakerPortraitPicker(selected: person.portraitID) { choice in
                     choosingPortrait = false
                     selectPortrait(choice)
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(Typo.bodyStrong).fixedSize(horizontal: false, vertical: true)
-                VoiceprintSummary(count: count, channels: channels)
+                Text(person.name).font(Typo.bodyStrong).fixedSize(horizontal: false, vertical: true)
+                VoiceprintSummary(count: person.voiceprintCount, channels: person.channels)
             }
             Spacer(minLength: 0)
                 .overlay {
                     GeometryReader { geometry in
                         if geometry.size.width >= 160 {
-                            PersonWatermark(id: id)
+                            PersonWatermark(id: person.id)
                         }
                     }
                     .frame(height: 140)
@@ -92,6 +89,8 @@ struct PersonEditor: View {
     let model: VoiceprintsModel
     let dismiss: () -> Void
     @State private var name: String
+    @Environment(CollabAccount.self) private var account: CollabAccount?
+    @State private var draft = AccountAvatarDraft()
     @State private var portrait: String?
     @State private var saving = false
     @State private var saveError: String?
@@ -107,14 +106,24 @@ struct PersonEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Edit Person").font(Typo.title)
-            SpeakerPortraitPicker(selected: portrait) { portrait = $0 }
-                .frame(maxWidth: .infinity)
+            if person.appearance.isUser {
+                if let account, account.user != nil {
+                    accountPhoto(account)
+                } else if portrait != nil {
+                    Button("Restore Default") { portrait = nil }.buttonStyle(.plain).foregroundStyle(Palette.orange)
+                }
+            }
+            SpeakerPortraitPicker(selected: portrait, title: person.appearance.isUser ? "Built-in Avatars" : "Choose Avatar") {
+                draft.clear()
+                portrait = $0
+            }
+            .frame(maxWidth: .infinity)
             VoiceprintSummary(count: person.voiceprintCount, channels: person.channels)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name").font(Typo.captionStrong)
                 FieldBox { TextField("Name", text: $name) }
             }
-            if let saveError { Text(verbatim: saveError).font(Typo.caption).foregroundStyle(Palette.danger) }
+            if let saveError = draft.error ?? saveError { Text(verbatim: saveError).font(Typo.caption).foregroundStyle(Palette.danger) }
             HStack {
                 Spacer()
                 PillButton("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
@@ -123,7 +132,8 @@ struct PersonEditor: View {
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .disabled(saving)
+        .disabled(saving || draft.loading)
+        .onChange(of: account?.user?.id) { draft.clear() }
         .padding(24)
         .frame(width: 400)
         .background { PersonWatermark(id: person.id) }
@@ -131,11 +141,41 @@ struct PersonEditor: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
     }
 
+    private func accountPhoto(_ account: CollabAccount) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                draft.clear()
+                portrait = nil
+            } label: {
+                AccountAvatar(photo: draft.photo(account), size: 50)
+                    .overlay { if portrait == nil { Circle().strokeBorder(Palette.orange, lineWidth: 2) } }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Account Photo")
+            .accessibilityAddTraits(portrait == nil ? .isSelected : [])
+            VStack(alignment: .leading, spacing: 5) {
+                if draft.pending {
+                    Text(draft.restoring ? "Restore Login Photo" : "Update Account Photo").font(Typo.bodyStrong)
+                } else {
+                    Text("Account Photo").font(Typo.bodyStrong)
+                        .onTapGesture {
+                            draft.clear()
+                            portrait = nil
+                        }
+                        .accessibilityHidden(true)
+                }
+                AccountAvatarActions(account: account, draft: draft) { portrait = nil }
+            }
+        }
+    }
+
     private func save() {
-        guard !saving else { return }
+        guard !saving, !draft.loading else { return }
         saving = true
+        saveError = nil
         Task {
             do {
+                guard await draft.save(to: account) else { saving = false; return }
                 try await model.editProfile(person.id, name: name, portraitID: portrait)
                 dismiss()
             } catch {

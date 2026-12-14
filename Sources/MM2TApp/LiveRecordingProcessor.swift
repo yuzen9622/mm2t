@@ -303,8 +303,8 @@ public actor LiveRecordingProcessor {
     private func identify(_ turn: LiveCaptions.Turn, vector: Embedding?,
                           pipeline: MeetingProcessingPipeline, matchedUser: Bool) async -> CaptionVoice {
         if let vector, matchedUser {
-            let portrait = await pipeline.voiceprints.user().map { SpeakerAppearance(person: $0.id, portraitID: $0.portraitID) }
-            let owner = CaptionVoice(range: turn.range, speaker: .me, appearance: portrait ?? .init(key: "me"))
+            let portrait = await pipeline.voiceprints.user().map(SpeakerAppearance.init)
+            let owner = CaptionVoice(range: turn.range, speaker: .me, appearance: portrait ?? .me)
             if !samples.contains(where: { $0.owner.speaker == .me && $0.source == turn.source }) {
                 samples.append(.init(source: turn.source, vector: vector, owner: owner))
             }
@@ -314,7 +314,7 @@ public actor LiveRecordingProcessor {
             if case .autoName(let id, _) = await pipeline.voiceprints.match([vector], thresholds: pipeline.thresholds),
                let person = await pipeline.voiceprints.person(id) {
                 let owner = CaptionVoice(range: turn.range, speaker: .person(person.name),
-                                         appearance: .init(person: id, portraitID: person.portraitID))
+                                         appearance: SpeakerAppearance(person))
                 if !samples.contains(where: { $0.owner.appearance == owner.appearance && $0.source == turn.source }) {
                     samples.append(.init(source: turn.source, vector: vector, owner: owner))
                 }
