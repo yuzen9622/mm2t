@@ -153,4 +153,30 @@ import Testing
         #expect(reports.map { $0.path.last! }.allSatisfy { $0 == "c1" })
         #expect(!reports.isEmpty && reports.allSatisfy { $0.body["status"] as? String == "done" })
     }
+
+    @Test func aRelaunchedMacStillKnowsWhatItRanAndForgetsItOnAccountSwitch() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "mbot-relay-test-\(UUID().uuidString)"))
+        let meeting = UUID().uuidString
+        let item = command("c1", "action_item_create", "{\"meetingId\":\"\(meeting)\",\"text\":\"寄報價單\",\"folderIds\":null}")
+        // The report is lost and the app quits before the next round.
+        let first = Backend(commands: [item], failReports: 1)
+        await first.setMeeting(meeting)
+        let calls = Calls()
+        await MbotRelay(http: first, owner: { "user-1" }, handlers: handlers(calls, folder: nil), device: "Mac", store: defaults).poll()
+        #expect(calls.added.count == 1)
+
+        // Relaunched, it reports the earlier outcome when the command comes back, without running it again.
+        let second = Backend(commands: [item])
+        let relaunched = MbotRelay(http: second, owner: { "user-1" }, handlers: handlers(calls, folder: nil), device: "Mac", store: defaults)
+        await relaunched.poll()
+        #expect(calls.added.count == 1)
+        // It may resend the saved report and answer the redelivery too; the backend keeps the first.
+        let resent = await second.sent.map(\.path.last)
+        #expect(!resent.isEmpty && resent.allSatisfy { $0 == "c1" })
+
+        // Under another account the same command id is new work.
+        let third = Backend(commands: [item])
+        await MbotRelay(http: third, owner: { "user-2" }, handlers: handlers(calls, folder: nil), device: "Mac", store: defaults).poll()
+        #expect(calls.added.count == 2)
+    }
 }

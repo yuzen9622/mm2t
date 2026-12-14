@@ -80,15 +80,39 @@ package struct MacRefusal: Error, Equatable {
     private let handlers: MacCommandHandlers
     private let device: String
     private let interval: Duration
+    /// Where outcomes survive a relaunch, so a command whose report was lost before quitting is not run again.
+    private let store: UserDefaults?
     private var loop: Task<Void, Never>?
+    private var account: String?
 
     package init(http: any MbotHTTP, owner: @escaping () -> String?, handlers: MacCommandHandlers,
-                 device: String = Host.current().localizedName ?? "Mac", interval: Duration = .seconds(3)) {
+                 device: String = Host.current().localizedName ?? "Mac", interval: Duration = .seconds(3), store: UserDefaults? = nil) {
         self.http = http
         self.owner = owner
         self.handlers = handlers
         self.device = device
         self.interval = interval
+        self.store = store
+        if let saved = store?.data(forKey: Self.storeKey), let memory = try? JSONDecoder().decode(Memory.self, from: saved) {
+            outcomes = memory.outcomes
+            outcomeOrder = memory.order
+            unreported = memory.unreported
+            account = memory.account
+        }
+    }
+
+    private static let storeKey = "mbot.relay.v1"
+    private struct Memory: Codable {
+        var account: String?
+        var outcomes: [String: Data]
+        var order: [String]
+        var unreported: [String]
+    }
+
+    private func save() {
+        guard let store else { return }
+        let memory = Memory(account: account, outcomes: outcomes, order: outcomeOrder, unreported: unreported)
+        store.set(try? JSONEncoder().encode(memory), forKey: Self.storeKey)
     }
 
     /// Runs while an account is signed in; signing out stops it.
@@ -116,6 +140,12 @@ package struct MacRefusal: Error, Equatable {
     /// Network errors wait for the next round.
     package func poll() async {
         guard let owner = owner() else { return }
+        if account != owner {
+            // Another account signed in: what this Mac ran for the previous one is not this account's to report.
+            account = owner
+            outcomes = [:]; outcomeOrder = []; unreported = []
+            save()
+        }
         for id in unreported { await report(id, owner: owner) }
         guard let (data, status) = try? await http.mbotRequest("GET", path: ["mac", "commands"],
                                                                 query: [URLQueryItem(name: "device", value: device)], body: nil, owner: owner),
@@ -133,17 +163,21 @@ package struct MacRefusal: Error, Equatable {
     private func report(_ id: String, owner: String) async {
         guard let body = outcomes[id] else { unreported.removeAll { $0 == id }; return }
         let sent = try? await http.mbotRequest("POST", path: ["mac", "commands", id], query: [], body: body, owner: owner)
-        if let (_, status) = sent, (200..<300).contains(status) {
+        // Delivered, or refused for good (the command no longer exists): stop resending. Otherwise try next round.
+        if let (_, status) = sent, (200..<500).contains(status) {
             unreported.removeAll { $0 == id }
         } else if !unreported.contains(id) {
             unreported.append(id)
         }
+        save()
     }
 
     private func remember(_ id: String, _ body: Data) {
         outcomes[id] = body
         outcomeOrder.append(id)
         if outcomeOrder.count > 500 { outcomes[outcomeOrder.removeFirst()] = nil }
+        if !unreported.contains(id) { unreported.append(id) }
+        save()
     }
 
     package func run(_ command: MacCommand) async -> (String, MacResult) {
@@ -305,7 +339,7 @@ extension AppController {
                 return result
             },
             folder: { folders.folder(of: $0) })
-        return MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers)
+        return MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers, store: .standard)
     }
 }
 
