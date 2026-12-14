@@ -124,6 +124,57 @@ import Testing
         #expect(await MCPClient.discover { _ in [] }.isEmpty)
     }
 
+    @Test func everyDiscoveredClientCanInstallInItsOwnTestProfile() async throws {
+        let file = FileManager.default
+        let root = file.temporaryDirectory.appending(component: UUID().uuidString)
+        try file.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? file.removeItem(at: root) }
+        let cli = root.appending(component: "assistant")
+        let script = """
+        #!/bin/sh
+        [ "$*" = 'mcp add --help' ] && exit 0
+        [ "$1 $2" = 'mcp add' ] || exit 1
+        [ "$HOME/.." -ef . ] || exit 1
+        case "${HOME##*/}" in
+          codex) [ "$CODEX_HOME" = "$HOME" ] || exit 1 ;;
+          claude) [ "$CLAUDE_CONFIG_DIR" = "$HOME" ] || exit 1 ;;
+          hermes) [ "$HERMES_HOME" = "$HOME" ] || exit 1
+            read answer || exit 1
+            echo "Saved '$3' to config, all tools enabled" ;;
+          agy) ;;
+          *) exit 1 ;;
+        esac
+        echo "$*" > "$HOME/installed"
+        """
+        try Data(script.utf8).write(to: cli)
+        try file.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        let clients = await MCPClient.discover { _ in [cli] }
+        #expect(clients.map(\.id) == MCPClient.allCases)
+        let setup = MCPSetup(executable: URL(filePath: "/Test App/mm2t"), id: UUID(), fixture: root)
+        for client in clients {
+            #expect(await setup.install(client, fixture: root))
+            let path = try #require(try client.id.isolatedEnvironment(in: root)["HOME"])
+            let installed = try String(contentsOfFile: path + "/installed", encoding: .utf8)
+            #expect(installed == client.id.arguments(setup).joined(separator: " ") + "\n")
+        }
+    }
+
+    @Test func claudeRetriesRequireTheSameBridgeAndGrant() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        let env = try MCPClient.claude.isolatedEnvironment(in: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "claude/.claude.json")
+        let setup = MCPSetup(executable: URL(filePath: "/Test App/mm2t"), id: UUID(), fixture: root)
+        let cli = MCPClient.Installation(id: .claude, executable: URL(filePath: "/usr/bin/false"))
+        #expect(!setup.matchesClaudeEntry(in: env))
+        for args in [setup.args, ["mm2t-mcp", UUID().uuidString]] {
+            let entry: [String: Any] = ["type": "stdio", "command": setup.command, "args": args]
+            try JSONSerialization.data(withJSONObject: ["mcpServers": [setup.name: entry]]).write(to: url)
+            let installed = await setup.install(cli, fixture: root)
+            #expect(installed == (args == setup.args))
+        }
+    }
+
     @Test func switchingAccountsHidesTheTokenAndPreventsFurtherRequests() async throws {
         let api = Backend()
         final class Account { var owner: String? = "owner" }

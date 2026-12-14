@@ -57,7 +57,7 @@ private struct MCPConnectionsSheet: View {
     }
 
     private var direct: MCPClient.Installation? {
-        installations.first { $0.id == client && (fixture == nil || $0.id == .codex) }
+        installations.first { $0.id == client }
     }
 
     var body: some View {

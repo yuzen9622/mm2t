@@ -73,16 +73,19 @@ public enum MCPClient: String, CaseIterable, Sendable {
         } catch { return false }
     }
 
-    /// Mirror direct installation, keeping the grant secret in the signed Mac app.
-    /// Quote each word independently for the user's interactive zsh or bash.
-    public func shellCommand(_ server: MCPSetup) -> String? {
-        let executable = switch self {
+    private var executableName: String {
+        switch self {
         case .codex: "codex"
         case .claude: "claude"
         case .hermes: "hermes"
         case .agy: "agy"
         }
-        let words = [executable] + arguments(server)
+    }
+
+    /// Mirror direct installation, keeping the grant secret in the signed Mac app.
+    /// Quote each word independently for the user's interactive zsh or bash.
+    public func shellCommand(_ server: MCPSetup) -> String? {
+        let words = [executableName] + arguments(server)
         guard !words.contains(where: { $0.rangeOfCharacter(from: .newlines) != nil }) else { return nil }
         return words.map { word in
             if !word.isEmpty && word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_./".contains($0)) }) {
@@ -90,6 +93,22 @@ public enum MCPClient: String, CaseIterable, Sendable {
             }
             return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
         }.joined(separator: " ")
+    }
+
+    /// Redirect every supported CLI to a separate profile in the test fixture.
+    /// Keep the existing Codex directory so a previous test connection can be reused.
+    func isolatedEnvironment(in fixture: URL) throws -> [String: String] {
+        let directory = fixture.appending(component: executableName)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var env = ["PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": directory.path,
+                   "LANG": "en_US.UTF-8"]
+        switch self {
+        case .codex: env["CODEX_HOME"] = directory.path
+        case .claude: env["CLAUDE_CONFIG_DIR"] = directory.path
+        case .hermes: env["HERMES_HOME"] = directory.path
+        case .agy: break // Antigravity keeps its MCP config under $HOME/.gemini.
+        }
+        return env
     }
 
     public func arguments(_ server: MCPSetup) -> [String] {
@@ -122,6 +141,24 @@ public struct MCPSetup: Sendable, Encodable {
         return String(localized: "Add this local stdio MCP server on this Mac. Keep other connections unchanged. Verify with meeting_status only. Do not join a meeting, record or ask for a token.") + "\n" + configuration
     }
 
+    // Claude rejects duplicate names. A retry is safe only when the user entry
+    // already points at this exact bridge, grant and (if applicable) fixture.
+    func matchesClaudeEntry(in environment: [String: String]) -> Bool {
+        struct Config: Decodable {
+            struct Entry: Decodable {
+                let type: String?
+                let command: String?
+                let args: [String]?
+            }
+            let mcpServers: [String: Entry]
+        }
+        let home = environment["CLAUDE_CONFIG_DIR"] ?? environment["HOME"] ?? NSHomeDirectory()
+        let url = URL(filePath: home).appending(component: ".claude.json")
+        guard let data = try? Data(contentsOf: url),
+              let entry = try? JSONDecoder().decode(Config.self, from: data).mcpServers[name] else { return false }
+        return entry.type == "stdio" && entry.command == command && entry.args == args
+    }
+
     public func install(_ installation: MCPClient.Installation, fixture: URL? = nil) async -> Bool {
         let client = installation.id
         let args = client.arguments(self)
@@ -138,13 +175,8 @@ public struct MCPSetup: Sendable, Encodable {
             var env = ProcessInfo.processInfo.environment
             env["PATH"] = AssistantCLI.searchPath
             if let fixture {
-                // The isolated build never registers with an everyday client profile.
-                guard client == .codex else { return false }
-                let directory = fixture.appending(path: "codex")
-                do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+                do { env = try client.isolatedEnvironment(in: fixture) }
                 catch { return false }
-                env = ["PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": fixture.path,
-                       "CODEX_HOME": directory.path, "LANG": "en_US.UTF-8"]
                 process.currentDirectoryURL = fixture
             } else {
                 process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
@@ -166,7 +198,9 @@ public struct MCPSetup: Sendable, Encodable {
             if hermes { try? output.fileHandleForWriting.close() }
             for _ in 0..<300 {
                 if !process.isRunning {
-                    guard process.terminationStatus == 0 else { return false }
+                    guard process.terminationStatus == 0 else {
+                        return client == .claude && matchesClaudeEntry(in: env)
+                    }
                     return await saved.value
                 }
                 try? await Task.sleep(for: .milliseconds(100))
