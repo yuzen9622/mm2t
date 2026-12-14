@@ -270,7 +270,10 @@ struct MbotSheet: View {
         case "cancelled": String(localized: "Cancelled")
         case "failed":
             switch item.reason {
-            case "meet_blocked_guest": String(localized: "Google Meet turned the guest away")
+            case "meet_account_required": String(localized: "Sign in to Google Meet with the Mbot account.")
+            case "meet_account_mismatch": String(localized: "Meet is signed in to a different Google account.")
+            case "meet_account_unverified": String(localized: "Could not verify the Mbot account on Meet.")
+            case "meet_blocked_guest", "meet_join_denied": String(localized: "Google Meet declined the join request.")
             case "zoom_blocked_guest", "zoom_authorization_required": String(localized: "Zoom requires authorization for Mbot to join.")
             case "admission_timeout": String(localized: "Admission timed out")
             case "announcement_failed": String(localized: "Could not announce recording. Mbot left.")

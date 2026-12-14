@@ -1,6 +1,36 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Sign in to Google Meet with the Mbot account." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請用 Mbot 的 Google 帳號登入 Meet。"
+          }
+        }
+      }
+    },
+    "Meet is signed in to a different Google account." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meet 目前登入的帳號與 Mbot 不符。"
+          }
+        }
+      }
+    },
+    "Could not verify the Mbot account on Meet." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法在 Meet 確認 Mbot 的帳號。"
+          }
+        }
+      }
+    },
     "Choose Grok or DeepSeek in Hermes." : {
       "localizations" : {
         "zh-Hant" : {
@@ -8052,12 +8082,12 @@
         }
       }
     },
-    "Google Meet turned the guest away" : {
+    "Google Meet declined the join request." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Google Meet 拒絕了訪客入會"
+            "value" : "Google Meet 拒絕了入會申請。"
           }
         }
       }
