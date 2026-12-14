@@ -45,7 +45,10 @@ import Testing
         #expect(payload["transcript"] == .string(transcript))
         #expect(payload["question"] == .string(question))
         #expect(input.hasSuffix(#""question":"\#(question)"}"#))
-        #expect(input.contains("還沒決定。"))
+        let suggestion = try #require(input.range(of: #""assistant":"還沒決定。""#))
+        let meeting = try #require(input.range(of: #""transcript":"#))
+        let rule = try #require(input.range(of: #""replyRule":"#))
+        #expect(meeting.upperBound < suggestion.lowerBound && suggestion.upperBound < rule.lowerBound)
     }
 
     @Test func failedAnswersAreExcludedAndRetryIsPossible() async {
