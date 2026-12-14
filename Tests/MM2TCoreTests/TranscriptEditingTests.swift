@@ -46,6 +46,24 @@ import Testing
         #expect(again.outputs.cleaned == cleaned)
     }
 
+    @Test func anAddedActionItemJoinsTheListWithoutSourceAndKeepsTheRest() async throws {
+        let world = try await World()
+        let meeting = try await world.processed()
+        let before = try #require(meeting.outputs.summary)
+        let editing = TranscriptEditing(library: world.library)
+        let due = ActionDeadline(date: Date(timeIntervalSince1970: 1_800_000_000), hasTime: false, timeZoneIdentifier: "Asia/Taipei")
+
+        try await editing.addActionItem(" 週五前寄新版報價給客戶 ", owner: nil, due: due, in: meeting.id)
+        let saved = try #require(try await world.library.meeting(meeting.id).outputs.summary)
+
+        #expect(saved.actionItems.dropLast() == before.actionItems[...])
+        #expect(saved.actionItems.last == Summary.ActionItem(text: "週五前寄新版報價給客戶", owner: nil, sources: [], due: due))
+        #expect(saved.decisions == before.decisions && saved.headline == before.headline)
+        await #expect(throws: TranscriptEditError.meetingIsProcessing) {
+            try await editing.addActionItem("x", owner: nil, due: nil, in: try await world.record().id)
+        }
+    }
+
     @Test func aMeetingBeingProcessedCannotBeEdited() async throws {
         let world = try await World()
         let meeting = try await world.record()

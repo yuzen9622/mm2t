@@ -34,6 +34,7 @@ import Testing
         var renamed: [(MeetingID, SpeakerID, String)] = []
         var corrected: [(UtteranceID?, String, String)] = []
         var started = 0
+        var added: [(String, String?, ActionDeadline?)] = []
     }
 
     private func handlers(_ calls: Calls, folder: UUID?) -> MacCommandHandlers {
@@ -45,6 +46,7 @@ import Testing
             speakerLearnVoice: { _, _, _ in throw SpeakerEditError.unnamed(SpeakerID("S1")) },
             vocabularyAdd: { term in ["term": .string(term)] },
             transcriptCorrect: { _, utterance, from, to in calls.corrected.append((utterance, from, to)); return ["changedUtterances": .int(5)] },
+            actionItemCreate: { _, text, owner, due in calls.added.append((text, owner, due)); return ["text": .string(text)] },
             folder: { _ in folder })
     }
 
@@ -100,5 +102,26 @@ import Testing
         let relay = MbotRelay(http: backend, owner: { nil }, handlers: handlers(Calls(), folder: nil), device: "Test Mac")
         await relay.poll()
         #expect(await backend.sent.isEmpty)
+    }
+
+    @Test func addsAnActionItemWithAnOptionalOwnerAndDeadline() async throws {
+        let meeting = UUID().uuidString
+        let backend = Backend(commands: [
+            command("c1", "action_item_create", "{\"meetingId\":\"\(meeting)\",\"text\":\"週五前寄新版報價給客戶\",\"owner\":null,\"due\":\"2026-12-19\",\"timeZone\":\"Asia/Taipei\",\"folderIds\":null}"),
+            command("c2", "action_item_create", "{\"meetingId\":\"\(meeting)\",\"text\":\"  \",\"folderIds\":null}"),
+            command("c3", "action_item_create", "{\"meetingId\":\"\(meeting)\",\"text\":\"x\",\"due\":\"next friday\",\"folderIds\":null}"),
+        ])
+        let calls = Calls()
+        let relay = MbotRelay(http: backend, owner: { "user-1" }, handlers: handlers(calls, folder: nil), device: "Test Mac")
+        await relay.poll()
+        let reports = await reports(backend)
+        #expect(reports.map { $0.body["status"] as? String } == ["done", "failed", "failed"])
+        let added = try #require(calls.added.first)
+        #expect(added.0 == "週五前寄新版報價給客戶")
+        #expect(added.1 == nil)
+        let due = try #require(added.2)
+        #expect(!due.hasTime && due.timeZoneIdentifier == "Asia/Taipei")
+        #expect(due.dateComponents.year == 2026 && due.dateComponents.month == 12 && due.dateComponents.day == 19)
+        #expect(calls.added.count == 1)
     }
 }

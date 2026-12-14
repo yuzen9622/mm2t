@@ -22,6 +22,11 @@ package struct MacCommand: Decodable, Sendable, Equatable {
         package var utteranceId: String?
         package var from: String?
         package var to: String?
+        package var text: String?
+        package var owner: String?
+        /// A date ("2026-12-19") or a moment with an offset.
+        package var due: String?
+        package var timeZone: String?
         /// The folders the agent may touch; nil means every meeting.
         package var folderIds: [String]?
     }
@@ -62,6 +67,7 @@ package struct MacRefusal: Error, Equatable {
     package var speakerLearnVoice: (_ meeting: MeetingID, _ speaker: SpeakerID, _ person: String) async throws -> MacResult
     package var vocabularyAdd: (_ term: String) async throws -> MacResult
     package var transcriptCorrect: (_ meeting: MeetingID, _ utterance: UtteranceID?, _ from: String, _ to: String) async throws -> MacResult
+    package var actionItemCreate: (_ meeting: MeetingID, _ text: String, _ owner: String?, _ due: ActionDeadline?) async throws -> MacResult
     /// The folder a meeting is filed in, to keep a folder-limited agent inside its grant.
     package var folder: (_ meeting: MeetingID) -> UUID?
 }
@@ -148,6 +154,11 @@ package struct MacRefusal: Error, Equatable {
             let utterance = args.scope == "utterance" ? args.utteranceId.map(UtteranceID.init) : nil
             if args.scope == "utterance", utterance == nil { throw MacRefusal("invalid_request") }
             return try await handlers.transcriptCorrect(meeting, utterance, from, to)
+        case "action_item_create":
+            let meeting = try granted(args)
+            guard let text = args.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw MacRefusal("invalid_request") }
+            let owner = args.owner?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return try await handlers.actionItemCreate(meeting, text, owner?.isEmpty == false ? owner : nil, try Self.deadline(args.due, timeZone: args.timeZone))
         default:
             throw MacRefusal("unsupported_command")
         }
@@ -162,6 +173,23 @@ package struct MacRefusal: Error, Equatable {
             else { throw MacRefusal("not_found") }
         }
         return id
+    }
+
+    /// "2026-12-19" is a whole day in the given (or this Mac's) time zone; a moment with an offset keeps its time.
+    package static func deadline(_ raw: String?, timeZone: String?) throws -> ActionDeadline? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let zone = timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        if raw.count == 10 {
+            let parser = DateFormatter()
+            parser.calendar = Calendar(identifier: .gregorian)
+            parser.locale = Locale(identifier: "en_US_POSIX")
+            parser.timeZone = zone
+            parser.dateFormat = "yyyy-MM-dd"
+            guard let date = parser.date(from: raw) else { throw MacRefusal("invalid_request") }
+            return ActionDeadline(date: date, hasTime: false, timeZoneIdentifier: zone.identifier)
+        }
+        guard let date = try? Date(raw, strategy: .iso8601) else { throw MacRefusal("invalid_request") }
+        return ActionDeadline(date: date, hasTime: true, timeZoneIdentifier: zone.identifier)
     }
 
     private static func code(for error: Error) -> String {
@@ -232,6 +260,22 @@ extension AppController {
                 }
                 let changed = zip(original.utterances, corrected.utterances).filter { $0.text != $1.text }.count
                 return ["meetingId": .string(meeting.rawValue.uuidString), "changedUtterances": .int(changed)]
+            },
+            actionItemCreate: { meeting, text, owner, due in
+                let editing = TranscriptEditing(library: library)
+                // An owner counts only if they are a speaker in this meeting; anyone else stays unassigned.
+                var speaker: SpeakerID?
+                if let owner {
+                    let names = await voiceprints.names()
+                    let current = try await library.meeting(meeting)
+                    speaker = current.speakers.first { $0.person.flatMap { names[$0] }?.compare(owner, options: .caseInsensitive) == .orderedSame }?.id
+                }
+                let updated = try await editing.addActionItem(text, owner: speaker, due: due, in: meeting)
+                var result: MacResult = ["meetingId": .string(meeting.rawValue.uuidString), "text": .string(text),
+                                         "index": .int((updated.outputs.summary?.actionItems.count ?? 1) - 1),
+                                         "ownerAssigned": .bool(speaker != nil)]
+                if let due { result["due"] = .string(ISO8601DateFormatter().string(from: due.date)) }
+                return result
             },
             folder: { folders.folder(of: $0) })
         return MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers)

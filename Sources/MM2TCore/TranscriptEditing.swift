@@ -35,6 +35,21 @@ public struct TranscriptEditing: Sendable {
         return meeting
     }
 
+    /// Adds a follow-up the meeting itself did not produce, e.g. one an agent was asked to add afterwards. It has
+    /// no source line; a missing owner or deadline stays empty and shows as unassigned. A user-edited summary
+    /// document is left as written; the item joins the meeting's action list.
+    @discardableResult
+    public func addActionItem(_ text: String, owner: SpeakerID?, due: ActionDeadline?, in meetingID: MeetingID) async throws -> Meeting {
+        var meeting = try await editable(meetingID)
+        let item = Summary.ActionItem(text: text.trimmingCharacters(in: .whitespacesAndNewlines), owner: owner, sources: [], due: due)
+        let summary = meeting.outputs.summary
+        meeting.outputs.summary = Summary(headline: summary?.headline, title: summary?.title, terms: summary?.terms,
+                                          formattedMarkdown: summary?.formattedMarkdown, decisions: summary?.decisions ?? [],
+                                          discussionPoints: summary?.discussionPoints ?? [], actionItems: (summary?.actionItems ?? []) + [item])
+        try await library.save(meeting)
+        return meeting
+    }
+
     @discardableResult
     public func editCleaned(paragraph index: Int, in meetingID: MeetingID, to text: String) async throws -> Meeting {
         var meeting = try await editable(meetingID)
