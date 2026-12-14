@@ -208,6 +208,20 @@ private final class Lines: @unchecked Sendable {
         #expect(revised?.speaker == nil)
     }
 
+    @Test func streamedPunctuationOnlyAttachesToAnExistingBubbleFromTheSameSource() {
+        let captions = LiveCaptions()
+        captions.set(.live)
+        let transcript = LiveTranscript()
+        transcript.begin()
+        captions.receive(.timed(final: [
+            .init(text: "…", range: .init(start: 0, end: 1), speaker: nil),
+            .init(text: "收到", range: .init(start: 2, end: 3), speaker: "A"),
+            .init(text: "。", range: .init(start: 5, end: 6), speaker: "A")
+        ], partial: [.init(text: "？", range: .init(start: 6, end: 7), speaker: "B")]))
+        let rows = transcript.conversationBubbles(from: captions, recognizing: true)
+        #expect(rows.map(\.text) == ["…", "收到。", "？"])
+    }
+
     @Test func rapidSpeakerChangeDoesNotBorrowMyStreamingIdentity() {
         let captions = LiveCaptions()
         captions.set(.live)

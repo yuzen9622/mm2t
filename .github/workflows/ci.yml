@@ -47,3 +47,11 @@ jobs:
         run: |
           python3 App/Tools/strings.py .build/xcode-release
           git diff --exit-code App/MM2T/Localizable.xcstrings
+      - name: Check the Release archive before tagging
+        if: github.base_ref == 'release'
+        run: |
+          xcodebuild archive \
+            -project App/MM2T.xcodeproj -scheme mm2t -configuration Release \
+            -derivedDataPath .build/xcode-release \
+            -archivePath .build/mm2t.xcarchive \
+            CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=
