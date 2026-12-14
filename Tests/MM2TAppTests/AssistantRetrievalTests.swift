@@ -1,6 +1,7 @@
 import Foundation
 @testable import MM2TCore
 import Testing
+import MM2TProviders
 @testable import MM2TApp
 
 @MainActor @Suite struct AssistantRetrievalTests {
@@ -65,6 +66,21 @@ import Testing
         #expect(failed && result?.coverage == "1/2")
         #expect(source.utterance == utterance.id && source.time == utterance.range.start)
         #expect(answer.contains("「" + utterance.text + "」"))
+    }
+
+    @Test func draftingAnAnswerWithoutMeetingEvidenceUsesTheAdviceInstructions() async throws {
+        let world = try World()
+        let llm = FakeLLM()
+        llm.decisions.set([assistantDecision("answer")])
+        let engine = AssistantEngine(library: world.library, index: world.app.searchIndex, voiceprints: world.app.voiceprints)
+        for await event in engine.events(question: "那你幫我想一句可以回答的話。",
+                                         previous: ["老師問要怎麼驗證？"], provider: llm) {
+            if case .failed(let reason) = event { Issue.record(Comment(rawValue: reason)) }
+        }
+        let system = try #require(llm.answerSystems.get.last)
+        #expect(system.contains(AssistantGeneration.answering))
+        #expect(system.contains("Do not cite your own ideas"))
+        #expect(llm.answerInputs.get.last?.contains("老師問要怎麼驗證？") == true)
     }
 
     @Test func inventoryDoesNotReplaceAdviceWithATitleList() async throws {

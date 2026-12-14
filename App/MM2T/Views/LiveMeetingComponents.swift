@@ -5,48 +5,31 @@ import SwiftUI
 struct LiveBubbleList: View {
     let bubbles: [LiveTranscript.Bubble]
     let width: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var displayed: [LiveTranscript.Bubble]?
-    @State private var moving = false
+    @State private var now = Date.now
 
     var body: some View {
-        let rows = displayed ?? bubbles
+        let rows = bubbles
+        let deadline = rows.compactMap { $0.speaker == nil ? $0.recognitionDeadline : nil }.filter { $0 > now }.min()
         VStack(spacing: 0) {
-            ForEach(rows.indices, id: \.self) { index in
-                let row = rows[index]
-                let above = index > 0 && row.sameSpeaker(as: rows[index - 1])
-                let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1])
-                LiveBubble(speaker: row.speaker, speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                let above = index > 0 && row.sameSpeaker(as: rows[index - 1]) && row.isUnidentified(at: now) == rows[index - 1].isUnidentified(at: now)
+                let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1]) && row.isUnidentified(at: now) == rows[index + 1].isUnidentified(at: now)
+                LiveBubble(speaker: row.speaker, unidentified: row.isUnidentified(at: now), speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
                            translation: row.translation, width: width, joinsAbove: above, joinsBelow: below)
                     .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
-                    .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: rows.count)
-        .onChange(of: bubbles, initial: true) { old, new in
-            guard !moving else { return }
-            if !reduceMotion, let flight = LiveTranscript.attributionTransition(from: old, to: new) {
-                displayed = flight
-                moving = true
-            } else {
-                displayed = new
-            }
-        }
-        .task(id: moving && !reduceMotion) {
-            guard moving else { return }
-            if !reduceMotion {
-                do { try await Task.sleep(for: .seconds(0.42)) } catch { return }
-            }
-            moving = false
-        }
-        .onChange(of: moving) { _, active in
-            if !active { displayed = bubbles }
+        .task(id: deadline) {
+            guard let deadline else { return }
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) } catch { return }
+            now = .now
         }
     }
 }
 
 struct LiveBubble: View {
     let speaker: LiveTranscriptLine.Speaker?
+    let unidentified: Bool
     let speakerNumber: Int?
     var appearance: SpeakerAppearance? = nil
     let text: String
@@ -57,75 +40,102 @@ struct LiveBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mine: Bool { speaker == .me }
+    private var recognizing: Bool { speaker == nil && !unidentified }
     private var name: String {
         switch speaker {
         case .me: String(localized: "Me")
         case .person(let name): name
         case .unnamed: String(localized: "Speaker") + (speakerNumber.map { " \($0)" } ?? "")
-        case nil: String(localized: "Recognizing…")
+        case nil: unidentified ? String(localized: "Unidentified speaker") : String(localized: "Recognizing…")
         }
     }
 
     private var badge: some View {
-        let fallback: String
+        let fallback: SpeakerAppearance
         switch speaker {
-        case .me: fallback = SpeakerID.me.rawValue
-        case .unnamed(let key): fallback = key
-        default: fallback = name
+        case .me: fallback = .me
+        case .unnamed(let key): fallback = .init(key: key)
+        default: fallback = .init(key: name)
         }
-        return Avatar(name: name, size: 28, appearance: appearance ?? .init(key: fallback)).accessibilityHidden(true)
+        return Avatar(name: name, size: 28, appearance: appearance ?? fallback).accessibilityHidden(true)
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            if !mine {
-                if joinsAbove {
-                    Color.clear.frame(width: 28, height: 0)
-                } else if speaker != nil {
-                    badge
-                } else {
-                    Image(systemName: "waveform").font(.system(size: 17, weight: .light))
-                        .foregroundStyle(Palette.secondary).frame(width: 28, height: 28)
-                        .background(Palette.tonal, in: Circle()).accessibilityHidden(true)
-                        .modifier(RecognitionPulse(active: !reduceMotion))
+        TranscriptBubble(mine: mine, width: width, joinsAbove: joinsAbove, joinsBelow: joinsBelow) {
+            if speaker != nil {
+                badge
+            } else {
+                Image(systemName: "waveform").font(.system(size: 17, weight: .light))
+                    .foregroundStyle(Palette.secondary).frame(width: 28, height: 28)
+                    .background(Palette.tonal, in: Circle()).accessibilityHidden(true)
+                    .modifier(RecognitionPulse(active: recognizing && !reduceMotion))
+            }
+        } header: {
+            Text(verbatim: name)
+                .modifier(RecognitionPulse(active: recognizing && !reduceMotion))
+                .id(name)
+        } content: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: text).italic(recognizing)
+                    .foregroundStyle(recognizing ? Palette.secondary : Palette.text)
+                    .contentTransition(.identity)
+                if let translation {
+                    Text(verbatim: translation).foregroundStyle(Palette.secondary)
+                        .padding(.top, 8)
+                        .overlay(alignment: .topLeading) { Rectangle().fill(Palette.selected).frame(height: 1) }
                 }
             }
-            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
-                if !joinsAbove {
-                    Text(verbatim: name).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
-                        .modifier(RecognitionPulse(active: speaker == nil && !reduceMotion))
-                        .id(name)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: text).italic(speaker == nil)
-                        .foregroundStyle(speaker == nil ? Palette.secondary : Palette.text)
-                        .contentTransition(.identity)
-                    if let translation {
-                        Text(verbatim: translation).foregroundStyle(Palette.secondary)
-                            .padding(.top, 8)
-                            .overlay(alignment: .topLeading) { Rectangle().fill(Palette.selected).frame(height: 1) }
-                    }
-                }
-                .font(Typo.body).lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 13).padding(.vertical, 10)
-                .background(mine ? Palette.field : Palette.card, in: UnevenRoundedRectangle(
-                    topLeadingRadius: !mine && joinsAbove ? 4 : 18,
-                    bottomLeadingRadius: !mine && joinsBelow ? 4 : 18,
-                    bottomTrailingRadius: mine && joinsBelow ? 4 : 18,
-                    topTrailingRadius: mine && joinsAbove ? 4 : 18
-                ))
-                .textSelection(.enabled)
-            }
-            .frame(maxWidth: min(740, width * 0.76), alignment: mine ? .trailing : .leading)
-            if mine {
-                if joinsAbove { Color.clear.frame(width: 28, height: 0) } else { badge }
-            }
+            .textSelection(.enabled)
+        } controls: {
+            EmptyView()
         }
-        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.42), value: mine)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: mine)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [name, text, translation].compactMap { $0 }.joined(separator: "\n")))
+    }
+}
+
+struct TranscriptBubble<Badge: View, Header: View, Content: View, Controls: View>: View {
+    let mine: Bool
+    let width: CGFloat
+    let joinsAbove: Bool
+    let joinsBelow: Bool
+    var fill: Color? = nil
+    @ViewBuilder let badge: Badge
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: Content
+    @ViewBuilder let controls: Controls
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            if !mine { avatar }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+                if !joinsAbove {
+                    header.font(Typo.captionStrong).foregroundStyle(Palette.secondary)
+                }
+                HStack(spacing: 8) {
+                    if mine { controls }
+                    content
+                        .font(Typo.body).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 13).padding(.vertical, 10)
+                        .background(fill ?? (mine ? Palette.field : Palette.card), in: UnevenRoundedRectangle(
+                            topLeadingRadius: !mine && joinsAbove ? 4 : 18,
+                            bottomLeadingRadius: !mine && joinsBelow ? 4 : 18,
+                            bottomTrailingRadius: mine && joinsBelow ? 4 : 18,
+                            topTrailingRadius: mine && joinsAbove ? 4 : 18
+                        ))
+                    if !mine { controls }
+                }
+                .frame(maxWidth: min(740, width * 0.76), alignment: mine ? .trailing : .leading)
+            }
+            if mine { avatar }
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+    }
+
+    @ViewBuilder private var avatar: some View {
+        if joinsAbove { Color.clear.frame(width: 28, height: 0) } else { badge }
     }
 }
 

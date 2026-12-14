@@ -72,7 +72,30 @@ public final class CollabAccount {
     @ObservationIgnored private var avatarTask: Task<Void, Never>?
     private let avatarSession: URLSession
 
-    // Both account surfaces observe the same result, even if neither was mounted at sign-in.
+    /// A local portrait takes precedence. Never infer the user's identity from a display name.
+    public func avatar(for speaker: SpeakerAppearance) -> NSImage? {
+        speaker.isUser && speaker.portraitID == nil ? avatar : nil
+    }
+
+    public var hasCustomAvatar: Bool {
+        guard let value = user?.avatarUrl, let url = URL(string: value) else { return false }
+        let api = configuration.apiURL
+        return url.scheme == api.scheme && url.host == api.host && url.port == api.port &&
+            url.deletingLastPathComponent().path == api.appending(path: "v1/avatars").path &&
+            UUID(uuidString: url.lastPathComponent) != nil
+    }
+
+    public func updateAvatar(jpeg: Data?, owner: String) async throws {
+        guard !busy, !signingOut, user?.id == owner else { throw CollabError.notSignedIn }
+        let session = profileSession
+        busy = true
+        defer { busy = false }
+        let updated = try await service.updateAvatar(jpeg: jpeg, owner: owner)
+        guard session == profileSession, !signingOut, user?.id == owner else { throw CollabError.notSignedIn }
+        user = updated
+    }
+
+    // All views observe the same result, even if none were mounted at sign-in.
     private func updateAvatar(previous: CollabUser?) {
         if previous?.id != user?.id || previous?.avatarUrl != user?.avatarUrl {
             avatarTask?.cancel()
@@ -80,7 +103,12 @@ public final class CollabAccount {
             avatar = nil
         }
         guard avatar == nil, avatarTask == nil, let value = user?.avatarUrl,
-              let url = URL(string: value), url.scheme == "https", url.host != nil else { return }
+              let url = URL(string: value), url.host != nil, url.user == nil, url.password == nil else { return }
+        #if DEBUG
+        guard url.scheme == "https" || (hasCustomAvatar && url.scheme == "http" && ["localhost", "127.0.0.1"].contains(url.host)) else { return }
+        #else
+        guard url.scheme == "https" else { return }
+        #endif
         avatarTask = Task { [weak self, avatarSession] in
             defer { if !Task.isCancelled { self?.avatarTask = nil } }
             for attempt in 0..<3 {

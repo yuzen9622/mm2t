@@ -168,6 +168,8 @@ struct MainWindow: View {
             }
             if stage == .app || (stage == .toApp && arriving) {
                 appContent
+                    .modifier(AvatarCropLayer())
+                    .environment(app.collabAccount)
                     .task(id: app.queue.revision) { await app.meetings.reload() }
                     // Laid out at the app's size even while the window is still smaller, and clipped.
                     .frame(minWidth: Self.appMinimum.width, minHeight: Self.appMinimum.height)
@@ -190,6 +192,7 @@ struct MainWindow: View {
                maxWidth: stage == .setup ? Self.setupSize.width : .infinity,
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
                maxHeight: .infinity)
+        .overlay { TextSizeIndicator().allowsHitTesting(false) }
         // The compact size includes the title bar. Apply its limits inside the full-window area.
         .ignoresSafeArea()
         .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }
@@ -1120,5 +1123,44 @@ private struct CompactRecordButton: View {
         IconButton(recording ? "Recording" : "Start Recording (\(mode.title))", icon: mode.icon,
                    isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
+    }
+}
+
+/// Offsets are additive, so the percentage describes the standard body text.
+private struct TextSizeIndicator: View {
+    @Environment(\.locale) private var locale
+    @State private var visible = false
+
+    var body: some View {
+        let size = Typo.bodySize
+        let ratio = Double(size / Typo.defaultBodySize)
+        let percentage = ratio.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+        let label = String(localized: "Body Text Size", locale: locale)
+        ZStack {
+            if visible {
+                VStack(spacing: 4) {
+                    Text(verbatim: label)
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                    Text(verbatim: percentage)
+                        .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                }
+                .foregroundStyle(Palette.text)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .background(.thickMaterial, in: RoundedRectangle(cornerRadius: Radius.dialog))
+                .shadow(color: Palette.shadow, radius: 14, y: 4)
+                .accessibilityElement(children: .combine)
+                .transition(.opacity)
+                .task(id: size) {
+                    do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                    visible = false
+                }
+            }
+        }
+        .motion(.easeOut(duration: 0.16), value: visible)
+        .onChange(of: size) {
+            visible = true
+            AccessibilityNotification.Announcement("\(label) \(percentage)").post()
+        }
     }
 }

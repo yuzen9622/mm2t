@@ -42,6 +42,7 @@ public actor LiveTranscriber {
     private let keepsPlayback: Bool
     private var playbackWriter: WAVWriter?
     private var playbackFailed = false
+    private var nextPreviewReport = Date.distantPast
     private let now: @Sendable () -> Date
     public let processing: LiveRecordingProcessor?
     private let configurationIsCurrent: @MainActor @Sendable () -> Bool
@@ -112,7 +113,20 @@ public actor LiveTranscriber {
 
     func captionVoices(mode: RecordingMode, turns: [LiveCaptions.Turn]) async -> [CaptionVoice]? {
         guard showsSpeakers, !isFinishing, !invalidated, await configurationIsCurrent() else { return nil }
-        return try? await processing?.captionVoices(mic: mic, remote: remote, mode: mode, turns: turns)
+        let started = ContinuousClock.now
+        do {
+            guard let voices = try await processing?.captionVoices(mic: mic, remote: remote, mode: mode, turns: turns) else { return nil }
+            let assigned = voices.count { $0.speaker != nil }
+            let report = now() >= nextPreviewReport
+            if report { nextPreviewReport = now().addingTimeInterval(30) }
+            Self.logger.log(level: report ? .default : .info, "event=caption_voices elapsed_seconds=\(Self.seconds(since: started), privacy: .public) turns=\(voices.count, privacy: .public) assigned=\(assigned, privacy: .public) completed_audio_seconds=\(self.transcribedSeconds, privacy: .public)")
+            return voices
+        } catch {
+            guard !Task.isCancelled else { return nil }
+            let failure = error as NSError
+            Self.logger.error("event=caption_voices_failed elapsed_seconds=\(Self.seconds(since: started), privacy: .public) domain=\(failure.domain, privacy: .public) code=\(failure.code, privacy: .public)")
+            return nil
+        }
     }
 
     /// Seconds of the recording transcribed so far.
@@ -313,7 +327,8 @@ public actor LiveTranscriber {
                 consecutiveFailures += 1
                 let delay = min(120.0, 30.0 * pow(2, Double(min(consecutiveFailures - 1, 2))))
                 retryAfter = now().addingTimeInterval(delay)
-                Self.logger.notice("event=live_piece_failed retry_after_seconds=\(delay, privacy: .public) completed_audio_seconds=\(self.transcribedSeconds, privacy: .public)")
+                let failure = error as NSError
+                Self.logger.notice("event=live_piece_failed domain=\(failure.domain, privacy: .public) code=\(failure.code, privacy: .public) retry_after_seconds=\(delay, privacy: .public) completed_audio_seconds=\(self.transcribedSeconds, privacy: .public)")
             }
         }
     }
@@ -456,15 +471,6 @@ public actor LiveTranscriber {
                 let result = try await whisper.recordingTrack(samples, hints: prompt)
                 heard.append(result.words)
                 pieces[channel].context = result.context
-            }
-            results = heard
-        } else if let qwen = breeze as? QwenASR {
-            var heard: [[TimedWord]] = []
-            for (channel, samples) in zip(active, pcm) {
-                let previous = trackContext[channel == 0 ? .me : .remote]
-                let words = try await qwen.recordingTrack(samples, hints: hints + [previous].compactMap { $0 })
-                pieces[channel].context = words.last?.text
-                heard.append(words)
             }
             results = heard
         } else {

@@ -314,7 +314,7 @@ private struct AssistantMeetingChips: View {
         }.frame(height: 50)
     }
     private func width(_ source: AssistantSource) -> CGFloat {
-        min(160, ceil((source.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 16)
+        min(160, ceil((source.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: Typo.adjusted(12))]).width) + 16)
     }
     private func packed(width available: CGFloat) -> [[AssistantSource]] {
         var rows: [[AssistantSource]] = [[]]

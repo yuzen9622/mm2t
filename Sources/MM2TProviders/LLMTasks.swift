@@ -79,9 +79,10 @@ package struct LLMTasks: Sendable {
 
     /// Cleans the transcript in chunks of whole utterances, because the output is as long as the input.
     /// A chunk whose output still hits the cap is split in half and retried.
-    package func cleanTranscript(_ transcript: LLMTranscript) async throws -> CleanedTranscript {
+    package func cleanTranscript(_ transcript: LLMTranscript, preservingLines: Bool = false) async throws -> CleanedTranscript {
         let revision = await cleanedCheckpoints?.begin()
-        let chunks = Self.chunks(transcript.utterances, maxCharacters: cleanChunkCharacters)
+        // A keyed reply emits a separate JSON field even for a one-word interjection.
+        let chunks = Self.chunks(transcript.utterances, maxCharacters: preservingLines ? min(900, cleanChunkCharacters) : cleanChunkCharacters)
         var offset = 0
         let offsets = chunks.map { chunk in
             defer { offset += chunk.count }
@@ -104,6 +105,9 @@ package struct LLMTasks: Sendable {
                 let context = Array(transcript.utterances[max(0, end - Self.contextUtterances)..<end])
                 let salvage = chunks.count > 1
                 group.addTask {
+                    if preservingLines {
+                        return (index, try await editLines(chunks[index], context: context, glossary: glossary, brief: brief))
+                    }
                     do {
                         return (index, try await clean(chunks[index], context: context, glossary: glossary, brief: brief, system: system))
                     } catch let error as ProviderError where (error.kind == .malformedResponse || error.kind == .meetingTooLong) && salvage {
@@ -118,7 +122,8 @@ package struct LLMTasks: Sendable {
                 add()
             }
         }
-        var reviewed = try await reviewReadability(cleaned.flatMap { $0 }, transcript: transcript)
+        let paragraphs = cleaned.flatMap { $0 }
+        var reviewed = preservingLines ? paragraphs : try await reviewReadability(paragraphs, transcript: transcript)
         // A model can drift into Simplified characters; a Traditional source keeps Traditional text.
         let sourceText = Dictionary(transcript.utterances.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
         reviewed = reviewed.map { paragraph in
@@ -144,6 +149,31 @@ package struct LLMTasks: Sendable {
             await cleanedCheckpoints.accept(result, for: transcript, revision: revision)
         }
         return result
+    }
+
+    // The hosted editor already has an ordered source and speaker for every line. Ask only
+    // for text so a missing citation never forces one repair request per speaker turn.
+    private func editLines(_ lines: [LLMUtterance], context: [LLMUtterance], glossary: [String],
+                           brief: CleanupBrief) async throws -> [CleanedTranscript.Paragraph] {
+        let edits: [String: String]
+        do {
+            edits = try await generate([String: String].self, system: LLMPrompts.cleanSystem,
+                input: LLMPrompts.lineEditRequest(lines, context: context, glossary: glossary, brief: brief),
+                schema: .object(lines.map { ($0.id.rawValue, .string) }))
+        } catch is OutputTruncated {
+            guard lines.count > 1 else { throw ProviderError(service, .meetingTooLong) }
+            let first = Array(lines.prefix(lines.count / 2))
+            let rest = Array(lines.dropFirst(first.count))
+            return try await editLines(first, context: context, glossary: glossary, brief: brief)
+                + editLines(rest, context: Array((context + first).suffix(Self.contextUtterances)), glossary: glossary, brief: brief)
+        }
+        return lines.map { line in
+            let text = edits[line.id.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let valid = !text.isEmpty && !text.contains("{{speaker:") && !Self.changedLanguage(source: line.text, output: text)
+                && !Self.lostShortPhrase(in: [line], output: text)
+                && !Self.copiedUncitedPassage(text, source: line.text, otherLines: context + lines.filter { $0.id != line.id })
+            return .init(speaker: line.speaker, text: valid ? text : line.text, sources: [line.id])
+        }
     }
 
     /// Overlapping tracks may contain an independent aside or a garbled rendition of the

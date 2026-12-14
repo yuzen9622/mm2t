@@ -4,6 +4,7 @@ import MM2TCore
 /// The user's own faster-whisper server (`server/` in this repo), over LAN or Tailscale.
 /// It never labels speakers, so `labelSpeakers` is ignored.
 public struct SelfHostedTranscription: TranscriptionProvider {
+    public var acceptsVoiceprintNames: Bool { false }
     let baseURL: URL
     let token: Secret?
     let languageCode: String?

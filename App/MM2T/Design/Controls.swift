@@ -353,13 +353,19 @@ struct Avatar: View {
     let name: String
     var size: CGFloat = 26
     var appearance: SpeakerAppearance? = nil
+    @Environment(CollabAccount.self) private var account: CollabAccount?
 
     var body: some View {
         let identity = appearance ?? SpeakerAppearance(key: name)
         let tint = Color(hue: identity.hue, saturation: 0.34, brightness: 0.96)
         ZStack {
             Circle().fill(tint)
-            if let image = SpeakerPortrait.image(identity.portraitID) {
+            if let photo = account?.avatar(for: identity) {
+                Image(nsImage: photo).resizable().scaledToFill()
+                    .frame(width: size, height: size).clipShape(Circle())
+            } else if identity.isUser, identity.portraitID == nil, account?.user != nil {
+                AccountAvatar(photo: nil, size: size)
+            } else if let image = SpeakerPortrait.image(identity.portraitID) {
                 Image(nsImage: image).resizable().scaledToFit().clipShape(Circle()).padding(size * 0.085)
             } else {
                 Group {

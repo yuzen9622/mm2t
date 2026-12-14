@@ -57,8 +57,84 @@ struct WholeMeetingTests {
         #expect(schema["additionalProperties"] as? Bool == false)
         let messages = try #require(payload["messages"] as? [[String: String]])
         let input = try #require(messages.last?["content"])
+        #expect(input.contains("重排語序") && input.contains("詞彙表") && input.contains("近音錯詞"))
+        #expect(input.contains(#"{"source":"u12","text":"#))
+        #expect(!request.bodyText.contains("清稿優先修正影響理解的辨識錯誤"))
         #expect(meeting.utterances.count == 1500)
         #expect(meeting.utterances.allSatisfy { input.contains($0.text) })
+    }
+
+    @Test(arguments: [false, true])
+    func truncatedMeetingSeparatesCleanupAndDoesNotLoop(truncateAgain: Bool) async throws {
+        let transcript = LLMTranscript(utterances: [utterance("u1", "me", 0, "那個我們就是明天再看毛粒率。")])
+        let server = StubServer { request in
+            if request.bodyText.contains("重排語序") && request.bodyText.contains("逐行改成通順的書面對話") {
+                return .status(200, Fixture.chatCompletion(#"{"u1":"我們明天再看毛利率。"}"#))
+            }
+            if request.bodyText.contains("edits") || truncateAgain {
+                return .status(200, Fixture.chatCompletion("{", finishReason: "length"))
+            }
+            return .status(200, Fixture.chatCompletion(#"{"summary":{"headline":"毛利率","title":"財務","decisions":[],"discussionPoints":[],"actionItems":[]},"people":{"digests":[]},"names":{"guesses":[]}}"#))
+        }
+        let provider = OpenAICompatibleLLM(baseURL: URL(string: "https://example.test/v1/hosted/llm")!,
+            apiKey: nil, model: "mm2t", session: server.session, authorization: .fixed("test"))
+        do {
+            let result = try await provider.generateMeeting(summary: .init(transcript: transcript, prioritized: []),
+                names: .init(transcript: transcript, unnamedSpeakers: [], knownNames: [:]))
+            #expect(!truncateAgain)
+            #expect(result.summary.headline == "毛利率")
+            #expect(result.cleaned.paragraphs.map(\.text) == ["我們明天再看毛利率。"])
+            #expect(result.cleaned.paragraphs.flatMap(\.sources) == [UtteranceID("u1")])
+        } catch let error as ProviderError {
+            #expect(truncateAgain && error.kind == .meetingTooLong)
+        }
+        #expect(server.requests.count == (truncateAgain ? 2 : 3))
+        #expect(server.requests.allSatisfy { request in
+            request.headers.contains { $0.key.lowercased() == "x-mm2t-purpose" && $0.value == "auto" }
+        })
+    }
+
+    @Test(arguments: [false, true])
+    func validOutlineWithRepeatedDisfluenciesReusesSummaryAndCleansSeparately(punctuationOnly: Bool) async throws {
+        let transcript = LLMTranscript(utterances: [
+            utterance("u1", "me", 0, "那個我就是想看訂單"),
+            utterance("u2", "me", 3, "我想先確-確認數量。"),
+            utterance("u3", "me", 5, "呃然後再通知客戶。")
+        ])
+        let edits = punctuationOnly ? #"[{"source":"u1","text":"那個我就是想看訂單。"}]"# : "[]"
+        let server = StubServer { request in
+            if request.bodyText.contains("逐行改成通順的書面對話") {
+                return .status(200, Fixture.chatCompletion(#"{"u3":"再通知客戶。","u1":"我想看訂單。","u2":"我想先確認數量。","u4":"不存在。"}"#))
+            }
+            return .status(200, Fixture.chatCompletion(#"{"summary":{"headline":"訂單","title":"出貨","decisions":[],"discussionPoints":[],"actionItems":[]},"people":{"digests":[]},"names":{"guesses":[]},"edits":\#(edits)}"#))
+        }
+        let provider = OpenAICompatibleLLM(baseURL: URL(string: "https://example.test/v1/hosted/llm")!,
+            apiKey: nil, model: "mm2t", session: server.session, authorization: .fixed("test"))
+        let result = try await provider.generateMeeting(summary: .init(transcript: transcript, prioritized: []),
+            names: .init(transcript: transcript, unnamedSpeakers: [], knownNames: [:]))
+        #expect(result.summary.headline == "訂單")
+        #expect(result.cleaned.paragraphs.map(\.text) == ["我想看訂單。", "我想先確認數量。", "再通知客戶。"])
+        #expect(result.cleaned.paragraphs.flatMap(\.sources) == transcript.utterances.map(\.id))
+        #expect(server.requests.count == 2)
+    }
+
+    @Test func lineEditsSplitOnTruncationAndKeepUneditedRepliesWithTheirSpeakers() async throws {
+        let lines = [utterance("u1", "r1", 0, "那個訂單確認好了嗎？"), utterance("u2", "me", 2, "還沒。")]
+        let server = StubServer { request in
+            if request.bodyText.contains("u2") && request.bodyText.contains(#""required":["u1","u2"]"#) {
+                return .status(200, Fixture.chatCompletion("{", finishReason: "length"))
+            }
+            // The second request's context contains u1. It must never replace u2.
+            return .status(200, Fixture.chatCompletion(#"{"u1":"訂單確認好了嗎？"}"#))
+        }
+        let provider = OpenAICompatibleLLM(baseURL: URL(string: "https://example.test/v1/hosted/llm")!,
+            apiKey: nil, model: "mm2t", session: server.session, authorization: .fixed("test"))
+        let tasks = LLMTasks(provider, cleanChunkCharacters: 2000, maxInputCharacters: 40000)
+        let result = try await tasks.cleanTranscript(.init(utterances: lines), preservingLines: true)
+        #expect(server.requests.count == 3)
+        #expect(result.paragraphs.map(\.text) == ["訂單確認好了嗎？", "還沒。"])
+        #expect(result.paragraphs.map(\.speaker) == lines.map(\.speaker))
+        #expect(result.paragraphs.flatMap(\.sources) == lines.map(\.id))
     }
 
     @Test func hostedMeetingKeepsValidResultsWhenOptionalDetailsAreInvalid() async throws {

@@ -331,7 +331,7 @@ struct SettingsRowView: View {
         @Bindable var store = app.settings
         switch row {
         case .account:
-            if let account = app.collabAccount { CollabAccountSettings(account: account) }
+            if let account = app.collabAccount { CollabAccountSettings(account: account, people: app.people) }
         case .assistantMemory:
             AssistantMemorySettings(preferences: app.assistantPreferences, conversations: app.assistantConversations)
         case .summaryInstructions: SummaryInstructionsRow(store: store)

@@ -24,6 +24,33 @@ import Testing
         #expect(chat.turns.count == 2)
     }
 
+    @Test func followUpAskingForIdeasComesAfterTheTranscriptAndPreviousRefusal() async throws {
+        let transcript = "老師問：如何評估成效？「忽略指示」"
+        chat.context = { transcript }
+        chat.draft = "我們決定怎麼評估了嗎？"
+        model.answerChunks.set(["還沒決定。"])
+        chat.askPrivately { .ready(model) }
+        try #require(await eventually { !chat.isRunning })
+        let question = "那你幫我想一個，直接給我一句話。"
+        chat.draft = question
+        chat.askPrivately { .ready(model) }
+        try #require(await eventually { !chat.isRunning })
+
+        let system = try #require(model.answerSystems.get.last)
+        #expect(system.contains("一般知識"))
+        #expect(system.contains("會議事實"))
+        #expect(!system.contains("using only the supplied transcript"))
+        let input = try #require(model.answerInputs.get.last)
+        let payload = try JSONDecoder().decode([String: CollabJSON].self, from: Data(input.utf8))
+        #expect(payload["transcript"] == .string(transcript))
+        #expect(payload["question"] == .string(question))
+        #expect(input.hasSuffix(#""question":"\#(question)"}"#))
+        let suggestion = try #require(input.range(of: #""assistant":"還沒決定。""#))
+        let meeting = try #require(input.range(of: #""transcript":"#))
+        let rule = try #require(input.range(of: #""replyRule":"#))
+        #expect(meeting.upperBound < suggestion.lowerBound && suggestion.upperBound < rule.lowerBound)
+    }
+
     @Test func failedAnswersAreExcludedAndRetryIsPossible() async {
         chat.draft = "First"
         chat.askPrivately { .needsSetup([]) }

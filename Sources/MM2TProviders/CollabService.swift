@@ -156,7 +156,7 @@ public actor CollabService {
     private struct Login: Decodable, Sendable {
         let accessToken: String
         let refreshToken: String
-        let user: CollabUser
+        var user: CollabUser
         var tokens: Tokens { Tokens(accessToken: accessToken, refreshToken: refreshToken) }
     }
 
@@ -174,6 +174,7 @@ public actor CollabService {
         let method: String
         let body: Data?
         let query: [URLQueryItem]
+        let contentType: String
         let gzip: Bool
         let rawStatus: Bool
 
@@ -185,11 +186,12 @@ public actor CollabService {
             self.init(path: path, method: "POST", body: try encoder.encode(body))
         }
         init(path: [String], method: String, body: Data?, query: [URLQueryItem] = [],
-             gzip: Bool = false, rawStatus: Bool = false) {
+             gzip: Bool = false, rawStatus: Bool = false, contentType: String = "application/json") {
             self.path = path
             self.method = method
             self.body = body
             self.query = query
+            self.contentType = contentType
             self.gzip = gzip
             self.rawStatus = rawStatus
         }
@@ -203,6 +205,7 @@ public actor CollabService {
     private var tokens: Tokens?
     package private(set) var signedInUser: CollabUser?
     private var generation = 0
+    private var avatarRevision = 0
     private var refreshing: Task<Tokens, any Error>?
     private var observers: [UUID: AsyncStream<Bool>.Continuation] = [:]
 
@@ -298,10 +301,28 @@ public actor CollabService {
 
     public func me() async throws -> CollabProfile {
         let version = generation
+        let revision = avatarRevision
         let profile = try parse(CollabProfile.self, from: await authorized(Request("me")))
         guard version == generation else { throw CollabError.notSignedIn }
+        guard revision == avatarRevision else { throw CancellationError() }
         signedInUser = profile.user
         return profile
+    }
+
+    /// Passing nil removes the upload and restores the provider's current photo.
+    package func updateAvatar(jpeg: Data?, owner: String) async throws -> CollabUser {
+        struct Response: Decodable { let user: CollabUser }
+        let version = generation
+        let request = Request(path: ["me", "avatar"], method: "PUT",
+                              body: jpeg ?? Data(#"{"source":"account"}"#.utf8),
+                              contentType: jpeg == nil ? "application/json" : "image/jpeg")
+        let response = try parse(Response.self, from: await authorized(request, owner: owner))
+        guard version == generation, signedInUser?.id == owner, response.user.id == owner else {
+            throw CollabError.notSignedIn
+        }
+        avatarRevision += 1
+        signedInUser = response.user
+        return response.user
     }
 
     public func billingHandoff() async throws -> URL {
@@ -389,10 +410,13 @@ public actor CollabService {
             defer { if version == generation { refreshing = nil } }
             do {
                 let request = try Request(post: ["auth", "refresh"], body: ["refreshToken": current.refreshToken])
-                let login = try await decode(Login.self, from: request)
+                let revision = avatarRevision
+                var login = try await decode(Login.self, from: request)
                 guard version == generation, signedInUser == nil || signedInUser?.id == login.user.id else {
                     throw CollabError.notSignedIn
                 }
+                // Older refresh responses omit the photo. Only a full profile can confirm removal.
+                if revision != avatarRevision || login.user.avatarUrl == nil { login.user.avatarUrl = signedInUser?.avatarUrl }
                 try store(login)
                 return login.tokens
             } catch CollabError.notSignedIn {
@@ -451,7 +475,7 @@ public actor CollabService {
         call.httpMethod = request.method
         call.httpBody = request.body
         call.setValue("application/json", forHTTPHeaderField: "Accept")
-        if request.body != nil { call.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if request.body != nil { call.setValue(request.contentType, forHTTPHeaderField: "Content-Type") }
         if request.gzip { call.setValue("gzip", forHTTPHeaderField: "Content-Encoding") }
         if let bearer { call.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
         let result: (Data, URLResponse)

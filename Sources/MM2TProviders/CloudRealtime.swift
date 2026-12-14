@@ -10,7 +10,7 @@ package struct CloudRealtime: StreamingTranscriptionProvider {
         self.key = key
     }
 
-    package func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
+    func handshake(for request: StreamingTranscriptionRequest) -> URLRequest {
         let grok = endpoint.service == .grok
         let url: URL
         if grok {
@@ -22,6 +22,21 @@ package struct CloudRealtime: StreamingTranscriptionProvider {
         } else { url = URL(string: "wss://stt-rt.soniox.com/transcribe-websocket")! }
         var handshake = URLRequest(url: url, timeoutInterval: 30)
         endpoint.authorize(&handshake, key: key)
+        return handshake
+    }
+
+    func sonioxFrame(for request: StreamingTranscriptionRequest) throws -> String {
+        var config: [String: Any] = ["model": endpoint.model, "audio_format": "pcm_s16le", "num_channels": 1,
+                                      "sample_rate": request.sampleRate, "enable_endpoint_detection": true]
+        if let code = request.languageCode { config["language_hints"] = [code] }
+        let context = SonioxContext.make(terms: request.hints)
+        if !context.isEmpty { config["context"] = context }
+        return String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
+    }
+
+    package func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
+        let grok = endpoint.service == .grok
+        let handshake = handshake(for: request)
         let socket = URLSession.shared.webSocketTask(with: handshake)
         socket.resume()
         do {
@@ -29,11 +44,7 @@ package struct CloudRealtime: StreamingTranscriptionProvider {
                 let first = try await CaptionFrame.read(socket)
                 guard first.type == "transcript.created" else { throw ProviderError(.grok, .serviceError) }
             } else {
-                var config: [String: Any] = ["model": endpoint.model, "audio_format": "pcm_s16le", "num_channels": 1,
-                                              "sample_rate": request.sampleRate, "enable_endpoint_detection": true]
-                if let code = request.languageCode { config["language_hints"] = [code] }
-                if !request.hints.isEmpty { config["context"] = ["terms": request.hints] }
-                try await socket.send(.string(String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)))
+                try await socket.send(.string(sonioxFrame(for: request)))
             }
             return SocketCaptions(socket: socket, service: endpoint.service)
         } catch {

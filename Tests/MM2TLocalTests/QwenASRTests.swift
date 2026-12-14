@@ -4,6 +4,36 @@ import MM2TCore
 import Testing
 
 struct QwenASRTests {
+    @Test func recordingHintsExcludeUnrelatedVoiceprintNames() async throws {
+        let directory = try scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try VoiceprintStore(fileURL: directory.appending(path: "people.json"))
+        _ = try await store.addPerson(name: "Other")
+        let provider = QwenASR(files: .init(in: directory), language: .auto)
+        let local: [any TranscriptionProvider] = [provider, WhisperCpp.cpu(folder: directory), WhisperCpp.breeze(folder: directory),
+                                                  LocalTranscription(model: .breeze(in: directory))]
+        for recognizer in local {
+            let chain = TranscriptionChain([.init(.local, recognizer)])
+            #expect(await chain.recognitionHints(voiceprints: store, vocabulary: ["TOE"]) == ["TOE"])
+        }
+    }
+
+    @Test func repeatedVocabularyIsCheckedAgainstAudioWithoutHints() {
+        let terms = ["中教大", "DODOMAN", "綠世界", "TOE"]
+        #expect(PromptEcho.containsList("开头：绿世界、TOE。", hints: terms))
+        #expect(!PromptEcho.containsList("我今天到了綠世界", hints: terms))
+        var calls: [[String]] = []
+        let result = PromptEcho.checked(hints: terms, text: { $0 }) { hints in
+            calls.append(hints)
+            return hints.isEmpty ? "今天開會" : "中教大、Dodoman，綠世界、TOE。今天開會"
+        }
+        #expect(calls == [terms, []])
+        #expect(result == "今天開會")
+        #expect(PromptEcho.checked(hints: terms, text: { $0 }) { _ in "中教大、DODOMAN" } == "中教大、DODOMAN")
+        let single = PromptEcho.checked(hints: terms, text: { $0 }) { hints in hints.isEmpty ? "" : "今天到中教大" }
+        #expect(single == "今天到中教大")
+    }
+
     @Test func downloadsBothQ8FilesFromThePinnedRepository() {
         let files = QwenASRFiles(in: URL(filePath: "/Models"))
         #expect(files.snapshot.sources.first?.paths == [QwenASRFiles.model, QwenASRFiles.projector])

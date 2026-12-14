@@ -1,6 +1,86 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Low disk space. Free up space now." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足，請立即釋出空間。"
+          }
+        }
+      }
+    },
+    "Recording write failed. Check disk space." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音寫入失敗，請檢查磁碟空間。"
+          }
+        }
+      }
+    },
+    "Low disk space. Free up space now to keep recording and transcribing." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足，請立即釋出空間，以免錄音或轉錄中斷。"
+          }
+        }
+      }
+    },
+    "Couldn’t write recording data. Check disk space now. Some audio may be missing." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法寫入錄音資料，部分音訊可能遺失。請立即檢查磁碟空間。"
+          }
+        }
+      }
+    },
+    "Not enough disk space to record. Free up space and try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足，無法開始錄音。請先釋出空間再試一次。"
+          }
+        }
+      }
+    },
+    "Processing could not finish. Please retry." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "處理未完成，請重試。"
+          }
+        }
+      }
+    },
+    "Not enough disk space. Free up space on the recording drive, then retry." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟空間不足。請先釋出錄音所在磁碟的空間，再重試。"
+          }
+        }
+      }
+    },
+    "Unidentified speaker" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未辨識講者"
+          }
+        }
+      }
+    },
     "AI Assistant" : {
       "localizations" : {
         "zh-Hant" : {
@@ -5023,6 +5103,206 @@
         }
       }
     },
+    "Built-in Avatars" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建頭像"
+          }
+        }
+      }
+    },
+    "Crop Avatar" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裁切頭像"
+          }
+        }
+      }
+    },
+    "Reset" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設"
+          }
+        }
+      }
+    },
+    "Drag to reposition. Pinch or use the slider to zoom." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖曳照片調整位置，雙指開合或使用滑桿縮放。"
+          }
+        }
+      }
+    },
+    "Couldn’t crop this photo. Try another image." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法裁切這張照片，請選擇其他圖片。"
+          }
+        }
+      }
+    },
+    "Apply Crop" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "套用裁切"
+          }
+        }
+      }
+    },
+    "Crop Preview" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頭像裁切預覽"
+          }
+        }
+      }
+    },
+    "Use the arrow keys to move the photo." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用方向鍵移動照片。"
+          }
+        }
+      }
+    },
+    "Zoom Out" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "縮小"
+          }
+        }
+      }
+    },
+    "Zoom" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "縮放"
+          }
+        }
+      }
+    },
+    "Zoom In" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大"
+          }
+        }
+      }
+    },
+    "Edit Crop" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新裁切"
+          }
+        }
+      }
+    },
+    "Account Photo" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帳號頭像"
+          }
+        }
+      }
+    },
+    "Custom Avatar…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂頭像⋯"
+          }
+        }
+      }
+    },
+    "Restore Login Photo" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復登入照片"
+          }
+        }
+      }
+    },
+    "Update Account Photo" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新帳號頭像"
+          }
+        }
+      }
+    },
+    "Restore Default" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復預設"
+          }
+        }
+      }
+    },
+    "Can’t read this image. Choose another photo." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取這張圖片，請選擇其他照片。"
+          }
+        }
+      }
+    },
+    "Sign in again to update your avatar." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新登入後再更新頭像。"
+          }
+        }
+      }
+    },
+    "Couldn’t update your avatar. Try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法更新頭像，請再試一次。"
+          }
+        }
+      }
+    },
     "Choose Avatar" : {
       "localizations" : {
         "zh-Hant" : {
@@ -7308,6 +7588,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隱藏側邊欄"
+          }
+        }
+      }
+    },
+    "Body Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內文字級"
+          }
+        }
+      }
+    },
+    "Increase Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大文字"
+          }
+        }
+      }
+    },
+    "Decrease Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "縮小文字"
+          }
+        }
+      }
+    },
+    "Actual Text Size" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還原預設字級"
           }
         }
       }

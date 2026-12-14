@@ -107,7 +107,7 @@ public actor LiveRecordingProcessor {
 
     private func audioFailed(_ error: Error) {
         failed = true
-        Self.logger.notice("event=recording_preparation_failed phase=audio reason=\(String(describing: type(of: error)), privacy: .public)")
+        Self.logger.notice("event=recording_preparation_failed phase=audio domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
     }
 
     private func appendPCM(mic samples: [Int16], remote: [Int16], profile: EchoProfile, range: Range<Int>) async throws {
@@ -163,8 +163,10 @@ public actor LiveRecordingProcessor {
     /// Read each recorder flush independently of the ASR queue. Never feed raw
     /// audio to the cleaned stream or advance its checkpoint watermarks.
     func captionVoices(mic: URL, remote: URL, mode: RecordingMode, turns: [LiveCaptions.Turn] = []) async throws -> [CaptionVoice]? {
+        // Batch preparation can lose its scratch files while the original recordings
+        // remain readable. Caption previews use independent audio and model state.
         guard let session = session as? any CaptionDiarizationSession, let pipeline,
-              !failed, !isFinishing, !checkpointsStopped else { return nil }
+              !isFinishing, !checkpointsStopped else { return nil }
         let tracks: [(Track, URL)]
         switch mode {
         case .inPerson: tracks = [(.me, mic)]
@@ -212,6 +214,11 @@ public actor LiveRecordingProcessor {
         var result: [CaptionVoice] = []
         for turn in turns {
             try Task.checkCancellation()
+            if let cached = turnOwners[turn.id],
+               cached.sourceKey != turn.source || cached.range.overlap(with: turn.range) <= 0 {
+                turnOwners[turn.id] = nil
+                recheckAt[turn.id] = nil
+            }
             let target = recheckAt[turn.id] ?? 2
             let start = turn.range.start
             let recorded = Double(available) / 16_000 - start
@@ -266,12 +273,13 @@ public actor LiveRecordingProcessor {
                     if let reference {
                         owner = reference
                     } else {
-                        owner = await identify(turn, vector: vector, track: track, pipeline: pipeline, matchedUser: direct)
+                        owner = await identify(turn, vector: vector, pipeline: pipeline, matchedUser: direct)
                     }
                     if matched, let old = turnOwners[turn.id] {
                         samples.removeAll { $0.owner.range == old.range && $0.owner.appearance == old.appearance && old.range.start == start }
                     }
-                    turnOwners[turn.id] = owner
+                    turnOwners[turn.id] = CaptionVoice(range: turn.range, speaker: owner.speaker,
+                                                      appearance: owner.appearance, sourceKey: turn.source)
                     if case .me = owner.speaker { recheckAt[turn.id] = nil }
                     if case .person = owner.speaker { recheckAt[turn.id] = nil }
                 }
@@ -292,11 +300,11 @@ public actor LiveRecordingProcessor {
         return result
     }
 
-    private func identify(_ turn: LiveCaptions.Turn, vector: Embedding?, track: Track,
+    private func identify(_ turn: LiveCaptions.Turn, vector: Embedding?,
                           pipeline: MeetingProcessingPipeline, matchedUser: Bool) async -> CaptionVoice {
         if let vector, matchedUser {
-            let portrait = await pipeline.voiceprints.user().map { SpeakerAppearance(person: $0.id, portraitID: $0.portraitID) }
-            let owner = CaptionVoice(range: turn.range, speaker: .me, appearance: portrait ?? .init(key: "me"))
+            let portrait = await pipeline.voiceprints.user().map(SpeakerAppearance.init)
+            let owner = CaptionVoice(range: turn.range, speaker: .me, appearance: portrait ?? .me)
             if !samples.contains(where: { $0.owner.speaker == .me && $0.source == turn.source }) {
                 samples.append(.init(source: turn.source, vector: vector, owner: owner))
             }
@@ -306,7 +314,7 @@ public actor LiveRecordingProcessor {
             if case .autoName(let id, _) = await pipeline.voiceprints.match([vector], thresholds: pipeline.thresholds),
                let person = await pipeline.voiceprints.person(id) {
                 let owner = CaptionVoice(range: turn.range, speaker: .person(person.name),
-                                         appearance: .init(person: id, portraitID: person.portraitID))
+                                         appearance: SpeakerAppearance(person))
                 if !samples.contains(where: { $0.owner.appearance == owner.appearance && $0.source == turn.source }) {
                     samples.append(.init(source: turn.source, vector: vector, owner: owner))
                 }
@@ -320,7 +328,7 @@ public actor LiveRecordingProcessor {
             // carry a name across a short reply if that label was ambiguous.
             let candidates = samples.filter { $0.source == turn.source }
             if let previous = candidates.last, candidates.allSatisfy({ $0.owner.appearance == previous.owner.appearance }),
-               previous.owner.speaker != .me || track == .me {
+               previous.owner.speaker != .me {
                 return previous.owner
             }
         }
@@ -349,9 +357,14 @@ public actor LiveRecordingProcessor {
             do {
                 snapshot = try await session.preview(tracks: audioURLs)
             } catch {
-                guard !Task.isCancelled, !isFinishing,
-                      let settled = try? await session.snapshot(tracks: audioURLs, final: false) else { continue }
-                snapshot = settled
+                guard !Task.isCancelled, !isFinishing else { return }
+                Self.logger.notice("event=speaker_preview_failed domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
+                do {
+                    snapshot = try await session.snapshot(tracks: audioURLs, final: false)
+                } catch {
+                    Self.logger.error("event=speaker_snapshot_failed domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
+                    continue
+                }
             }
             guard !isFinishing, !failed else { return }
             let covered = min(snapshot.processedSeconds[.me] ?? 0, snapshot.processedSeconds[.remote] ?? 0, request.seconds)

@@ -35,7 +35,7 @@ public struct SpeakerRow: Hashable, Sendable, Identifiable {
 @MainActor @Observable
 public final class MeetingDetailModel {
     public let id: MeetingID
-    public var selectedView: TranscriptView = .raw
+    public var selectedView: TranscriptView = .summary
     /// The utterance a jump landed on, for the transcript to scroll to and mark.
     public private(set) var focusedUtterance: UtteranceID?
     public private(set) var trackPreview: [Utterance] = []

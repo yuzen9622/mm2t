@@ -108,7 +108,7 @@ struct MeetingExportOptions: View {
         WindowSharing.exclude(panel)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let data = format == .word ? try MeetingMarkdown.wordData(text, style: .meetingDocument) : Data(text.utf8)
+            let data = format == .word ? try MeetingMarkdown.wordData(text, style: .meetingDocument()) : Data(text.utf8)
             try data.write(to: url, options: .atomic)
             close()
         } catch { failed(error.localizedDescription) }

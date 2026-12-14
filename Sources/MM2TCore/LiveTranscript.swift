@@ -77,21 +77,20 @@ extension MeetingProcessingPipeline {
         guard !heard.segments.isEmpty else { return [] }
         let user = track == .me ? await claimUser(in: heard) : nil
         let people = await voiceprints.allPersons()
-        let enrolled = track == .me && people.contains { $0.isUser == true }
+        let enrolled = track == .me ? people.first { $0.isUser == true } : nil
         var identities: [ClusterID: (LiveTranscriptLine.Speaker?, SpeakerAppearance)] = [:]
         for id in Set(heard.segments.map(\.cluster)) {
             if id == user {
-                let portrait = people.first { $0.isUser == true }.map { SpeakerAppearance(person: $0.id, portraitID: $0.portraitID) }
-                identities[id] = (.me, portrait ?? SpeakerAppearance(key: SpeakerID.me.rawValue))
+                identities[id] = (.me, enrolled.map(SpeakerAppearance.init) ?? .me)
             } else if case .autoName(let person, _) = await voiceprints.match(heard.embeddings[id] ?? [], thresholds: thresholds),
                       let known = people.first(where: { $0.id == person }) {
-                identities[id] = (.person(known.name), SpeakerAppearance(person: person, portraitID: known.portraitID))
+                identities[id] = (.person(known.name), SpeakerAppearance(known))
             } else {
                 let key = "caption-\(track.rawValue)-\(id.rawValue)"
                 // A brief positive match can identify the user immediately. An
                 // early miss is weaker evidence, so allow a few seconds of speech.
                 let speech = heard.segments.lazy.filter { $0.cluster == id }.reduce(0.0) { $0 + $1.range.duration }
-                let waiting = enrolled && heard.embeddings[id, default: []].isEmpty &&
+                let waiting = enrolled != nil && heard.embeddings[id, default: []].isEmpty &&
                     (heard.briefEmbeddings[id, default: []].isEmpty || (user == nil && speech < 3))
                 identities[id] = (waiting ? nil : .unnamed(key), SpeakerAppearance(key: key))
             }

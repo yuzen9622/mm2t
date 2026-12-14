@@ -21,6 +21,16 @@ struct LivePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            if capture.meters.writeFailed || capture.meters.lowStorage {
+                Banner(icon: "alert-triangle", tone: .danger) {
+                    if capture.meters.writeFailed {
+                        Text("Couldn’t write recording data. Check disk space now. Some audio may be missing.")
+                    } else {
+                        Text("Low disk space. Free up space now to keep recording and transcribing.")
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
             if let collaboration = capture.collaboration, let room = collaboration.room {
                 Segmented(options: Tab.allCases, selection: $selected) { tab in
                     switch tab {

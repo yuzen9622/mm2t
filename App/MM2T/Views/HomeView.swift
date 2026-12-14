@@ -113,8 +113,10 @@ struct CalendarCard: View {
     @State private var showSources = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    static let rowHeight: CGFloat = 34
-    private static let gridHeight: CGFloat = 18 + 6 + rowHeight * 6
+    static var daySize: CGFloat { max(26, Typo.adjusted(26)) }
+    static var rowHeight: CGFloat { daySize + 8 }
+    static var weekdayHeight: CGFloat { max(18, Typo.adjusted(18)) }
+    private static var gridHeight: CGFloat { weekdayHeight + 6 + rowHeight * 6 }
 
     private var gridWidth: CGFloat { min(max(width * 0.42, 252), 360) }
 
@@ -211,7 +213,7 @@ private struct MonthGridView: View {
                     Text(verbatim: symbol).font(Typo.captionStrong).foregroundStyle(Palette.muted).frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 18)
+            .frame(height: CalendarCard.weekdayHeight)
             VStack(spacing: 0) {
                 ForEach(0..<6, id: \.self) { row in
                     HStack(spacing: 0) {
@@ -244,10 +246,10 @@ private struct DayCell: View {
         Button(action: select) {
             VStack(spacing: 3) {
                 Text(verbatim: "\(Calendar.current.component(.day, from: day))")
-                    .font(.system(size: 13, weight: isToday || isSelected ? .semibold : .regular, design: .rounded))
+                    .font(.system(size: Typo.adjusted(13), weight: isToday || isSelected ? .semibold : .regular, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(isSelected ? .white : isToday ? Palette.orange : inMonth ? Palette.text : Palette.muted)
-                    .frame(width: 26, height: 26)
+                    .frame(width: CalendarCard.daySize, height: CalendarCard.daySize)
                     .background {
                         if isSelected {
                             Circle().fill(Palette.orange).matchedGeometryEffect(id: "selection", in: space)
@@ -571,7 +573,7 @@ private struct HomeTodoRow: View {
                             Icon("check", size: 11).foregroundStyle(.white)
                         }
                     }.frame(width: 18, height: 18)
-                    Text(todo.text).strikethrough(todo.isDone)
+                    Text(todo.text).font(Typo.bodyStrong).strikethrough(todo.isDone)
                         .foregroundStyle(todo.isDone ? Palette.muted : Palette.text)
                         .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     if pinned { Icon("pin-filled", size: 13).foregroundStyle(Palette.secondary) }
@@ -633,7 +635,7 @@ private struct Figure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value, format: .number.precision(.fractionLength(decimals)))
-                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .font(.system(size: Typo.adjusted(24), weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText(value: value))
                 .motion(Motion.page, value: value)
@@ -662,12 +664,12 @@ private struct ShareFigure: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let share {
                     Text(share, format: .percent.precision(.fractionLength(0)))
-                        .font(.system(size: 24, weight: .semibold, design: .rounded))
+                        .font(.system(size: Typo.adjusted(24), weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText(value: share))
                         .motion(Motion.page, value: share)
                 } else {
-                    Text(verbatim: "–").font(.system(size: 24, weight: .semibold, design: .rounded)).foregroundStyle(Palette.muted)
+                    Text(verbatim: "–").font(.system(size: Typo.adjusted(24), weight: .semibold, design: .rounded)).foregroundStyle(Palette.muted)
                 }
                 Text("Your share of the talking").font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1).minimumScaleFactor(0.85)
             }

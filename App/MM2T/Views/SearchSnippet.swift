@@ -22,10 +22,11 @@ struct SearchSnippet: View {
     }
 
     var body: some View {
+        let regular = Typo.body, strong = Typo.bodyStrong
         Canvas { context, size in
             func resolve(_ part: Part) -> GraphicsContext.ResolvedText {
                 context.resolve(Text(verbatim: String(part.text.map { $0.isNewline || $0 == "\t" ? " " : $0 }))
-                    .font(part.matched ? Typo.bodyStrong : Typo.body)
+                    .font(part.matched ? strong : regular)
                     .foregroundStyle(part.matched ? Palette.text : Palette.secondary))
             }
             func width(_ part: Part) -> CGFloat {

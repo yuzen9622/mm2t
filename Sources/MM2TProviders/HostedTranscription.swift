@@ -6,6 +6,7 @@ import MM2TCore
 /// piece and finished after both tracks. Each track goes up in pieces of at most 110 seconds that
 /// start on whole seconds, and the backend charges each piece once, at its longest track.
 public struct HostedTranscription: TranscriptionProvider {
+    public var acceptsVoiceprintNames: Bool { false }
     /// `…/v1/hosted/stt`.
     public static let recordingPieceSeconds = 30
     public static let offlinePieceSeconds = 110

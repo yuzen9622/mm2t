@@ -151,6 +151,89 @@ private final class Lines: @unchecked Sendable {
         #expect(transcript.lines.first?.id == 1000, "a revised row keeps its identity")
     }
 
+    @Test func unresolvedCaptionExpiresWithoutAnotherEventAndCanStillBeIdentified() throws {
+        let start = Self.t0
+        let captions = LiveCaptions(now: { start })
+        let transcript = LiveTranscript()
+        transcript.begin(at: start)
+        captions.receive(.partial("Hello"))
+        func row() throws -> LiveTranscript.Bubble {
+            try #require(transcript.conversationBubbles(from: captions, recognizing: true).first)
+        }
+        let pending = try row()
+        #expect(!pending.isUnidentified(at: start.addingTimeInterval(7.9)))
+        #expect(pending.isUnidentified(at: start.addingTimeInterval(8)))
+        #expect(pending.speaker == nil && pending.speakerNumber == nil)
+        transcript.previewVoices([.init(range: .init(start: 0, end: 2), speaker: .person("Alex"), appearance: .init(key: "alex"))])
+        let matched = try row()
+        #expect(matched.id == pending.id && matched.speaker == .person("Alex"))
+        #expect(!matched.isUnidentified(at: start.addingTimeInterval(12)))
+    }
+
+    @Test func batchAndCaptionJoinOnlyWhenBothAreMine() {
+        let now = Self.t0.addingTimeInterval(2.5)
+        let captions = LiveCaptions(now: { now })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        transcript.publish([.init(start: 0, end: 2, speaker: .me, text: "我想知道")])
+        captions.receive(.partial("現在怎麼做"))
+        func rows() -> [LiveTranscript.Bubble] { transcript.conversationBubbles(from: captions, recognizing: true) }
+        let original = rows()
+        #expect(original.map(\.speaker) == [.me, nil])
+        let range = TimeRange(start: 2.1, end: 2.5)
+        transcript.previewVoices([.init(range: range, speaker: .me, appearance: .init(key: "me"))])
+        #expect(rows().map(\.text) == ["我想知道現在怎麼做"])
+        #expect(rows().first?.id == original.first?.id)
+        transcript.previewVoices([.init(range: range, speaker: .person("Alex"), appearance: .init(key: "alex"))])
+        #expect(rows().map(\.speaker) == [.me, .person("Alex")])
+        #expect(rows().last?.id == original.last?.id)
+    }
+
+    @Test func changingStreamLabelInvalidatesCachedSelfMatch() {
+        let captions = LiveCaptions()
+        captions.set(.live)
+        let transcript = LiveTranscript()
+        transcript.begin()
+        let range = TimeRange(start: 1, end: 3)
+        func show(_ source: String) -> LiveTranscript.Bubble? {
+            captions.receive(.timed(final: [], partial: [.init(text: "測試", range: range, speaker: source)]))
+            return transcript.conversationBubbles(from: captions, recognizing: true).first
+        }
+        transcript.previewVoices([.init(range: range, speaker: .me, appearance: .init(key: "me"), sourceKey: "stream-0-A")])
+        let first = show("A")
+        #expect(first?.speaker == .me)
+        transcript.previewVoices([])
+        let revised = show("B")
+        #expect(revised?.id == first?.id)
+        #expect(revised?.speaker == nil)
+    }
+
+    @Test func rapidSpeakerChangeDoesNotBorrowMyStreamingIdentity() {
+        let captions = LiveCaptions()
+        captions.set(.live)
+        let transcript = LiveTranscript()
+        transcript.begin()
+        let mine = CaptionSpan(text: "我先說", range: .init(start: 1, end: 3), speaker: "A")
+        let reply = CaptionSpan(text: "等一下", range: .init(start: 2.9, end: 4), speaker: "B")
+        captions.receive(.timed(final: [mine], partial: [reply]))
+        func rows() -> [LiveTranscript.Bubble] { transcript.conversationBubbles(from: captions, recognizing: true) }
+        #expect(rows().map(\.text) == ["我先說", "等一下"])
+        transcript.previewVoices([.init(range: mine.range, speaker: .me, appearance: .init(key: "me"), sourceKey: "stream-0-A")])
+        #expect(rows().map(\.speaker) == [.me, nil])
+    }
+
+    @Test func freshCaptionNeedsNewEvidenceAfterMyLastWord() {
+        let time = Box(Self.t0.addingTimeInterval(2))
+        let captions = LiveCaptions(now: { time.get })
+        let transcript = LiveTranscript()
+        transcript.begin(at: Self.t0)
+        captions.receive(.final("我先說"))
+        transcript.previewVoices([.init(range: .init(start: 0, end: 2), speaker: .me, appearance: .init(key: "me"))])
+        time.set(Self.t0.addingTimeInterval(2.4))
+        captions.receive(.partial("換我"))
+        #expect(transcript.pendingBubbles(from: captions).map(\.speaker) == [.me, nil])
+    }
+
     @Test func delayedCloudFinalsNeverReassignThePreviousSpeakersWords() {
         let now = Self.t0.addingTimeInterval(12)
         let captions = LiveCaptions(now: { now })
@@ -285,7 +368,7 @@ private final class Lines: @unchecked Sendable {
         transcript.begin()
         transcript.appendMicrophone([TimedWord("Hello", 1, 2), TimedWord("everyone", 3, 4)])
         #expect(transcript.conversationLines.map(\.text) == ["Hello everyone"])
-        #expect(transcript.conversationLines.first?.speaker == .me)
+        #expect(transcript.conversationBubbles(from: LiveCaptions(), recognizing: true).first?.speaker == nil)
         transcript.publish([.init(start: 1, end: 2, speaker: .person("Alex"), text: "Hello")], covered: 2.5)
         #expect(transcript.conversationLines.map(\.text) == ["Hello", "everyone"])
         transcript.publish([], covered: 4)
@@ -309,9 +392,8 @@ private final class Lines: @unchecked Sendable {
                             .init(start: 2.3, end: 4, speaker: .me, text: "一段一段？")])
         let after = transcript.conversationBubbles(from: captions, recognizing: true)
         #expect(after.map(\.text) == ["怎麼說？怎麼會變成一段一段？"])
-        let moving = try #require(LiveTranscript.attributionTransition(from: before, to: after))
-        #expect(moving.map(\.text) == ["怎麼說，它怎麼會變成一段一段？"])
-        #expect(moving.first?.speaker == .me)
+        #expect(before.map(\.text) == ["怎麼說，它怎麼會變成一段一段？"])
+        #expect(after.first?.speaker == .me)
         #expect(transcript.conversationLines.count == 3)
     }
 
@@ -327,9 +409,9 @@ private final class Lines: @unchecked Sendable {
         transcript.publish([.init(start: 0, end: 2, speaker: .me, text: "第一段。")])
         captions.receive(.final("下一段"))
         let after = transcript.conversationBubbles(from: captions, recognizing: true)
-        let moving = try #require(LiveTranscript.attributionTransition(from: before, to: after))
-        #expect(moving.map(\.speaker) == [.me, nil])
-        #expect(moving.map(\.text) == ["第一段", "下一段"])
+        #expect(after.map(\.speaker) == [.me, nil])
+        #expect(after.map(\.text) == ["第一段。", "下一段"])
+        #expect(before.last?.id == after.last?.id)
     }
 
     @Test func separateParagraphsJoinVisuallyOnlyForTheSameSpeaker() {
@@ -411,6 +493,7 @@ private final class Lines: @unchecked Sendable {
         }
         let result = try await processor.captionVoices(mic: mic, remote: remote, mode: .inPerson, turns: Array(turns.prefix(3)))
         #expect(result?.map(\.speaker) == [.me, .me, .unnamed("source-2")])
+        #expect(result?.map(\.appearance.isUser) == [true, true, false])
         try WAVFormat.write(WAVAudio(sampleRate: 16_000, samples: Array(repeating: 500, count: 61 * 16_000)), to: remote)
         let system = try await processor.captionVoices(mic: mic, remote: remote, mode: .systemOnly, turns: [turns[3]])
         #expect(system?.first?.speaker != .me)
@@ -447,6 +530,18 @@ private final class Lines: @unchecked Sendable {
         #expect(try await hear(16, start: 13, mode: .systemOnly) != .me)
     }
 
+    @Test func scratchWriteFailureDoesNotDisableIndependentSpeakerPreview() async throws {
+        let session = TwoVoiceSession(turns: [.remote: [("S1", 0, 2)]])
+        let (processor, mic, remote) = try await processor(session: session)
+        // A file in place of the scratch directory makes the batch write fail deterministically.
+        try Data().write(to: mic.deletingLastPathComponent().appending(path: "spans"))
+        await processor.append(mic: mic, remote: remote, range: 0..<16_000)
+        let voices = try await processor.captionVoices(mic: mic, remote: remote, mode: .online)
+        #expect(voices?.first?.speaker != nil)
+        await processor.stopCheckpoints()
+        #expect(try await processor.captionVoices(mic: mic, remote: remote, mode: .online) == nil)
+    }
+
     @Test func speakerPreviewUsesTheFirstFlushAndReusesTheVoiceBeforeBatchRecognition() async throws {
         let session = TwoVoiceSession(turns: [.me: [("S1", 0, 1.8), ("S1", 2.1, 3.8), ("S2", 4.1, 6)]])
         let (processor, mic, remote) = try await processor(session: session)
@@ -469,7 +564,7 @@ private final class Lines: @unchecked Sendable {
         #expect(rows().first?.speaker == .me)
         time.set(Self.t0.addingTimeInterval(2.5))
         captions.receive(.partial("第二句"))
-        #expect(rows().map(\.speaker) == [.me])
+        #expect(rows().map(\.speaker) == [.me, nil])
         time.set(Self.t0.addingTimeInterval(3.9))
         captions.receive(.final("第二句。"))
         try await flush(4)
@@ -546,6 +641,7 @@ private final class Lines: @unchecked Sendable {
         let known = Diarization(segments: [turn], overlaps: [], embeddings: [:], briefEmbeddings: [turn.cluster: [Embedding([1, 0])]])
         transcript.previewVoices(await pipeline.captionVoices(in: known, track: .me))
         #expect(transcript.pendingBubbles(from: captions).first?.speaker == .me)
+        #expect(transcript.pendingBubbles(from: captions).first?.appearance?.isUser == true)
         transcript.previewVoices(await pipeline.captionVoices(in: short, track: .me))
         #expect(transcript.pendingBubbles(from: captions).first?.speaker == .me)
     }

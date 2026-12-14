@@ -47,6 +47,7 @@ public final class SearchPaletteModel {
     public private(set) var rows: [Row] = []
     public private(set) var selection: Row.ID?
     public private(set) var names: [PersonID: String] = [:]
+    public private(set) var appearances: [PersonID: SpeakerAppearance] = [:]
     public private(set) var failed = false
     public var ask: ((String) -> Void)?
     public var isRecent: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && person == nil && date == nil }
@@ -145,12 +146,14 @@ public final class SearchPaletteModel {
         let person = person
         let range = date?.range(now: now())
         let recent = isRecent
-        let names = await voiceprints.names().filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let people = await voiceprints.allPersons().filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let names = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
         do {
             let found = try await index.search(.init(text: text, people: Set(person.map { [$0] } ?? []),
                 dateRange: range, limit: recent ? 5 : 30, names: names, priority: folders?.searchPriority))
             guard request == revision, !Task.isCancelled else { return }
             self.names = names
+            appearances = Dictionary(uniqueKeysWithValues: people.map { ($0.id, SpeakerAppearance($0)) })
             results = found
             failed = false
             flatten()

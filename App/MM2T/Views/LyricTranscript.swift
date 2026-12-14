@@ -11,6 +11,7 @@ typealias LyricState = KaraokeTiming.LineState
 /// A timed passage of the raw or cleaned transcript.
 struct LyricLine: Identifiable, Equatable {
     let id: String
+    let speaker: SpeakerID?
     let speakerName: String
     var appearance: SpeakerAppearance? = nil
     let start: TimeInterval
@@ -122,7 +123,9 @@ private struct KaraokeRenderer: TextRenderer {
 struct LyricRow: View {
     let line: LyricLine
     var translation: String? = nil
-    let showsSpeaker: Bool
+    let width: CGFloat
+    let joinsAbove: Bool
+    let joinsBelow: Bool
     let state: LyricState
     let playhead: Playhead
     let isFocused: Bool
@@ -135,62 +138,35 @@ struct LyricRow: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if showsSpeaker {
-                HStack(spacing: 8) {
-                    Avatar(name: line.speakerName, size: 22, appearance: line.appearance)
-                    Text(line.speakerName).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
-                    if line.isOverlapping {
-                        Text("Overlapping").font(Typo.caption).foregroundStyle(Palette.secondary)
-                            .padding(.horizontal, 7).padding(.vertical, 1).background(Palette.field, in: Capsule())
-                    }
-                }
-                .padding(.top, 18)
-                .padding(.leading, 14)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                if editing {
-                    TextCorrection(text: line.text, save: { save($0); editing = false }, cancel: { editing = false },
-                                   rewrite: rewrite)
-                } else {
-                    if let translation {
-                        let pairs = TranscriptTranslation.pairs(original: line.text, translated: translation)
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(pairs.indices, id: \.self) { index in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    if !pairs[index].translated.isEmpty {
-                                        Text(verbatim: pairs[index].translated).font(Typo.reading).foregroundStyle(Palette.text)
-                                    }
-                                    Text(verbatim: pairs[index].original).font(Typo.caption).foregroundStyle(Palette.secondary)
-                                }
+        TranscriptBubble(mine: line.speaker == .me, width: width, joinsAbove: joinsAbove, joinsBelow: joinsBelow,
+                         fill: state == .current || isFocused ? Palette.orangeSoft : hovering ? Palette.hover : nil) {
+            Avatar(name: line.speakerName, size: 28, appearance: line.appearance).accessibilityHidden(true)
+        } header: {
+            Text(verbatim: line.speakerName)
+        } content: {
+            if editing {
+                TextCorrection(text: line.text, save: { save($0); editing = false }, cancel: { editing = false }, rewrite: rewrite)
+            } else if let translation {
+                let pairs = TranscriptTranslation.pairs(original: line.text, translated: translation)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(pairs.indices, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 4) {
+                            if !pairs[index].translated.isEmpty {
+                                Text(verbatim: pairs[index].translated).foregroundStyle(Palette.text)
                             }
-                        }.textSelection(.enabled).padding(.trailing, 100)
-                    } else { content.foregroundStyle(Palette.text) }
-                    Spacer(minLength: 8)
-                    if translation == nil { trailing }
-                }
+                            Text(verbatim: pairs[index].original).font(Typo.caption).foregroundStyle(Palette.secondary)
+                        }
+                    }
+                }.textSelection(.enabled)
+            } else {
+                content.foregroundStyle(Palette.text)
             }
-            .overlay(alignment: .topTrailing) {
-                if translation != nil && !editing { trailing }
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 10)
-            .padding(.vertical, translation?.isEmpty == true ? 0 : 8)
-            .background {
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(state == .current || isFocused ? Palette.orangeSoft : hovering ? Palette.hover : .clear)
-            }
-            .overlay(alignment: .leading) {
-                Capsule().fill(Palette.orange).frame(width: 3).padding(.vertical, 9)
-                    .opacity(state == .current ? 1 : 0)
-                    .scaleEffect(y: state == .current ? 1 : 0.4)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { if !editing { play() } }
-            .onHover { hovering = $0 }
+        } controls: {
+            if !editing { trailing }
         }
-        // About 45 characters of Chinese a line: long enough to read in phrases, short enough to track.
-        .frame(maxWidth: 760, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { if !editing { play() } }
+        .onHover { hovering = $0 }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: state)
         .motion(Motion.touch, value: hovering)
         .motion(Motion.reveal, value: editing)
@@ -201,36 +177,45 @@ struct LyricRow: View {
             ? Karaoke(line: line, now: state == .upcoming ? -.infinity : playhead.time, reduceMotion: reduceMotion)
             : nil
         if line.isMarkdown {
-            MarkdownText(line.text, font: Typo.reading, karaoke: karaoke)
+            MarkdownText(line.text, karaoke: karaoke)
         } else {
             KaraokeText(text: karaoke.map { karaoke in
                 var text = AttributedString(line.text)
                 _ = karaoke.paint(&text, starts: karaoke.starts(line.text), from: 0)
                 return text
             } ?? AttributedString(line.text))
-                .font(Typo.reading)
-                .lineSpacing(Typo.readingLineSpacing)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var trailing: some View {
-        HStack(spacing: 6) {
-            if line.isHighlighted { Icon("star-filled", size: 12).foregroundStyle(Palette.orange) }
-            if canEdit {
-                if translation == nil {
-                    IconButton("Edit", icon: "pencil") { editing = true }.opacity(hovering ? 1 : 0)
-                } else {
-                    Button { editing = true } label: { Icon("pencil", size: 12) }
-                        .buttonStyle(.plain).accessibilityLabel(Text("Edit")).opacity(hovering ? 1 : 0)
+        let layout = width < 520 ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
+        let timestampFirst = width >= 520 && line.speaker != .me
+        return layout {
+            if timestampFirst { timestamp }
+            HStack(spacing: 4) {
+                if line.isHighlighted { Icon("star-filled", size: 12).foregroundStyle(Palette.orange) }
+                if line.isOverlapping {
+                    Image(systemName: "waveform").help(Text("Overlapping")).accessibilityLabel(Text("Overlapping"))
+                }
+                if canEdit {
+                    Button { editing = true } label: {
+                        Icon("pencil", size: 14).frame(width: 22, height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(Text("Edit")).help(Text("Edit"))
+                    .opacity(hovering ? 1 : 0)
                 }
             }
-            Text(MeetingPresentation.timestamp(line.start))
-                .font(Typo.caption).monospacedDigit()
-                .foregroundStyle(state == .current ? Palette.orange : Palette.muted)
-                .opacity(hovering || state == .current ? 1 : 0.0)
-        }
+            if !timestampFirst { timestamp }
+        }.fixedSize()
+    }
+
+    private var timestamp: some View {
+        Text(MeetingPresentation.timestamp(line.start))
+            .font(Typo.caption).monospacedDigit()
+            .foregroundStyle(state == .current ? Palette.orange : Palette.muted)
+            .opacity(hovering || state == .current ? 1 : 0)
     }
 }
 

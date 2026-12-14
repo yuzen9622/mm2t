@@ -131,7 +131,7 @@ private struct SearchPalette: View {
         return HStack(spacing: 10) {
             Icon("search", size: 17).foregroundStyle(model.query.isEmpty ? Palette.muted : Palette.orange)
             TextField("Search meetings, transcripts and people", text: $model.query)
-                .font(.system(size: 16, weight: .regular, design: .rounded))
+                .font(.system(size: Typo.adjusted(16), weight: .regular, design: .rounded))
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .focusEffectDisabled()
@@ -323,9 +323,9 @@ private struct SearchPalette: View {
                     Text(verbatim: kind).font(Typo.caption).foregroundStyle(Palette.muted).fixedSize()
                 } else if hit.kind != .title {
                     let name = hit.speaker.flatMap { model.names[$0] }
-                    Avatar(name: name ?? "", size: 16).frame(width: 15)
+                    Avatar(name: name ?? "", size: 16, appearance: hit.speaker.flatMap { model.appearances[$0] }).frame(width: 15)
                 }
-                SearchSnippet(hit: hit).frame(height: 26)
+                SearchSnippet(hit: hit).frame(height: Typo.adjusted(26))
                 if let time = hit.time {
                     Text(verbatim: MeetingPresentation.timestamp(time))
                         .font(Typo.caption).foregroundStyle(Palette.muted).monospacedDigit().fixedSize()
@@ -335,9 +335,9 @@ private struct SearchPalette: View {
         case .more(let meeting):
             Text(verbatim: Copy.searchMore(meeting.totalHits - meeting.hits.count))
                 .font(Typo.caption).foregroundStyle(Palette.muted).padding(.leading, 23)
-        case .person(_, let name):
+        case .person(let id, let name):
             HStack(spacing: 8) {
-                Avatar(name: name, size: 24)
+                Avatar(name: name, size: 24, appearance: model.appearances[id])
                 Text(verbatim: name).font(Typo.body).foregroundStyle(Palette.text).lineLimit(1)
                 Spacer(minLength: 0)
             }

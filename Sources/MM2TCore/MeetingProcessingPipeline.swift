@@ -361,8 +361,7 @@ public struct MeetingProcessingPipeline: Sendable {
     private func perform(_ step: ProcessingStep, on meeting: inout Meeting, language: MeetingOutputLanguage) async throws {
         switch step {
         case .transcribe:
-            let names = await voiceprints.spokenNames()
-            let hints = names + vocabulary.filter { !names.contains($0) }
+            let hints = await transcription.recognitionHints(voiceprints: voiceprints, vocabulary: vocabulary)
             let micURL = await library.audioURL(meeting, track: .me), remoteURL = await library.audioURL(meeting, track: .remote)
             if let result = try await recordingRecognition?(meeting.id, micURL, remoteURL, hints) {
                 meeting.transcription = Transcription(me: result.me.inTraditionalChinese, remote: result.remote.inTraditionalChinese)
