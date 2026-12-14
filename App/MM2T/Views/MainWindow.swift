@@ -168,8 +168,6 @@ struct MainWindow: View {
             }
             if stage == .app || (stage == .toApp && arriving) {
                 appContent
-                    .modifier(AvatarCropLayer())
-                    .environment(app.collabAccount)
                     .task(id: app.queue.revision) { await app.meetings.reload() }
                     // Laid out at the app's size even while the window is still smaller, and clipped.
                     .frame(minWidth: Self.appMinimum.width, minHeight: Self.appMinimum.height)
@@ -178,6 +176,8 @@ struct MainWindow: View {
                     .transition(arrival)
             }
         }
+        .modifier(AvatarCropLayer())
+        .environment(app.collabAccount)
         .foregroundStyle(Palette.text)
         .font(Typo.body)
         .background(WindowChrome(close: windowClosed, shouldClose: shouldClose, layout: stage.layout, settled: settled))
