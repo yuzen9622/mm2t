@@ -5,22 +5,31 @@ import SwiftUI
 struct LiveBubbleList: View {
     let bubbles: [LiveTranscript.Bubble]
     let width: CGFloat
+    @State private var now = Date.now
+
     var body: some View {
         let rows = bubbles
+        let deadline = rows.compactMap { $0.speaker == nil ? $0.recognitionDeadline : nil }.filter { $0 > now }.min()
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                let above = index > 0 && row.sameSpeaker(as: rows[index - 1])
-                let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1])
-                LiveBubble(speaker: row.speaker, speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
+                let above = index > 0 && row.sameSpeaker(as: rows[index - 1]) && row.isUnidentified(at: now) == rows[index - 1].isUnidentified(at: now)
+                let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1]) && row.isUnidentified(at: now) == rows[index + 1].isUnidentified(at: now)
+                LiveBubble(speaker: row.speaker, unidentified: row.isUnidentified(at: now), speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
                            translation: row.translation, width: width, joinsAbove: above, joinsBelow: below)
                     .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
             }
+        }
+        .task(id: deadline) {
+            guard let deadline else { return }
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) } catch { return }
+            now = .now
         }
     }
 }
 
 struct LiveBubble: View {
     let speaker: LiveTranscriptLine.Speaker?
+    let unidentified: Bool
     let speakerNumber: Int?
     var appearance: SpeakerAppearance? = nil
     let text: String
@@ -31,12 +40,13 @@ struct LiveBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mine: Bool { speaker == .me }
+    private var recognizing: Bool { speaker == nil && !unidentified }
     private var name: String {
         switch speaker {
         case .me: String(localized: "Me")
         case .person(let name): name
         case .unnamed: String(localized: "Speaker") + (speakerNumber.map { " \($0)" } ?? "")
-        case nil: String(localized: "Recognizing…")
+        case nil: unidentified ? String(localized: "Unidentified speaker") : String(localized: "Recognizing…")
         }
     }
 
@@ -58,16 +68,16 @@ struct LiveBubble: View {
                 Image(systemName: "waveform").font(.system(size: 17, weight: .light))
                     .foregroundStyle(Palette.secondary).frame(width: 28, height: 28)
                     .background(Palette.tonal, in: Circle()).accessibilityHidden(true)
-                    .modifier(RecognitionPulse(active: !reduceMotion))
+                    .modifier(RecognitionPulse(active: recognizing && !reduceMotion))
             }
         } header: {
             Text(verbatim: name)
-                .modifier(RecognitionPulse(active: speaker == nil && !reduceMotion))
+                .modifier(RecognitionPulse(active: recognizing && !reduceMotion))
                 .id(name)
         } content: {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: text).italic(speaker == nil)
-                    .foregroundStyle(speaker == nil ? Palette.secondary : Palette.text)
+                Text(verbatim: text).italic(recognizing)
+                    .foregroundStyle(recognizing ? Palette.secondary : Palette.text)
                     .contentTransition(.identity)
                 if let translation {
                     Text(verbatim: translation).foregroundStyle(Palette.secondary)

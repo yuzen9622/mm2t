@@ -151,6 +151,25 @@ private final class Lines: @unchecked Sendable {
         #expect(transcript.lines.first?.id == 1000, "a revised row keeps its identity")
     }
 
+    @Test func unresolvedCaptionExpiresWithoutAnotherEventAndCanStillBeIdentified() throws {
+        let start = Self.t0
+        let captions = LiveCaptions(now: { start })
+        let transcript = LiveTranscript()
+        transcript.begin(at: start)
+        captions.receive(.partial("Hello"))
+        func row() throws -> LiveTranscript.Bubble {
+            try #require(transcript.conversationBubbles(from: captions, recognizing: true).first)
+        }
+        let pending = try row()
+        #expect(!pending.isUnidentified(at: start.addingTimeInterval(7.9)))
+        #expect(pending.isUnidentified(at: start.addingTimeInterval(8)))
+        #expect(pending.speaker == nil && pending.speakerNumber == nil)
+        transcript.previewVoices([.init(range: .init(start: 0, end: 2), speaker: .person("Alex"), appearance: .init(key: "alex"))])
+        let matched = try row()
+        #expect(matched.id == pending.id && matched.speaker == .person("Alex"))
+        #expect(!matched.isUnidentified(at: start.addingTimeInterval(12)))
+    }
+
     @Test func batchAndCaptionJoinOnlyWhenBothAreMine() {
         let now = Self.t0.addingTimeInterval(2.5)
         let captions = LiveCaptions(now: { now })

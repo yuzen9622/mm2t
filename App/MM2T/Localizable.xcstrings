@@ -71,6 +71,16 @@
         }
       }
     },
+    "Unidentified speaker" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未辨識講者"
+          }
+        }
+      }
+    },
     "AI Assistant" : {
       "localizations" : {
         "zh-Hant" : {

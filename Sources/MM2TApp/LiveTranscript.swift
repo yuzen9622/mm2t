@@ -167,6 +167,12 @@ public final class LiveTranscript {
         public fileprivate(set) var text: String
         public fileprivate(set) var translation: String?
 
+        public fileprivate(set) var recognitionDeadline: Date?
+
+        public func isUnidentified(at date: Date) -> Bool {
+            speaker == nil && recognitionDeadline.map { date >= $0 } == true
+        }
+
         public func sameSpeaker(as other: Bubble) -> Bool {
             guard source == other.source, speaker == other.speaker else { return false }
             return speaker == .me || appearance?.key == other.appearance?.key
@@ -181,7 +187,10 @@ public final class LiveTranscript {
               last.text.count + bubble.text.count <= 180,
               !pauses.contains(where: { pause in pause.end.map { $0 > previousEnd && $0 <= start } ?? false })
         else {
-            bubbles.append(bubble)
+            var row = bubble
+            // Display only. A late match must still replace the placeholder.
+            if row.speaker == nil { row.recognitionDeadline = start.addingTimeInterval(8) }
+            bubbles.append(row)
             return
         }
         let index = bubbles.count - 1
@@ -277,7 +286,7 @@ public final class LiveTranscript {
             for index in pending.indices where pending[index].speaker == nil { pending[index].speaker = .unnamed("caption") }
             let tail = pendingPartial(from: captions)
             if !tail.isEmpty {
-                pending.append(Bubble(id: .caption(captions.partialID), text: tail, translation: tail == captions.partial ? captions.partialTranslation : nil))
+                pending.append(Bubble(id: .caption(captions.partialID), speaker: .unnamed("caption"), text: tail, translation: tail == captions.partial ? captions.partialTranslation : nil))
             }
         }
         // The batch boundary alone must not split one positively identified sentence.
