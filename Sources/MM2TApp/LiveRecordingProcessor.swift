@@ -107,7 +107,7 @@ public actor LiveRecordingProcessor {
 
     private func audioFailed(_ error: Error) {
         failed = true
-        Self.logger.notice("event=recording_preparation_failed phase=audio reason=\(String(describing: type(of: error)), privacy: .public)")
+        Self.logger.notice("event=recording_preparation_failed phase=audio domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
     }
 
     private func appendPCM(mic samples: [Int16], remote: [Int16], profile: EchoProfile, range: Range<Int>) async throws {
@@ -357,9 +357,14 @@ public actor LiveRecordingProcessor {
             do {
                 snapshot = try await session.preview(tracks: audioURLs)
             } catch {
-                guard !Task.isCancelled, !isFinishing,
-                      let settled = try? await session.snapshot(tracks: audioURLs, final: false) else { continue }
-                snapshot = settled
+                guard !Task.isCancelled, !isFinishing else { return }
+                Self.logger.notice("event=speaker_preview_failed domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
+                do {
+                    snapshot = try await session.snapshot(tracks: audioURLs, final: false)
+                } catch {
+                    Self.logger.error("event=speaker_snapshot_failed domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
+                    continue
+                }
             }
             guard !isFinishing, !failed else { return }
             let covered = min(snapshot.processedSeconds[.me] ?? 0, snapshot.processedSeconds[.remote] ?? 0, request.seconds)
