@@ -28,7 +28,7 @@ public enum HostedPlanJob: String, CaseIterable, Sendable {
 }
 
 public enum OfflineModel: String, Hashable, Sendable, CaseIterable {
-    case transcription, parakeet, nemotron, whisperCPU, qwenASR
+    case transcription, parakeet, nemotron, whisperCPU, qwenASR, cohere
 
     public init(_ speech: LocalSpeechModel) {
         switch speech {
@@ -60,15 +60,15 @@ public struct LocalSpeakerModels: Sendable {
 /// Makes the providers behind the pipeline's interfaces. The live catalog builds the network
 /// clients and the on-device models; tests substitute scripted ones.
 public protocol ProviderCatalog: Sendable {
-    func cloudTranscription(apiKey: Secret, language: TranscriptionLanguage) -> any TranscriptionProvider
+    func cloudTranscription(apiKey: Secret, model: String, language: TranscriptionLanguage) -> any TranscriptionProvider
     func selfHostedTranscription(url: URL, token: Secret?, language: TranscriptionLanguage) -> any TranscriptionProvider
     /// Live captions while recording; display only.
-    func streamingTranscription(apiKey: Secret) -> any StreamingTranscriptionProvider
+    func streamingTranscription(apiKey: Secret, model: String) -> any StreamingTranscriptionProvider
     func selfHostedStreamingTranscription(url: URL, token: Secret?) -> any StreamingTranscriptionProvider
     func hostedCaptions(url: URL, authorization: HostedAuthorization, traditionalChinese: Bool, meeting: String?) -> any StreamingTranscriptionProvider
     /// nil until the model is on disk.
     func localStreamingTranscription(model: LocalSpeechModel, alongsideBreeze: Bool) -> (any StreamingTranscriptionProvider)?
-    func llm(apiKey: Secret) -> any LLMProvider
+    func llm(apiKey: Secret, model: String) -> any LLMProvider
     func openAICompatibleLLM(baseURL: URL, apiKey: Secret?, model: String) -> any LLMProvider
     /// nil until the models are on disk.
     func localSpeakerModels() -> LocalSpeakerModels?
@@ -76,6 +76,7 @@ public protocol ProviderCatalog: Sendable {
     func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
                              pieceSeconds: Int) -> any TranscriptionProvider
     func hostedLLM(url: URL, authorization: HostedAuthorization) -> any LLMProvider
+    func cohere(language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     func localTranscription(model: LocalSpeechModel, language: TranscriptionLanguage) -> (any TranscriptionProvider)?
     /// Live caption translation into `target` on this Mac; nil until the models it needs are on disk.
@@ -84,6 +85,7 @@ public protocol ProviderCatalog: Sendable {
 }
 
 public extension ProviderCatalog {
+    func cohere(language: TranscriptionLanguage) -> (any TranscriptionProvider)? { nil }
     func qwenASR(language: TranscriptionLanguage) -> (any TranscriptionProvider)? { nil }
 
     func hostedTranscription(url: URL, authorization: HostedAuthorization, language: TranscriptionLanguage,
@@ -162,7 +164,7 @@ public struct PipelineSetup: Sendable {
             diarizationOrder: AppSettings.diarizationOrder,
             transcription: TranscriptionChain(routes), llm: llm,
             thresholds: catalog.thresholds, vocabulary: vocabulary, summaryInstructions: summaryInstructions,
-            runsConcurrently: true, transcribesConcurrently: true, micCleaner: EchoRemover(),
+            runsConcurrently: true, transcribesConcurrently: !(routes.first?.provider is CohereTranscription), micCleaner: EchoRemover(),
             recordingRecognition: { id, mic, remote, hints in
                 guard let chain = LiveTranscriber.recordingChain(TranscriptionChain(routes)),
                       let rate = try? WAVFormat.read(mic, frames: 0..<1).sampleRate,
@@ -192,15 +194,16 @@ public struct PipelineSetup: Sendable {
         }
         switch settings.transcriptionService {
         case .local: return localRoute()
+        case .cohere: return catalog.cohere(language: language).map { .init(.local, $0) }
         case .qwenASR: return catalog.qwenASR(language: language).map { .init(.local, $0) }
         case .grok, .soniox, .microsoft:
             let service = settings.transcriptionService.connection
-            guard let endpoint = service.cloudEndpoint(settings), let credential = service.credential,
+            guard let endpoint = service.cloudEndpoint(settings, speechLive: false), let credential = service.credential,
                   let key = try nonEmpty(credential) else { return nil }
             return .init(.cloud, CloudTranscription(endpoint: endpoint, key: key, language: language))
         case .elevenLabs:
             guard let key = try nonEmpty(.elevenLabsAPIKey) else { return nil }
-            return .init(.cloud, catalog.cloudTranscription(apiKey: key, language: language))
+            return .init(.cloud, catalog.cloudTranscription(apiKey: key, model: settings.speechModelID(for: .elevenLabs, live: false), language: language))
         case .server:
             guard let url = settings.selfHostedURL else { return nil }
             return .init(.selfHosted, catalog.selfHostedTranscription(url: url, token: try nonEmpty(.selfHostedToken), language: language))
@@ -216,9 +219,6 @@ public struct PipelineSetup: Sendable {
     public func buildCaptions(_ settings: AppSettings, accountURL: URL? = nil, hostedCaptionsAllowed: Bool = true, hostedMeeting: String? = nil,
                               interfaceLanguage: String = InterfaceLanguage.locale?.identifier ?? Bundle.main.preferredLocalizations.first ?? "en") -> StreamingTranscriptionChain? {
         let traditionalChinese = Locale.Language(identifier: interfaceLanguage).maximalIdentifier.hasPrefix("zh-Hant")
-        // A Free account can still use its configured on-device model, including with a legacy cloud-only order.
-        let sources: [TranscriptionSource] = settings.transcriptionService == .mm2t && !hostedCaptionsAllowed
-            ? [.local] : settings.captionSources
         func localProvider() -> (any StreamingTranscriptionProvider)? {
             guard let model = settings.effectiveCaptionModel else { return nil }
             return catalog.localStreamingTranscription(model: model, alongsideBreeze: false)
@@ -228,8 +228,8 @@ public struct PipelineSetup: Sendable {
         }
         func cloudProvider(_ service: ModelService) -> (any StreamingTranscriptionProvider)? {
             guard let credential = service.credential, let key = try? nonEmpty(credential) else { return nil }
-            if service == .elevenLabs { return catalog.streamingTranscription(apiKey: key) }
-            guard let endpoint = service.cloudEndpoint(settings) else { return nil }
+            if service == .elevenLabs { return catalog.streamingTranscription(apiKey: key, model: settings.speechModelID(for: service, live: true)) }
+            guard let endpoint = service.cloudEndpoint(settings, speechLive: true) else { return nil }
             if service == .microsoft {
                 return WindowedStreamingTranscription(AzureCaptionClips(endpoint: endpoint, key: key), settledOnly: true)
             }
@@ -239,25 +239,24 @@ public struct PipelineSetup: Sendable {
             guard let service = settings.captionService.connection else { return nil }
             return cloudProvider(service).map { StreamingTranscriptionChain([.init(.cloud, $0)]) }
         }
-        let routes: [StreamingTranscriptionChain.Route] = sources.compactMap { source in
-            switch source {
-            case .mm2t:
-                guard let accountURL, let token = try? accountToken(for: accountURL) else { return nil }
-                return .init(.mm2t, catalog.hostedCaptions(url: Self.hostedURL(accountURL, job: "sessions"),
-                                                         authorization: authorization(token), traditionalChinese: traditionalChinese, meeting: hostedMeeting))
-            case .cloud:
-                return cloudProvider(settings.transcriptionService.connection).map { .init(.cloud, $0) }
-            case .selfHosted:
-                guard let url = settings.selfHostedURL,
-                      case .success(let token) = Result(catching: { try nonEmpty(.selfHostedToken) }) else { return nil }
-                return .init(.selfHosted, catalog.selfHostedStreamingTranscription(url: url, token: token))
-            case .local:
-                return localProvider().map { .init(.local, $0) }
+        var routes: [StreamingTranscriptionChain.Route] = []
+        if hostedCaptionsAllowed, let accountURL, let token = try? accountToken(for: accountURL) {
+            routes.append(.init(.mm2t, catalog.hostedCaptions(url: Self.hostedURL(accountURL, job: "sessions"),
+                authorization: authorization(token), traditionalChinese: traditionalChinese, meeting: hostedMeeting)))
+        }
+        if let local = localProvider() { routes.append(.init(.local, local)) }
+        if hostedCaptionsAllowed {
+            if settings.transcriptionService == .server, let url = settings.selfHostedURL,
+               case .success(let token) = Result(catching: { try nonEmpty(.selfHostedToken) }) {
+                routes.append(.init(.selfHosted, catalog.selfHostedStreamingTranscription(url: url, token: token)))
+            } else {
+                let providers = CaptionService.allCases.compactMap(\.connection)
+                let preferred = settings.transcriptionService.connection
+                let candidates = providers.contains(preferred) ? [preferred] + providers.filter { $0 != preferred } : providers
+                if let cloud = candidates.lazy.compactMap({ cloudProvider($0) }).first { routes.append(.init(.cloud, cloud)) }
             }
         }
-        guard !routes.isEmpty else { return nil }
-        let fallback = sources == [.mm2t] ? localProvider() : nil
-        return StreamingTranscriptionChain(routes, ineligibleFallback: fallback)
+        return routes.isEmpty ? nil : StreamingTranscriptionChain(routes)
     }
 
     /// Text-only tasks need the selected LLM, independently of recording and speaker setup.
@@ -273,7 +272,7 @@ public struct PipelineSetup: Sendable {
                   let key = try nonEmpty(credential) else { return .needsSetup([.summaryServiceNotConfigured(settings.summaryService)]) }
             llm = endpoint.llm(key)
         case .gemini:
-            llm = try nonEmpty(.geminiAPIKey).map(catalog.llm(apiKey:))
+            llm = try nonEmpty(.geminiAPIKey).map { catalog.llm(apiKey: $0, model: settings.summaryModelID(for: .gemini)) }
         case .openAICompatible:
             let model = settings.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let url = settings.openAIBaseURL, !model.isEmpty else {

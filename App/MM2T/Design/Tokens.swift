@@ -57,28 +57,53 @@ enum Radius {
     static let dialog: CGFloat = 20
 }
 
-/// One type scale for the whole app, all in the rounded design.
-enum Typo {
-    static let titleSize: CGFloat = 20
-    static let readingSize: CGFloat = 16
-    static let title = Font.system(size: titleSize, weight: .semibold, design: .rounded)
-    static let heading = Font.system(size: 15, weight: .semibold, design: .rounded)
-    static let body = Font.system(size: 14, weight: .regular, design: .rounded)
-    static let bodyStrong = Font.system(size: 14, weight: .medium, design: .rounded)
-    static let caption = Font.system(size: 12, weight: .regular, design: .rounded)
-    static let captionStrong = captionStrong(size: 12)
-    static func captionStrong(size: CGFloat) -> Font { .system(size: size, weight: .medium, design: .rounded) }
-    /// Transcript text, set for reading at length rather than scanning.
-    static let reading = Font.system(size: readingSize, weight: .regular)
+@MainActor @Observable
+final class TextSize {
+    static let shared = TextSize()
+    private static let key = "textSizeOffset"
+    private static let limits = -2...8
+    private(set) var offset: Int {
+        didSet { UserDefaults.standard.set(offset, forKey: Self.key) }
+    }
+
+    private init() {
+        let saved = UserDefaults.standard.integer(forKey: Self.key)
+        offset = Self.limits.contains(saved) ? saved : 0
+    }
+
+    var canIncrease: Bool { offset < Self.limits.upperBound }
+    var canDecrease: Bool { offset > Self.limits.lowerBound }
+    func increase() { if canIncrease { offset += 1 } }
+    func decrease() { if canDecrease { offset -= 1 } }
+    func reset() { offset = 0 }
+}
+
+@MainActor enum Typo {
+    static func adjusted(_ size: CGFloat) -> CGFloat { size + CGFloat(TextSize.shared.offset) }
+    static var titleSize: CGFloat { adjusted(20) }
+    static var readingSize: CGFloat { adjusted(16) }
+    static var title: Font { .system(size: titleSize, weight: .semibold, design: .rounded) }
+    static var heading: Font { .system(size: adjusted(15), weight: .semibold, design: .rounded) }
+    static let defaultBodySize: CGFloat = 14
+    static var bodySize: CGFloat { adjusted(defaultBodySize) }
+    static var body: Font { .system(size: bodySize, weight: .regular, design: .rounded) }
+    static var bodyStrong: Font { .system(size: bodySize, weight: .medium, design: .rounded) }
+    static var caption: Font { .system(size: adjusted(12), weight: .regular, design: .rounded) }
+    static var captionStrong: Font { captionStrong(size: 12) }
+    static func captionStrong(size: CGFloat) -> Font { .system(size: adjusted(size), weight: .medium, design: .rounded) }
+    static var reading: Font { .system(size: readingSize, weight: .regular) }
     static let readingLineSpacing: CGFloat = 6
 }
 
 extension MeetingMarkdown.Style {
-    static var meetingDocument: Self {
+    @MainActor static var onScreen: Self {
+        meetingDocument(bodySize: Typo.readingSize, titleSize: Typo.titleSize)
+    }
+
+    static func meetingDocument(bodySize: CGFloat = 16, titleSize: CGFloat = 20) -> Self {
         Self(text: NSColor(Palette.text), secondary: NSColor(Palette.secondary),
              accent: NSColor(Palette.orange), surface: NSColor(Palette.field),
-             separator: NSColor(Palette.tonal), bodySize: Typo.readingSize,
-             titleSize: Typo.titleSize, lineSpacing: Typo.readingLineSpacing)
+             separator: NSColor(Palette.tonal), bodySize: bodySize, titleSize: titleSize)
     }
 }
 

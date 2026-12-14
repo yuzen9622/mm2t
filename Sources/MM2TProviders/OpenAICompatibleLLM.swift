@@ -352,37 +352,73 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
     public var wholeMeetingGenerator: (any WholeMeetingGenerator)? { hosted == nil ? nil : self }
 
     public func generateMeeting(summary: SummaryRequest, names: NameInferenceRequest) async throws -> GeneratedMeeting {
+        let outline: GeneratedMeeting
+        do {
+            outline = try await meetingCompletion(summary: summary, names: names, includeEdits: true)
+            guard Self.needsSeparateCleanup(outline.cleaned) else { return outline }
+        } catch is OutputTruncated {
+            // Rewriting more utterances can exhaust the combined output even when the input fits.
+            // Keep the full meeting for decisions and edit the transcript separately.
+            try Task.checkCancellation()
+            do {
+                outline = try await meetingCompletion(summary: summary, names: names, includeEdits: false)
+            } catch is OutputTruncated {
+                throw ProviderError(service, .meetingTooLong)
+            }
+        }
+        try Task.checkCancellation()
+        let cleaned = try await tasks.cleanTranscript(summary.transcript, preservingLines: true)
+        return GeneratedMeeting(names: outline.names, cleaned: cleaned, digests: outline.digests, summary: outline.summary)
+    }
+
+    // A valid summary can come with empty or punctuation-only edits. Repeated restarts
+    // across several lines warrant a dedicated edit. Never rewrite words with the detector.
+    private static func needsSeparateCleanup(_ cleaned: CleanedTranscript) -> Bool {
+        let restart = #"([\p{Han}]{1,3})-+\1|(?:呃|欸|嗯|那個|就是|哎|齁|然後).{0,24}(?:呃|欸|嗯|那個|就是|哎|齁|然後)"#
+        return cleaned.paragraphs.lazy.filter {
+            $0.text.range(of: restart, options: .regularExpression) != nil
+        }.prefix(3).count == 3
+    }
+
+    private func meetingCompletion(summary: SummaryRequest, names: NameInferenceRequest, includeEdits: Bool) async throws -> GeneratedMeeting {
         let transcript = summary.transcript
         let speakers = Set(transcript.utterances.map(\.speaker)).sorted { $0.rawValue < $1.rawValue }
-        let formatted = !summary.instructions.isEmpty
-        let schema = JSON.object([
-            ("summary", LLMPrompts.summarySchema(speakers, formatted: formatted)),
+        var fields: [(String, JSON)] = [
+            ("summary", LLMPrompts.summarySchema(speakers, formatted: !summary.instructions.isEmpty)),
             ("people", LLMPrompts.digestSchema(speakers)),
-            ("names", LLMPrompts.nameSchema(speakers)),
-            ("edits", .array(of: .object([("source", .string), ("text", .string)])))
-        ])
-        let system = LLMPrompts.system(LLMPrompts.summarize + """
-
-        同時整理每位發言者的重點和有明確依據的姓名推測。edits 僅列出需要修正的發言，
-        source 是原始發言 ID，text 是該句完整修訂文字，保留原本語言、事實與語意。未列出的發言會按原順序保留。
-        先確保摘要與個人重點完整，清稿優先修正影響理解的辨識錯誤。使用者有指定格式時，以 formattedMarkdown 呈現。
-        """, language: transcript.outputLanguage)
+            ("names", LLMPrompts.nameSchema(speakers))
+        ]
+        var task = LLMPrompts.summarize + "\n同時整理每位發言者的重點和有明確依據的姓名推測。指定的摘要格式只用於 formattedMarkdown。"
+        if includeEdits {
+            fields.append(("edits", .array(of: .object([("source", .string), ("text", .string)]))))
+            task += "\nedits 保留原話的語言、人名和人稱，只用 source 標示來源。"
+        }
+        let schema = JSON.object(fields)
+        let system = LLMPrompts.system(task, language: transcript.outputLanguage)
         // Highlights are already marked inline. Include each utterance exactly once.
         let request = SummaryRequest(transcript: transcript, prioritized: [], meetingStartedAt: summary.meetingStartedAt,
                                      timeZoneIdentifier: summary.timeZoneIdentifier, instructions: summary.instructions)
-        let input = LLMPrompts.summaryRequest(request)
+        let input = LLMPrompts.termCheck + "\n" + LLMPrompts.summaryRequest(request)
             + "\n詞彙表：" + transcript.glossary.joined(separator: "、")
             + "\n可推測姓名的說話者：" + names.unnamedSpeakers.map(\.rawValue).joined(separator: "、")
             + "\n已知姓名：" + names.knownNames.map { "\($0.key.rawValue)=\($0.value)" }.sorted().joined(separator: "、")
             + (summary.instructions.isEmpty ? "" : "\n摘要格式：" + summary.instructions)
             + "\n以上為完整逐字稿。請依指定 JSON 結構產生結果。逐一檢查各議題與最後發言中明確交付的工作，"
             + "即使只提到一次也要列入 summary.actionItems，保留交付物名稱、期限與發言 ID。同樣的討論可合併，個別決議和承諾不可省略。"
+            + (includeEdits ? "\n\n" + LLMPrompts.wholeMeetingEdits : "")
         var auto = self
         auto.purpose = .auto
-        // The hosted endpoint accepts JSON mode and forwards the schema in the instructions.
-        let prompt = system + "\nJSON Schema:\n" + schema.serialized()
+        let definition = schema.serialized().replacingOccurrences(
+            of: #""type":"object""#, with: #""type":"object","additionalProperties":false"#)
+        let prompt = system + "\nJSON Schema:\n" + definition
+        var format = #"{"type":"json_schema","json_schema":{"name":"meeting","strict":true,"schema":\#(definition)}}"#
         func submit() async throws -> HTTPResponse {
-            try await auto.send(system: prompt, input: input, format: #"{"type":"json_object"}"#, maxOutput: 65_536)
+            var response = try await auto.send(system: prompt, input: input, format: format, maxOutput: 65_536)
+            if response.status == 400, format != #"{"type":"json_object"}"# {
+                format = #"{"type":"json_object"}"#
+                response = try await auto.send(system: prompt, input: input, format: format, maxOutput: 65_536)
+            }
+            return response
         }
         var response = try await submit()
         // A refused request produced no completion. Keep the job pending while its slot is unavailable.
@@ -392,12 +428,7 @@ extension OpenAICompatibleLLM: WholeMeetingGenerator {
             response = try await submit()
         }
         guard response.status == 200 else { throw ProviderError(service, failure(response)) }
-        let content: String
-        do {
-            content = try Self.messageText(response.body, service: service)
-        } catch is OutputTruncated {
-            throw ProviderError(service, .meetingTooLong)
-        }
+        let content = try Self.messageText(response.body, service: service)
         guard let result = try? JSONDecoder().decode(WholeMeetingReply.self, from: Data(content.utf8)) else {
             throw ProviderError(service, .malformedResponse)
         }
@@ -420,8 +451,8 @@ private struct WholeMeetingReply: Decodable {
     struct Edit: Decodable { let source: UtteranceID; let text: String }
     let summary: Outline
     let people: People
-    let names: Names
-    let edits: [Edit]
+    let names: Names?
+    let edits: [Edit]?
 
     func outputs(for request: SummaryRequest, speakers: Set<SpeakerID>) throws -> GeneratedMeeting {
         let lines = request.transcript.utterances
@@ -430,9 +461,12 @@ private struct WholeMeetingReply: Decodable {
         guard !summary.headline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               request.instructions.isEmpty || summary.formattedMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { throw malformed }
         var replacements: [UtteranceID: String] = [:]
-        for edit in edits {
+        var seen = Set<UtteranceID>()
+        for edit in edits ?? [] {
             let text = edit.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard ids.contains(edit.source), !text.isEmpty, replacements.updateValue(text, forKey: edit.source) == nil else { throw malformed }
+            guard ids.contains(edit.source), !text.isEmpty else { continue }
+            // Conflicting edits have no defined order. Keep the original utterance.
+            replacements[edit.source] = seen.insert(edit.source).inserted ? text : nil
         }
         let cleaned = CleanedTranscript(paragraphs: lines.map {
             .init(speaker: $0.speaker, text: replacements[$0.id] ?? $0.text, sources: [$0.id])
@@ -440,18 +474,17 @@ private struct WholeMeetingReply: Decodable {
         func cited(_ points: [SourcedText]) -> [SourcedText] {
             points.map { SourcedText(text: $0.text, sources: $0.sources.filter(ids.contains)) }
         }
-        let digests = try people.digests.map { digest in
-            guard speakers.contains(digest.speaker) else { throw malformed }
+        let digests = people.digests.compactMap { digest -> PersonDigest? in
+            guard speakers.contains(digest.speaker) else { return nil }
             return PersonDigest(speaker: digest.speaker, points: cited(digest.points))
         }
-        let actions = try summary.actionItems.map { action in
+        let actions = summary.actionItems.map { action in
             let due = request.actionDeadline(action.dueDate, sources: action.sources)
-            guard action.dueDate == nil || due != nil else { throw malformed }
             return Summary.ActionItem(text: action.text, owner: action.owner.map(SpeakerID.init).flatMap { speakers.contains($0) ? $0 : nil },
                                       sources: action.sources.map(UtteranceID.init).filter(ids.contains), due: due)
         }
         let title = summary.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return GeneratedMeeting(names: names.guesses.map { NameGuess(speaker: $0.speaker, name: $0.name, reason: $0.reason) },
+        return GeneratedMeeting(names: (names?.guesses ?? []).map { NameGuess(speaker: $0.speaker, name: $0.name, reason: $0.reason) },
                                 cleaned: cleaned, digests: digests,
                                 summary: Summary(headline: summary.headline, title: title.isEmpty || title.contains("{{") ? nil : title,
                                     formattedMarkdown: request.instructions.isEmpty ? nil : summary.formattedMarkdown,

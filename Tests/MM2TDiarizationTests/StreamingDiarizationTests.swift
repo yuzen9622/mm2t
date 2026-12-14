@@ -62,6 +62,25 @@ struct StreamingDiarizationRealAudioTests {
         let factory = NemotronDiarizer(models: data.models, embedder: embedder)
         let session = try await factory.makeStreamingSession()
         #expect(await session.processedSeconds() == [.me: 0, .remote: 0])
+        let captions = try #require(session as? any CaptionDiarizationSession)
+        var slowest = Duration.zero
+        var firstVoice: ClusterID?
+        for second in 1...41 {
+            let start = ContinuousClock.now
+            let heard = try await captions.captionPreview(track: .remote, audio: urls[.remote]!, through: second * 16_000)
+            slowest = max(slowest, ContinuousClock.now - start)
+            func voice(_ time: Double) -> ClusterID? {
+                heard.segments.first { $0.range.start <= time && $0.range.end >= time }?.cluster
+            }
+            if second == 4 { firstVoice = try #require(voice(3)) }
+            if second == 10 { #expect(voice(9) == firstVoice) }
+            if second == 40 {
+                let next = try #require(voice(39))
+                #expect(next != firstVoice)
+            }
+        }
+        #expect(await session.processedSeconds() == [.me: 0, .remote: 0])
+        print("[streaming real] slowest single-track caption update: \(slowest)")
         let block = 7 * 16_000 + 47
         var snapshots = 0
         var previousWatermarks: [Track: TimeInterval] = [.me: 0, .remote: 0]
@@ -70,6 +89,26 @@ struct StreamingDiarizationRealAudioTests {
                 try await session.append(samples: Array(samples[track]![start..<min(start + block, count)]), track: track)
             }
             let watermarks = await session.processedSeconds()
+            if start < 7 * block {
+                let preview = try await session.preview(tracks: urls)
+                let fed = Double(start + block) / 16_000
+                for track in Track.allCases {
+                    let covered = try #require(preview.processedSeconds[track])
+                    #expect(covered > fed - 0.8 && covered <= fed)
+                    if start >= block { #expect(preview.diarizations[track]?.segments.isEmpty == false) }
+                }
+                let remote = try #require(preview.diarizations[.remote])
+                func speaker(at second: Double) -> ClusterID? {
+                    remote.segments.first { $0.range.start <= second && $0.range.end >= second }?.cluster
+                }
+                let first = try #require(speaker(at: 3))
+                if start >= block { #expect(speaker(at: 9) == first) }
+                if start >= 5 * block {
+                    let second = try #require(speaker(at: 39))
+                    #expect(second != first)
+                }
+                #expect(await session.processedSeconds() == watermarks)
+            }
             let secondsFed = Double(min(start + block, count)) / 16_000
             for track in Track.allCases {
                 let watermark = try #require(watermarks[track])

@@ -389,7 +389,7 @@ extension AppController {
                     corrected = try await editing.edit(utterance, in: meeting, to: line.text.replacingOccurrences(of: from, with: to))
                 } else {
                     // The meeting-wide path also updates the cleaned text, translation, summary and per-person notes.
-                    corrected = try await editing.propagate([VocabularyCorrection(incorrect: from, correct: to)], in: meeting)
+                    corrected = try await editing.propagate([VocabularyCorrection(incorrect: from, correct: to)], in: meeting).meeting
                 }
                 let changed = zip(original.utterances, corrected.utterances).filter { $0.text != $1.text }.count
                 return ["meetingId": .string(meeting.rawValue.uuidString), "changedUtterances": .int(changed)]

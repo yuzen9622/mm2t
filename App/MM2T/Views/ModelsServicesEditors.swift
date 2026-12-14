@@ -11,8 +11,9 @@ struct ProviderPicker: View {
         HStack {
             Text("Provider")
             Spacer()
-            Dropdown(label: "Provider", options: providers.map { DropdownOption(id: Optional($0), title: $0.title) },
-                     selection: $selection, placeholder: String(localized: "Choose a provider"))
+            Dropdown(label: "Provider", options: providers.map {
+                DropdownOption(id: Optional($0), title: $0.title, leadingImage: $0.providerIcon)
+            }, selection: $selection, placeholder: String(localized: "Choose a provider"))
         }
     }
 }
@@ -28,10 +29,10 @@ struct ServiceEditor: View {
             switch service {
             case .claudeCLI, .codexCLI, .antigravityCLI:
                 if let cli = service.cli { CLILoginRow(cli: cli, setup: app.setup, onReady: onKeySaved) }
-            case .local, .qwenASR:
+            case .local, .qwenASR, .cohere:
                 LocalTranscriptionPicker(app: app)
             case .mm2t:
-                if let account = app.collabAccount { CollabAccountSettings(account: account, showsPlan: true) }
+                if let account = app.collabAccount { CollabAccountSettings(account: account, people: app.people, showsPlan: true) }
                 else { Text("mm2t plan sign-in is unavailable.").foregroundStyle(Palette.danger) }
             case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen:
                 if service == .microsoft {
@@ -51,19 +52,21 @@ struct ServiceEditor: View {
 
 enum LocalTranscriptChoice: Hashable {
     case speech(LocalSpeechModel)
-    case qwen
+    case qwen, cohere
 
     static func current(_ settings: AppSettings) -> Self? {
-        settings.transcriptionService == .qwenASR ? .qwen : settings.localSpeechModel.map(Self.speech)
+        if settings.transcriptionService == .cohere { return .cohere }
+        return settings.transcriptionService == .qwenASR ? .qwen : settings.localSpeechModel.map(Self.speech)
     }
 
     @MainActor static func choices(_ setup: SetupModel) -> [Self] {
-        setup.speechModelChoices.map(Self.speech) + [.qwen]
+        (setup.offlineModels[.cohere] != nil ? [Self.cohere] : []) + setup.speechModelChoices.map(Self.speech) + [.qwen]
     }
 
     var title: String {
         switch self {
         case .speech(let model): model.name
+        case .cohere: ModelService.cohere.title
         case .qwen: ModelService.qwenASR.title
         }
     }
@@ -71,6 +74,7 @@ enum LocalTranscriptChoice: Hashable {
     var offlineModel: OfflineModel {
         switch self {
         case .speech(let model): OfflineModel(model)
+        case .cohere: .cohere
         case .qwen: .qwenASR
         }
     }
@@ -84,6 +88,7 @@ enum LocalTranscriptChoice: Hashable {
         switch self {
         case .speech(let model):
             app.setup.selectSpeechModel(model, for: \.localSpeechModel)
+        case .cohere: app.setup.selectCohere()
         case .qwen:
             app.setup.selectQwenASR()
         }
@@ -99,7 +104,7 @@ private struct LocalTranscriptionPicker: View {
             Text("Transcription model")
             Spacer()
             Dropdown(label: "Transcription model", options: LocalTranscriptChoice.choices(app.setup).map {
-                DropdownOption(id: Optional($0), title: $0.title, trailing: $0.availability(in: app))
+                DropdownOption(id: Optional($0), title: $0.title, trailing: $0.availability(in: app), leadingImage: $0.modelIcon)
             }, selection: Binding(get: { selected }, set: { $0?.select(in: app) }),
             placeholder: String(localized: "Choose a model"))
         }

@@ -27,6 +27,7 @@ public final class LiveCaptions {
         /// How the text grew: at each time, how many characters it had. Lets a surface cut a long
         /// segment by time. Empty when unknown.
         public var marks: [Mark] = []
+        var span: CaptionSpan?
     }
 
     public struct Mark: Equatable, Sendable {
@@ -68,8 +69,22 @@ public final class LiveCaptions {
     @ObservationIgnored private var partialStarted: Date?
     @ObservationIgnored private var fixedTranslationSource: CaptionLanguage?
     @ObservationIgnored private var translation: LiveTranslation?
-    @ObservationIgnored private var translationRevision = UUID()
+    public private(set) var translationRevision = UUID()
+    /// Keyed by the actual utterance, since new snapshots can revise a line at the same time.
+    public private(set) var lineTranslations: [String: String] = [:]
+    public func translateLines(_ lines: [LiveTranscriptLine]) async {
+        guard let translation else { return }
+        for line in lines.reversed() {
+            guard !Task.isCancelled, self.translation === translation else { return }
+            guard lineTranslations[line.text] == nil else { continue }
+            if let result = await translation.translatedLine(line.text), !Task.isCancelled, self.translation === translation {
+                lineTranslations[line.text] = result
+            }
+        }
+    }
+
     public internal(set) var translationSession: MeetingID?
+    public internal(set) var sourceOverride: CaptionLanguage?
     @ObservationIgnored var translationOverride: Bool?
     public private(set) var preparingTranslation = false
 
@@ -82,10 +97,49 @@ public final class LiveCaptions {
     /// Set when a recording asks for captions, to time how long they take to appear.
     @ObservationIgnored var timer: CaptionTimer?
 
-    func receive(_ event: StreamingTranscriptEvent) {
+    struct Turn: Sendable {
+        let id: Int
+        let source: String
+        var range: TimeRange
+        var settled: Bool
+    }
+
+    // Revisions of a partial, and finals cut out of it, share the first
+    // caption ID until the speaker changes or there is a real pause.
+    var timedTurns: [Turn] {
+        var turns: [Turn] = []
+        func add(_ span: CaptionSpan, id: Int, settled: Bool) {
+            guard let source = span.speaker, span.range.duration > 0 else { return }
+            if let last = turns.last, last.source == source, span.range.start - last.range.end < 1.5 {
+                turns[turns.count - 1].range = .init(start: last.range.start, end: max(last.range.end, span.range.end))
+                turns[turns.count - 1].settled = settled
+            } else {
+                turns.append(Turn(id: id, source: source, range: span.range, settled: settled))
+            }
+        }
+        for item in segments {
+            if let span = item.span { add(span, id: item.id, settled: true) }
+        }
+        for (index, span) in partialSpans.enumerated() { add(span, id: partialID + index, settled: false) }
+        return turns
+    }
+
+    private(set) var partialSpans: [CaptionSpan] = []
+
+    func receive(_ event: StreamingTranscriptEvent, offset: TimeInterval = 0, session: Int = 0) {
         let time = now()
         switch event {
+        case .timed(let final, let partial):
+            func aligned(_ span: CaptionSpan) -> CaptionSpan {
+                CaptionSpan(text: span.text, range: .init(start: offset + span.range.start, end: offset + span.range.end),
+                            speaker: span.speaker.map { "stream-\(session)-\($0)" })
+            }
+            for span in final { append(span.text, at: time, span: aligned(span)) }
+            receive(.partial(partial.map(\.text).joined()))
+            partialSpans = partial.map(aligned)
+            lastActivity = time
         case .partial(let text):
+            partialSpans = []
             let text = TraditionalChinese.convert(text)
             guard text != partial else { return }
             if partial.isEmpty, !text.isEmpty { partialStarted = time }
@@ -100,7 +154,8 @@ public final class LiveCaptions {
         if status == .connecting || status == .reconnecting { status = .live }
     }
 
-    private func append(_ text: String, at time: Date) {
+    private func append(_ text: String, at time: Date, span: CaptionSpan? = nil) {
+        partialSpans = []
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let started = partialStarted ?? time
         let carried = partialTranslation
@@ -112,7 +167,7 @@ public final class LiveCaptions {
         translation?.partialFinished()
         guard !text.isEmpty else { return }
         marks.append(Mark(time: time, count: text.count))
-        let segment = Segment(id: nextID, text: text, started: started, ended: time, marks: marks)
+        let segment = Segment(id: nextID, text: text, started: started, ended: time, marks: marks, span: span)
         segments.append(segment)
         if let carried, needsTranslation(text) { provisionalTranslations[segment.id] = carried }
         nextID += 1
@@ -130,7 +185,8 @@ public final class LiveCaptions {
     /// next session will not hear that audio again.
     func settlePartial() {
         guard !partial.isEmpty else { return }
-        append(partial, at: now())
+        if partialSpans.isEmpty { append(partial, at: now()) }
+        else { for span in partialSpans { append(span.text, at: now(), span: span) } }
     }
 
     func set(_ status: Status) {
@@ -141,6 +197,7 @@ public final class LiveCaptions {
     /// The recording stopped: everything goes.
     func clear() {
         segments = []
+        partialSpans = []
         partial = ""
         partialMarks = []
         partialStarted = nil
@@ -149,12 +206,14 @@ public final class LiveCaptions {
         isBarHidden = false
         translationSession = nil
         translationOverride = nil
+        sourceOverride = nil
         resetTranslation()
     }
 
     // MARK: Translation
 
     private func resetTranslation() {
+        lineTranslations = [:]
         translationRevision = UUID()
         preparingTranslation = false
         translation?.stop()
@@ -180,10 +239,11 @@ public final class LiveCaptions {
         defer { if revision == translationRevision { preparingTranslation = false } }
         guard wantsTranslation, let target else { return }
         let engine = settings.captionEngine
-        guard let translator = await catalog.captionTranslator(for: target, engine: engine, source: nil),
+        let source = sourceOverride
+        guard let translator = await catalog.captionTranslator(for: target, engine: engine, source: source),
               revision == translationRevision, !Task.isCancelled else { return }
         timer?.log("caption_translator_ready")
-        translate(with: translator, to: target, engine: engine)
+        translate(with: translator, to: target, engine: engine, source: source)
         translation?.partialChanged()
     }
 

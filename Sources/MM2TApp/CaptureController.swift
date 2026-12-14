@@ -34,7 +34,30 @@ extension MeetingPlatform {
     }
 }
 
+public enum RecordingStorage {
+    // Two 16 kHz mono tracks need about 64 KB/s, before playback and ASR scratch files.
+    static let minimumBytes: Int64 = 64 << 20
+    static let warningBytes: Int64 = 2 << 30
+
+    public static func availableBytes(at directory: URL) -> Int64? {
+        let manager = FileManager.default
+        var url = directory
+        while !manager.fileExists(atPath: url.path), url.path != "/" {
+            url.deleteLastPathComponent()
+        }
+        let attributes = try? manager.attributesOfFileSystem(forPath: url.path)
+        return (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
+    }
+
+    // Saved meetings from older versions contain the entire NSError description.
+    public static func isFull(_ reason: String) -> Bool {
+        reason.contains(/(?:NSCocoaErrorDomain Code=640|NSPOSIXErrorDomain Code=28)\b/) ||
+            reason.contains("No space left on device")
+    }
+}
+
 public enum CaptureFailure: Equatable, Sendable {
+    case insufficientSpace
     case microphoneDenied
     case recorder(RecorderError)
     /// The recording stopped but could not be moved into the library; its files stay in the
@@ -45,7 +68,7 @@ public enum CaptureFailure: Equatable, Sendable {
         switch self {
         case .microphoneDenied: .microphone
         case .recorder(let error): error.settingsPane
-        case .saveFailed: nil
+        case .saveFailed, .insufficientSpace: nil
         }
     }
 }
@@ -88,6 +111,8 @@ public final class RecordingMeters {
     public internal(set) var me = AudioLevel.silent
     public internal(set) var remote = AudioLevel.silent
     public internal(set) var elapsed: TimeInterval = 0
+    public internal(set) var lowStorage = false
+    public internal(set) var writeFailed = false
     public internal(set) var highlightCount = 0
     /// The remote track is digital silence while the target plays audio: system audio capture is
     /// almost certainly not granted.
@@ -97,6 +122,8 @@ public final class RecordingMeters {
         me = .silent
         remote = .silent
         elapsed = 0
+        lowStorage = false
+        writeFailed = false
         highlightCount = 0
         remoteSilentWhilePlaying = false
     }
@@ -123,6 +150,8 @@ public final class CaptureController {
     @ObservationIgnored private let permissions: any PermissionsProviding
     @ObservationIgnored private let library: MeetingLibrary
     @ObservationIgnored private let recordingsDirectory: URL
+    @ObservationIgnored private let availableBytes: (URL) -> Int64?
+    @ObservationIgnored private var nextStorageCheck = Date.distantPast
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let enqueueRecording: @MainActor (MeetingID, LiveTranscriber?) -> Task<Void, Never>?
     @ObservationIgnored private let makeLive: @MainActor (URL) async -> LiveTranscriber?
@@ -152,6 +181,7 @@ public final class CaptureController {
         permissions: any PermissionsProviding,
         library: MeetingLibrary,
         recordingsDirectory: URL,
+        availableBytes: @escaping (URL) -> Int64? = RecordingStorage.availableBytes(at:),
         now: @escaping () -> Date = Date.init,
         endCountdown: Duration = CaptureController.endCountdown,
         rules: @escaping @MainActor () -> DetectionRules = { DetectionRules() },
@@ -176,6 +206,7 @@ public final class CaptureController {
         self.permissions = permissions
         self.library = library
         self.recordingsDirectory = recordingsDirectory
+        self.availableBytes = availableBytes
         self.now = now
         self.enqueueRecording = enqueueRecording ?? { id, live in Task { await onRecorded(id, live) } }
     }
@@ -326,6 +357,11 @@ public final class CaptureController {
                 break
             }
         }
+        let free = availableBytes(recordingsDirectory)
+        if let free, free < RecordingStorage.minimumBytes {
+            state = .failed(.insufficientSpace)
+            return
+        }
         state = .starting(target)
         let systemAudio: SystemAudioCapture
         if target.mode == .inPerson { systemAudio = .off }
@@ -343,7 +379,20 @@ public final class CaptureController {
             self.session = session
             self.recordingID = recordingID
             meters.reset()
+            updateStorage(free)
+            privateAssistant = LiveAssistant()
+            privateAssistant.context = { [weak self] in
+                guard let self else { return "" }
+                return self.transcript.conversationBubbles(from: self.captions, recognizing: target.mode != .systemOnly)
+                    .map { bubble in
+                        switch bubble.speaker {
+                        case .me: "Host: " + bubble.text
+                        case .unnamed, .person, nil: bubble.speakerNumber.map { "Speaker \($0): " + bubble.text } ?? bubble.text
+                        }
+                    }.joined(separator: "\n")
+            }
             collaboration = makeCollaboration(target.name)
+            collaboration?.assistantContext = privateAssistant.context
             if let collaboration {
                 collaboration.captionsActive = { [weak captions] in captions?.isActive == true }
                 collaboration.captionsPartial = { [weak captions] in captions?.partial ?? "" }
@@ -357,11 +406,32 @@ public final class CaptureController {
                     return
                 }
                 self?.live = live
+                if target.mode == .online {
+                    await live.showMicrophonePreview { [weak self] words in
+                        await self?.previewMicrophone(words, meeting: recordingID)
+                    }
+                }
                 if await live.canShowTranscript {
-                    await live.showTranscript { [weak self] lines in await self?.transcript.publish(lines) }
+                    await live.showTranscript { [weak self] lines, covered in
+                        await self?.publishTranscript(lines, covered: covered, for: target, meeting: recordingID)
+                    }
                 } else {
                     self?.transcript.markUnavailable(.speakers)
                 }
+                // A slow provider can keep advance() suspended for several seconds.
+                // Keep speaker inference on the recorder's clock during that wait.
+                let voices = Task { [weak self] in
+                    guard await live.canShowTranscript else { return }
+                    while !Task.isCancelled, self?.recordingID == recordingID {
+                        if self?.captions.status == .live,
+                           let turns = await live.captionVoices(mode: target.mode, turns: self?.captions.timedTurns ?? []),
+                           !Task.isCancelled, self?.recordingID == recordingID {
+                            self?.transcript.previewVoices(turns)
+                        }
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    }
+                }
+                defer { voices.cancel() }
                 let interval = await live.pollingInterval
                 while !Task.isCancelled {
                     try? await Task.sleep(for: interval)
@@ -408,16 +478,33 @@ public final class CaptureController {
         captions.clear()
     }
 
+    private func updateStorage(_ free: Int64?) {
+        nextStorageCheck = now().addingTimeInterval(15)
+        guard let free else { return }
+        let low = free < RecordingStorage.warningBytes
+        if low != meters.lowStorage {
+            meters.lowStorage = low
+            Self.logger.notice("event=recording_storage low=\(low, privacy: .public) free_bytes=\(free, privacy: .public)")
+        }
+    }
+
     private func apply(_ event: RecorderEvent, from session: any RecordingSession) async {
         switch event {
         case .levels(let levels):
+            if now() >= nextStorageCheck { updateStorage(availableBytes(recordingsDirectory)) }
             meters.me = levels.me
             meters.remote = levels.remote
             if levels.remote.peak > 0 { meters.remoteSilentWhilePlaying = false }
             meters.elapsed = await session.elapsed
         case .remoteSilentWhileTargetPlaying:
             meters.remoteSilentWhilePlaying = true
-        case .microphoneSwitched, .captureRestarted, .audioDropped, .writeFailed, .targetProcessesChanged, .systemAudioLocked:
+        case .writeFailed:
+            if !meters.writeFailed {
+                meters.writeFailed = true
+                updateStorage(availableBytes(recordingsDirectory))
+                Self.logger.error("event=recording_write_failed")
+            }
+        case .microphoneSwitched, .captureRestarted, .audioDropped, .targetProcessesChanged, .systemAudioLocked:
             break
         }
     }
@@ -464,6 +551,9 @@ public final class CaptureController {
         meters.highlightCount += 1
     }
 
+    public private(set) var privateAssistant = LiveAssistant()
+    public var liveAssistant: LiveAssistant { collaboration?.assistant ?? privateAssistant }
+
     public private(set) var lastSavedMeeting: MeetingID?
 
     func signOutOfCollaboration() async {
@@ -481,6 +571,16 @@ public final class CaptureController {
         return closingCollaboration
     }
 
+    private func previewMicrophone(_ words: [TimedWord], meeting: MeetingID) {
+        guard recordingID == meeting, state.isCapturing else { return }
+        transcript.appendMicrophone(words)
+    }
+
+    private func publishTranscript(_ lines: [LiveTranscriptLine], covered: TimeInterval, for target: RecordingTarget, meeting: MeetingID) {
+        guard recordingID == meeting, state.isCapturing else { return }
+        transcript.publish(lines, covered: covered, captionsAreRemote: target.mode == .systemOnly)
+    }
+
     /// Finishes both tracks, moves them into the library and hands the meeting to processing.
     public func stop() async {
         guard state.isCapturing, let target = state.target, let session, let recordingID else { return }
@@ -489,9 +589,13 @@ public final class CaptureController {
         countdown = nil
         state = .stopping(target)
         let room = collaboration?.meetingRoom
+        privateAssistant.stop()
+        privateAssistant = LiveAssistant()
         let closingCollaboration = endCollaboration()
         eventTask?.cancel()
         eventTask = nil
+        meters.lowStorage = false
+        meters.writeFailed = false
         liveTask?.cancel()
         liveTask = nil
         let live = self.live

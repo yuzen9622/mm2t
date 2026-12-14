@@ -59,7 +59,8 @@ public actor LiveRecordingProcessor {
     private var checkpointAudioSeconds: TimeInterval = 0
     private var diarizedSeconds: TimeInterval = 0
     public typealias TranscriptSink = @Sendable ([LiveTranscriptLine]) async -> Void
-    private var transcriptSink: TranscriptSink?
+    typealias CoveredTranscriptSink = @Sendable ([LiveTranscriptLine], TimeInterval) async -> Void
+    private var transcriptSink: CoveredTranscriptSink?
     private var transcriptTask: Task<Void, Never>?
     private var pendingTranscript: CheckpointRequest?
 
@@ -106,7 +107,7 @@ public actor LiveRecordingProcessor {
 
     private func audioFailed(_ error: Error) {
         failed = true
-        Self.logger.notice("event=recording_preparation_failed phase=audio reason=\(String(describing: type(of: error)), privacy: .public)")
+        Self.logger.notice("event=recording_preparation_failed phase=audio domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
     }
 
     private func appendPCM(mic samples: [Int16], remote: [Int16], profile: EchoProfile, range: Range<Int>) async throws {
@@ -157,7 +158,187 @@ public actor LiveRecordingProcessor {
     /// Whether speakers can be attributed while recording: the same pipeline that attaches them afterwards.
     nonisolated var canShowTranscript: Bool { pipeline != nil }
 
-    func setTranscriptSink(_ sink: TranscriptSink?) { transcriptSink = sink }
+    private var captionFrames = 0
+
+    /// Read each recorder flush independently of the ASR queue. Never feed raw
+    /// audio to the cleaned stream or advance its checkpoint watermarks.
+    func captionVoices(mic: URL, remote: URL, mode: RecordingMode, turns: [LiveCaptions.Turn] = []) async throws -> [CaptionVoice]? {
+        // Batch preparation can lose its scratch files while the original recordings
+        // remain readable. Caption previews use independent audio and model state.
+        guard let session = session as? any CaptionDiarizationSession, let pipeline,
+              !isFinishing, !checkpointsStopped else { return nil }
+        let tracks: [(Track, URL)]
+        switch mode {
+        case .inPerson: tracks = [(.me, mic)]
+        case .systemOnly: tracks = [(.remote, remote)]
+        case .online: tracks = [(.me, mic), (.remote, remote)]
+        }
+        guard let end = try tracks.map({ try WAVFormat.frameCount($0.1) }).min(),
+              end - captionFrames >= 8_000 else { return nil }
+        if !turns.isEmpty {
+            let result = try await timedVoices(turns, mic: mic, remote: remote, mode: mode, pipeline: pipeline, available: end)
+            captionFrames = end
+            return result
+        }
+        var voices: [CaptionVoice] = []
+        for (track, url) in tracks {
+            try Task.checkCancellation()
+            let heard = try await session.captionPreview(track: track, audio: url, through: end)
+            voices += await pipeline.captionVoices(in: heard, track: track)
+        }
+        captionFrames = end
+        return voices.sorted { $0.range.end < $1.range.end }
+    }
+
+    private struct VoiceSample {
+        let source: String
+        let vector: Embedding
+        let owner: CaptionVoice
+    }
+    private var samples: [VoiceSample] = []
+    private var turnOwners: [Int: CaptionVoice] = [:]
+    // A short negative match is provisional. Revisit the same microphone
+    // turn as more speech arrives, never a different track or a named voice.
+    private var recheckAt: [Int: Double] = [:]
+    private var turnEmbedders: [Track: any SpeakerEmbedder] = [:]
+    private var singleTrack: Track?
+    private var settledTurns: [CaptionVoice] = []
+
+    // Cloud labels can combine distinct voices. Compare a short, fixed audio
+    // span per turn, independent of when the provider finalizes the text.
+    private func timedVoices(_ turns: [LiveCaptions.Turn], mic: URL, remote: URL, mode: RecordingMode,
+                             pipeline: MeetingProcessingPipeline, available: Int) async throws -> [CaptionVoice] {
+        let oldest = turns.first?.id ?? 0
+        turnOwners = turnOwners.filter { $0.key >= oldest }
+        recheckAt = recheckAt.filter { $0.key >= oldest }
+        var result: [CaptionVoice] = []
+        for turn in turns {
+            try Task.checkCancellation()
+            if let cached = turnOwners[turn.id],
+               cached.sourceKey != turn.source || cached.range.overlap(with: turn.range) <= 0 {
+                turnOwners[turn.id] = nil
+                recheckAt[turn.id] = nil
+            }
+            let target = recheckAt[turn.id] ?? 2
+            let start = turn.range.start
+            let recorded = Double(available) / 16_000 - start
+            let duration = turn.range.duration
+            // Bound the wait even when a provider stalls on its last partial.
+            // Rechecks only examine speech covered by the current turn.
+            let bounded = turn.settled || turn.id != turns.last?.id
+            let length = min(target, recorded, bounded || target > 2 ? duration : target)
+            let ready = length >= target || (bounded && length >= duration - 0.05) ||
+                (target == 3 && recorded >= 3.5)
+            if (turnOwners[turn.id] == nil || recheckAt[turn.id] != nil) && ready && length > 0 {
+                let end = start + length
+                let range = TimeRange(start: start, end: end)
+                let track: Track
+                switch mode {
+                case _ where target > 2: track = .me
+                case .inPerson: track = .me
+                case .systemOnly: track = .remote
+                case .online:
+                    let frames = Int(start * 16_000)..<Int(end * 16_000)
+                    track = try QuietCut.isSilent(WAVFormat.read(remote, frames: frames).samples) ? .me : .remote
+                }
+                let cluster = ClusterID(turn.source)
+                let audio = track == .me ? mic : remote
+                // Each embedding cache belongs to one append-only recording track.
+                if turnEmbedders[track] == nil {
+                    turnEmbedders[track] = (pipeline.embedder as? any RecordingVoiceprintFactory)?.makeRecordingEmbedder()
+                }
+                let vectors = try await turnEmbedders[track]?.voiceprints(track: audio, segments: [.init(cluster: cluster, range: range)], includingBrief: true)
+                let vector = vectors?.brief[cluster]?.first ?? vectors?.kept[cluster]?.first
+                let score = track == .me ? await pipeline.voiceprints.similarityToUser(vector.map { [$0] } ?? []) : nil
+                let direct = (score ?? -.infinity) >= pipeline.thresholds.user
+                // Only a direct enrollment match can seed this recording. A
+                // session match cannot teach the next turn or change the store.
+                let reference: CaptionVoice?
+                if !direct, let vector, let score, score >= pipeline.thresholds.suggest,
+                   let nearest = samples.max(by: { $0.vector.cosineSimilarity(to: vector) < $1.vector.cosineSimilarity(to: vector) }),
+                   nearest.owner.speaker == .me, nearest.vector.cosineSimilarity(to: vector) >= pipeline.thresholds.user,
+                   case .none = await pipeline.voiceprints.match([vector], thresholds: pipeline.thresholds) {
+                    reference = nearest.owner
+                } else {
+                    reference = nil
+                }
+                let matched = direct || reference != nil
+                let retry = score != nil && !matched && target < 5 && (!bounded || duration > length + 0.05)
+                recheckAt[turn.id] = retry ? (target == 2 ? 3 : 5) : nil
+                // Wait for another second only on a plausible self match.
+                // A negative retry never replaces an existing speaker.
+                if retry && target == 2 && (score ?? 0) >= pipeline.thresholds.suggest { continue }
+                if matched || turnOwners[turn.id] == nil {
+                    let owner: CaptionVoice
+                    if let reference {
+                        owner = reference
+                    } else {
+                        owner = await identify(turn, vector: vector, pipeline: pipeline, matchedUser: direct)
+                    }
+                    if matched, let old = turnOwners[turn.id] {
+                        samples.removeAll { $0.owner.range == old.range && $0.owner.appearance == old.appearance && old.range.start == start }
+                    }
+                    turnOwners[turn.id] = CaptionVoice(range: turn.range, speaker: owner.speaker,
+                                                      appearance: owner.appearance, sourceKey: turn.source)
+                    if case .me = owner.speaker { recheckAt[turn.id] = nil }
+                    if case .person = owner.speaker { recheckAt[turn.id] = nil }
+                }
+            }
+            if let owner = turnOwners[turn.id] {
+                result.append(CaptionVoice(range: turn.range, speaker: owner.speaker, appearance: owner.appearance,
+                                           sourceKey: turn.source))
+            }
+        }
+        if mode != .online {
+            singleTrack = mode == .inPerson ? .me : .remote
+            settledTurns = turns.compactMap { turn in
+                guard turn.settled, let owner = turnOwners[turn.id],
+                      samples.contains(where: { $0.owner.appearance == owner.appearance }) else { return nil }
+                return CaptionVoice(range: turn.range, speaker: owner.speaker, appearance: owner.appearance)
+            }
+        }
+        return result
+    }
+
+    private func identify(_ turn: LiveCaptions.Turn, vector: Embedding?,
+                          pipeline: MeetingProcessingPipeline, matchedUser: Bool) async -> CaptionVoice {
+        if let vector, matchedUser {
+            let portrait = await pipeline.voiceprints.user().map(SpeakerAppearance.init)
+            let owner = CaptionVoice(range: turn.range, speaker: .me, appearance: portrait ?? .me)
+            if !samples.contains(where: { $0.owner.speaker == .me && $0.source == turn.source }) {
+                samples.append(.init(source: turn.source, vector: vector, owner: owner))
+            }
+            return owner
+        }
+        if let vector {
+            if case .autoName(let id, _) = await pipeline.voiceprints.match([vector], thresholds: pipeline.thresholds),
+               let person = await pipeline.voiceprints.person(id) {
+                let owner = CaptionVoice(range: turn.range, speaker: .person(person.name),
+                                         appearance: SpeakerAppearance(person))
+                if !samples.contains(where: { $0.owner.appearance == owner.appearance && $0.source == turn.source }) {
+                    samples.append(.init(source: turn.source, vector: vector, owner: owner))
+                }
+                return owner
+            }
+            let closest = samples.map { ($0, $0.vector.cosineSimilarity(to: vector)) }.max { $0.1 < $1.1 }
+            if let (sample, score) = closest, score >= pipeline.thresholds.autoName,
+               sample.owner.speaker != .me { return sample.owner }
+        } else {
+            // A provider label can represent several different people. Never
+            // carry a name across a short reply if that label was ambiguous.
+            let candidates = samples.filter { $0.source == turn.source }
+            if let previous = candidates.last, candidates.allSatisfy({ $0.owner.appearance == previous.owner.appearance }),
+               previous.owner.speaker != .me {
+                return previous.owner
+            }
+        }
+        let key = samples.contains(where: { $0.source == turn.source }) ? "\(turn.source)-\(turn.id)" : turn.source
+        let owner = CaptionVoice(range: turn.range, speaker: .unnamed(key), appearance: .init(key: key))
+        if let vector { samples.append(.init(source: turn.source, vector: vector, owner: owner)) }
+        return owner
+    }
+
+    func setTranscriptSink(_ sink: CoveredTranscriptSink?) { transcriptSink = sink }
 
     /// Hands the newest words and the speakers settled so far to the sink without delaying the next piece.
     /// Only the latest request is kept; a failure leaves the lines already shown.
@@ -172,7 +353,20 @@ public actor LiveRecordingProcessor {
         defer { transcriptTask = nil }
         while let request = pendingTranscript, let pipeline, let sink = transcriptSink, !failed, !isFinishing, !Task.isCancelled {
             pendingTranscript = nil
-            guard let snapshot = try? await session.snapshot(tracks: audioURLs, final: false), !isFinishing, !failed else { return }
+            let snapshot: StreamingDiarizationSnapshot
+            do {
+                snapshot = try await session.preview(tracks: audioURLs)
+            } catch {
+                guard !Task.isCancelled, !isFinishing else { return }
+                Self.logger.notice("event=speaker_preview_failed domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
+                do {
+                    snapshot = try await session.snapshot(tracks: audioURLs, final: false)
+                } catch {
+                    Self.logger.error("event=speaker_snapshot_failed domain=\((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)")
+                    continue
+                }
+            }
+            guard !isFinishing, !failed else { return }
             let covered = min(snapshot.processedSeconds[.me] ?? 0, snapshot.processedSeconds[.remote] ?? 0, request.seconds)
             guard covered > 0 else { continue }
             let manifest = request.manifest
@@ -183,7 +377,7 @@ public actor LiveRecordingProcessor {
             let lines = await pipeline.liveTranscript(transcription: prefix, diarizations: snapshot.diarizations, echo: echo,
                                                       metadata: metadata, audioURLs: audioURLs, micEnergy: micEnergy.energy)
             guard !isFinishing, !failed, !Task.isCancelled else { return }
-            await sink(lines)
+            await sink(lines, covered)
         }
     }
 
@@ -261,6 +455,40 @@ public actor LiveRecordingProcessor {
         await startNextCheckpoint()
     }
 
+    // Only reconcile an unambiguous single-track recording. Keep the offline
+    // boundaries, and recompute its voiceprints on the original clean spans.
+    static func refinedSegments(_ heard: Diarization, evidence: [CaptionVoice]) -> [Diarization.Segment]? {
+        guard heard.overlaps.isEmpty, !heard.segments.isEmpty, !evidence.isEmpty else { return nil }
+        let original = Set(heard.segments.map(\.cluster))
+        let keys = Set(evidence.map(\.appearance.key))
+        guard keys.count > original.count, keys.count <= 8 else { return nil }
+        var result: [Diarization.Segment] = []
+        var durations: [ClusterID: Double] = [:]
+        var cursor = 0
+        for segment in heard.segments {
+            while cursor < evidence.count && evidence[cursor].range.end <= segment.range.start { cursor += 1 }
+            guard cursor < evidence.count else { return nil }
+            let turn = evidence[cursor]
+            guard turn.range.overlap(with: segment.range) >= segment.range.duration * 0.6,
+                  cursor + 1 == evidence.count || evidence[cursor + 1].range.start >= segment.range.end else { return nil }
+            let cluster = ClusterID(turn.appearance.key)
+            durations[cluster, default: 0] += segment.range.duration
+            result.append(.init(cluster: cluster, range: segment.range))
+        }
+        guard durations.count == keys.count, durations.values.allSatisfy({ $0 >= SpeakerGate.minForegroundSpeech }) else { return nil }
+        return result
+    }
+
+    private func reconcile(_ snapshot: StreamingDiarizationSnapshot) async -> StreamingDiarizationSnapshot {
+        guard let track = singleTrack, let heard = snapshot.diarizations[track], let turnEmbedder = turnEmbedders[track],
+              let segments = Self.refinedSegments(heard, evidence: settledTurns),
+              let vectors = try? await turnEmbedder.voiceprints(track: audioURL(track), segments: segments, includingBrief: true)
+        else { return snapshot }
+        var revised = snapshot.diarizations
+        revised[track] = Diarization(segments: segments, overlaps: [], embeddings: vectors.kept, briefEmbeddings: vectors.brief)
+        return StreamingDiarizationSnapshot(diarizations: revised, processedSeconds: snapshot.processedSeconds)
+    }
+
     public func finish() async {
         guard !isFinishing else { return }
         isFinishing = true
@@ -271,7 +499,8 @@ public actor LiveRecordingProcessor {
         defer { closeAudio() }
         guard !failed else { return }
         do {
-            finalSnapshot = try await session.snapshot(tracks: audioURLs, final: true)
+            let snapshot = try await session.snapshot(tracks: audioURLs, final: true)
+            finalSnapshot = await reconcile(snapshot)
             Self.logger.info("event=live_diarization_complete")
             diarizedSeconds = min(finalSnapshot?.processedSeconds[.me] ?? 0, finalSnapshot?.processedSeconds[.remote] ?? 0)
         } catch {

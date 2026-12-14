@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import MM2TCore
 import MM2TProviders
 import Testing
@@ -27,6 +28,172 @@ import Testing
         let overridden = try #require(CollabConfiguration.live(bundle: bundle, environment: ["MM2T_ACCOUNT_WEB_URL": override]))
         #expect(overridden.accountURL.absoluteString == override)
         #endif
+    }
+
+    @Test func avatarLoadsOnRestoreAndClearsOnSignOut() async throws {
+        let fixture = try await Fixture()
+        CollabBackend.avatarPath.set("photo")
+        let account = fixture.newAccount()
+        account.observeSignIn()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        let photo = account.avatar
+        await account.refreshProfile()
+        #expect(account.avatar === photo)
+        #expect(CollabBackend.requests.get.filter { $0 == "/photo" }.count == 1)
+        await account.signOut()
+        #expect(account.avatar == nil)
+    }
+
+    @Test func onlyMyAutomaticPortraitFollowsTheAccountPhoto() async throws {
+        let fixture = try await Fixture()
+        let account = fixture.account
+        let world = try World()
+        let meeting = try await world.recordedMeeting()
+        let store = world.app.voiceprints
+        try await store.enrollUser(name: "Me", embeddings: [])
+        let me = try #require(await store.user()?.id)
+        let other = try await store.addPerson(name: "Me")
+        let people = world.app.people
+        await people.reload()
+        let mine = try #require(people.rows.first { $0.id == me }?.appearance)
+        let theirs = try #require(people.rows.first { $0.id == other }?.appearance)
+        #expect(account.avatar(for: mine) == nil)
+
+        CollabBackend.avatarPath.set("photo")
+        await account.refreshProfile()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        let photo = try #require(account.avatar)
+        #expect(account.avatar(for: mine) === photo)
+        #expect(account.avatar(for: theirs) == nil)
+        #expect(account.avatar(for: .init(key: "me")) == nil)
+        let detail = world.detail(meeting.id)
+        await detail.load()
+        #expect(detail.appearance(for: .me) == mine)
+        let search = SearchPaletteModel(index: world.app.searchIndex, voiceprints: store)
+        await search.open()
+        #expect(search.appearances[me] == mine)
+        #expect(search.appearances[other] == theirs)
+
+        await people.setPortrait("13-silver-bun", for: me)
+        let chosen = try #require(people.rows.first { $0.id == me }?.appearance)
+        #expect(chosen.portraitID == "13-silver-bun")
+        #expect(account.avatar(for: chosen) == nil)
+        func listed() -> SpeakerAppearance? {
+            world.app.meetings.rows.first { $0.id == meeting.id }?.participants.first { $0.id == .me }?.appearance
+        }
+        try #require(await waitForCollabEvent { listed() == chosen })
+        try await people.useAccountAvatar()
+        try #require(await waitForCollabEvent { listed() == mine })
+        #expect(await store.user()?.name == "Me")
+        await people.setPortrait("13-silver-bun", for: me)
+        try #require(await waitForCollabEvent { listed() == chosen })
+        try await people.editProfile(me, name: "Renamed", portraitID: nil)
+        try #require(await waitForCollabEvent { listed() == mine })
+        let reopened = try VoiceprintStore(fileURL: world.app.paths.voiceprints)
+        let automatic = try #require(await reopened.user().map(SpeakerAppearance.init))
+        #expect(account.avatar(for: automatic) === photo)
+        await account.signOut()
+        #expect(account.avatar(for: automatic) == nil)
+    }
+
+    @Test func avatarFileIsReencodedAndInvalidFilesAreRejected() throws {
+        let url = try temporaryDirectory().appending(path: "photo.png")
+        let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        try png.write(to: url)
+        let data = try AvatarPhoto(url: url).jpeg()
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(CGImageSourceGetType(source) as String? == "public.jpeg")
+        #expect(image.width == 512 && image.height == 512)
+        #expect(data.count < 2 * 1024 * 1024)
+        try Data("not an image".utf8).write(to: url)
+        #expect(throws: CocoaError.self) { try AvatarPhoto(url: url).jpeg() }
+    }
+
+    @Test func uploadChangesMyAvatarAndAnOlderProfileCannotUndoIt() async throws {
+        let fixture = try await Fixture()
+        let account = fixture.account
+        CollabBackend.holdNextProfile.set(true)
+        defer { CollabBackend.releaseProfile() }
+        let refresh = Task { await account.refreshProfile() }
+        try #require(await waitForCollabEvent { CollabBackend.deferredProfile.get != nil })
+        try await account.updateAvatar(jpeg: Data([0xff, 0xd8, 0xff, 0xd9]), owner: "test")
+        CollabBackend.releaseProfile()
+        await refresh.value
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        #expect(account.hasCustomAvatar)
+        #expect(account.avatar(for: .init(key: "me", portraitID: "initial", isUser: true)) === account.avatar)
+        #expect(account.avatar(for: .init(key: "me", portraitID: "01-crop", isUser: true)) == nil)
+        #expect(await account.service.signedInUser == account.user)
+        try await account.updateAvatar(jpeg: nil, owner: "test")
+        #expect(!account.hasCustomAvatar)
+        #expect(account.avatar == nil)
+        #expect(CollabBackend.requests.get.filter { $0 == "/v1/me/avatar" }.count == 2)
+    }
+
+    @Test func failedAvatarUpdatePreservesTheCurrentPhotoAndNeverTargetsAnotherUser() async throws {
+        let fixture = try await Fixture()
+        let account = fixture.account
+        CollabBackend.avatarPath.set("photo")
+        await account.refreshProfile()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        let before = account.avatar
+        await #expect(throws: CollabError.notSignedIn) {
+            try await account.updateAvatar(jpeg: nil, owner: "other")
+        }
+        #expect(!CollabBackend.requests.get.contains("/v1/me/avatar"))
+        await #expect(throws: CollabError.server(status: 400)) {
+            try await account.updateAvatar(jpeg: Data(), owner: "test")
+        }
+        #expect(account.avatar === before)
+        #expect(!account.busy)
+    }
+
+    @Test func avatarSurvivesTokenRefreshWithoutPhotoUntilProfileRemovesIt() async throws {
+        let fixture = try await Fixture()
+        CollabBackend.avatarPath.set("photo")
+        let account = fixture.newAccount()
+        account.observeSignIn()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        let photo = try #require(account.avatar)
+
+        try await account.service.refresh()
+        try #require(await waitForCollabEvent { account.user?.name == "Renamed" })
+        #expect(account.avatar === photo)
+        #expect(CollabBackend.requests.get.filter { $0 == "/photo" }.count == 1)
+
+        CollabBackend.avatarPath.set(nil)
+        await account.refreshProfile()
+        #expect(account.avatar == nil)
+    }
+
+    @Test func accountSwitchDoesNotCarryOverAvatarWhenProfileIsUnavailable() async throws {
+        let fixture = try await Fixture()
+        CollabBackend.avatarPath.set("photo")
+        let account = fixture.newAccount()
+        account.observeSignIn()
+        try #require(await waitForCollabEvent { account.avatar != nil })
+        CollabBackend.profileUnavailable.set(true)
+        try await account.completeSignIn(code: "other", verifier: Fixture.verifier)
+        #expect(account.user?.id == "other")
+        #expect(account.avatar == nil)
+    }
+
+    @Test func avatarRetriesOnProfileRefreshAndClearsWhenRemoved() async throws {
+        let fixture = try await Fixture()
+        let account = fixture.account
+        CollabBackend.avatarPath.set("photo")
+        CollabBackend.avatarMissing.set(true)
+        await account.refreshProfile()
+        try #require(await waitForCollabEvent { CollabBackend.requests.get.contains("/photo") })
+        CollabBackend.avatarMissing.set(false)
+        try #require(await waitForCollabEvent {
+            await account.refreshProfile()
+            return account.avatar != nil
+        })
+        CollabBackend.avatarPath.set(nil)
+        await account.refreshProfile()
+        #expect(account.avatar == nil)
     }
 
     @Test func accountRestoresQuotaAndClearsItOnSignOut() async throws {
@@ -1467,6 +1634,8 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
     static let planName = Box("pro")
     static let blockRoomCreation = Box(false)
     static let handoffURL = Box<String?>(nil)
+    static let avatarPath = Box<String?>(nil)
+    static let avatarMissing = Box(false)
     static let profileUnavailable = Box(false)
     static let holdNextProfile = Box(false)
     static let deferredProfile = Box<(@Sendable () -> Void)?>(nil)
@@ -1498,6 +1667,7 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
         roomAISources.set([])
         hostCodeStatus.set(200)
         blockRoomCreation.set(false)
+        avatarPath.set(nil); avatarMissing.set(false)
         profileUnavailable.set(false); holdNextProfile.set(false); deferredProfile.set(nil)
         exchanges.set([]); requests.set([]); document.set(nil); events.set([]); ops.set([]); endBearers.set([])
         extraComponent.set(nil); appliedBatches.set([]); doneBodies.set([]); opBodySizes.set([]); dropDoneResponse.set(false); malformedDoneResponse.set(false)
@@ -1552,7 +1722,32 @@ private final class CollabBackend: URLProtocol, @unchecked Sendable {
             let id = exchange["code"] == "other" ? "other" : "test"
             Self.expired.set(false)
             response = (200, Data("{\"accessToken\":\"\(id)-access\",\"refreshToken\":\"\(id)-refresh\",\"user\":\(identity(id))}".utf8))
+        case "/v1/auth/refresh":
+            let renamed = user.replacingOccurrences(of: "Host", with: "Renamed")
+            response = (200, Data(#"{"accessToken":"renewed","refreshToken":"next","user":\#(renamed)}"#.utf8))
+        case "/v1/me/avatar":
+            #expect(request.httpMethod == "PUT")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-access")
+            let data = body()
+            if request.value(forHTTPHeaderField: "Content-Type") == "application/json" {
+                #expect(data == Data(#"{"source":"account"}"#.utf8))
+                response = (200, Data(#"{"user":\#(user)}"#.utf8))
+            } else if data.isEmpty {
+                response = (400, Data(#"{"error":"invalid_avatar"}"#.utf8))
+            } else {
+                #expect(request.value(forHTTPHeaderField: "Content-Type") == "image/jpeg")
+                #expect(data == Data([0xff, 0xd8, 0xff, 0xd9]))
+                let photo = user.dropLast() + #","avatarUrl":"https://test.collab.invalid/v1/avatars/31249703-e3eb-4825-b57d-152731bb367f"}"#
+                response = (200, Data(#"{"user":\#(photo)}"#.utf8))
+            }
+        case "/photo", "/v1/avatars/31249703-e3eb-4825-b57d-152731bb367f":
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+            response = Self.avatarMissing.get ? (404, Data()) : (200, png)
         case "/v1/me":
+            let user = Self.avatarPath.get.map {
+                user.dropLast() + #","avatarUrl":"https://images.invalid/\#($0)"}"#
+            } ?? user
             let plan = Self.planUsedSeconds.get.map {
                 #", "plan":{"name":"\#(Self.planName.get)","status":"active","period":{"start":"2026-11-01T00:00:00.000Z","end":"2026-12-01T00:00:00.000Z"},"minutes":{"limit":900,"usedSeconds":\#($0)},"ai":{"asksLimit":\#(Self.allowances.asks),"asksUsed":\#(Self.asksUsed.get)},"storedMeetings":{"limit":200}}"#
             } ?? ""

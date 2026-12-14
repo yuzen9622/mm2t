@@ -15,7 +15,7 @@ final class CaptionBarController {
     static let margin: CGFloat = 40
     static let topRoom: CGFloat = 48
     /// More than two lines of captions with their padding, and the original line above a translation.
-    static let barRoom: CGFloat = 120
+    static let barRoom: CGFloat = 150
     static let width: CGFloat = 640
     static let minimumWidth: CGFloat = 420
     /// The bar's bottom edge sits this far above the bottom of the screen's visible frame.
@@ -172,8 +172,8 @@ struct CaptionBarView: View {
     @State private var quiet = false
     @State private var settling = false
 
-    static let font = Font.system(size: 18, weight: .medium, design: .rounded)
-    static let originalFont = Font.system(size: 13, weight: .regular, design: .rounded)
+    static var font: Font { .system(size: Typo.adjusted(18), weight: .medium, design: .rounded) }
+    static var originalFont: Font { .system(size: Typo.adjusted(13), weight: .regular, design: .rounded) }
     static let lineSpacing: CGFloat = 4
     /// New characters reach full opacity, and lose their blur, over this long.
     static let arrival: TimeInterval = 0.18
@@ -194,6 +194,7 @@ struct CaptionBarView: View {
         .onChange(of: captions.partialMainText) { refresh() }
         .onChange(of: captions.awaitingTranslation) { refresh() }
         .onChange(of: captions.provisionalTranslations) { refresh() }
+        .onChange(of: TextSize.shared.offset) { refresh() }
         .onChange(of: model.width) { refresh() }
         .onChange(of: hovering) { refresh() }
         .task(id: captions.lastActivity) {
@@ -281,7 +282,7 @@ struct CaptionBarView: View {
         let twoLines = 2 * lineHeight + Self.lineSpacing
         if case .unavailable(let reason) = captions.status {
             Text(verbatim: reason)
-                .font(.system(size: 13, design: .rounded))
+                .font(.system(size: Typo.adjusted(13), design: .rounded))
                 .foregroundStyle(Palette.text)
                 .opacity(0.7)
                 .lineLimit(2)
@@ -370,7 +371,7 @@ struct CaptionBarView: View {
     private func refresh() {
         // With translation on, the main text is the translation (or the last one while the next is out).
         var next = layout
-        let breaker = CaptionLineBreaker(width: model.width - 40 - controlInset)
+        let breaker = CaptionLineBreaker(width: model.width - 40 - controlInset, fontSize: Typo.adjusted(18))
         next.update(segments: captions.displaySegments, partial: captions.partialMainText, now: Date(),
                     breakLines: breaker.counts)
         // A new line pushes the older one up by one line; under Reduce Motion it just appears.

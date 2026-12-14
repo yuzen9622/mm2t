@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MM2TCore
 import MM2TProviders
@@ -62,10 +63,75 @@ public final class CollabAccount {
     private static let logger = Logger(subsystem: "dev.mm2t.app", category: "Collaboration")
     public private(set) var user: CollabUser? {
         didSet {
+            updateAvatar(previous: oldValue)
             if user == nil { quota = nil; plan = nil }
             if user != oldValue { onUserChanged?(); onSyncAccessChanged?() }
         }
     }
+    public private(set) var avatar: NSImage?
+    @ObservationIgnored private var avatarTask: Task<Void, Never>?
+    private let avatarSession: URLSession
+
+    /// A local portrait takes precedence. Never infer the user's identity from a display name.
+    public func avatar(for speaker: SpeakerAppearance) -> NSImage? {
+        speaker.isUser && speaker.portraitID == nil ? avatar : nil
+    }
+
+    public var hasCustomAvatar: Bool {
+        guard let value = user?.avatarUrl, let url = URL(string: value) else { return false }
+        let api = configuration.apiURL
+        return url.scheme == api.scheme && url.host == api.host && url.port == api.port &&
+            url.deletingLastPathComponent().path == api.appending(path: "v1/avatars").path &&
+            UUID(uuidString: url.lastPathComponent) != nil
+    }
+
+    public func updateAvatar(jpeg: Data?, owner: String) async throws {
+        guard !busy, !signingOut, user?.id == owner else { throw CollabError.notSignedIn }
+        let session = profileSession
+        busy = true
+        defer { busy = false }
+        let updated = try await service.updateAvatar(jpeg: jpeg, owner: owner)
+        guard session == profileSession, !signingOut, user?.id == owner else { throw CollabError.notSignedIn }
+        user = updated
+    }
+
+    // All views observe the same result, even if none were mounted at sign-in.
+    private func updateAvatar(previous: CollabUser?) {
+        if previous?.id != user?.id || previous?.avatarUrl != user?.avatarUrl {
+            avatarTask?.cancel()
+            avatarTask = nil
+            avatar = nil
+        }
+        guard avatar == nil, avatarTask == nil, let value = user?.avatarUrl,
+              let url = URL(string: value), url.host != nil, url.user == nil, url.password == nil else { return }
+        #if DEBUG
+        guard url.scheme == "https" || (hasCustomAvatar && url.scheme == "http" && ["localhost", "127.0.0.1"].contains(url.host)) else { return }
+        #else
+        guard url.scheme == "https" else { return }
+        #endif
+        avatarTask = Task { [weak self, avatarSession] in
+            defer { if !Task.isCancelled { self?.avatarTask = nil } }
+            for attempt in 0..<3 {
+                do {
+                    if attempt > 0 { try await Task.sleep(for: .seconds(2 * attempt)) }
+                    let request = URLRequest(url: url, timeoutInterval: 10)
+                    let (data, response) = try await avatarSession.data(for: request)
+                    try Task.checkCancellation()
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if status == 200, let image = NSImage(data: data), image.isValid {
+                        self?.avatar = image
+                        return
+                    }
+                    Self.logger.debug("Avatar unavailable (HTTP \(status))")
+                    if status != 408 && status != 429 && status < 500 { return }
+                } catch {
+                    if Task.isCancelled { return }
+                    Self.logger.debug("Avatar request failed (code \((error as NSError).code))")
+                }
+            }
+        }
+    }
+
     public private(set) var quota: CollabProfile.Quota?
     public private(set) var plan: CollabPlan?
     public var planName: String? { plan.flatMap { CollabPlan.displayName(for: $0.name) } }
@@ -99,12 +165,13 @@ public final class CollabAccount {
          session: URLSession = .shared, endRetrySleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          pendingEndsWrite: @escaping @Sendable (Data, URL) throws -> Void = CollabPendingEnds.writeAtomically) {
         self.configuration = configuration
+        self.avatarSession = session
         self.pendingEnds = CollabPendingEnds(file: pendingEndsFile, sleep: endRetrySleep, write: pendingEndsWrite)
         self.service = CollabService(baseURL: configuration.apiURL, session: session,
             load: { try credentials.read(.collabAccount) }, save: { try credentials.save($0, for: .collabAccount) })
     }
 
-    deinit { monitoring?.cancel(); replaying?.cancel() }
+    deinit { avatarTask?.cancel(); monitoring?.cancel(); replaying?.cancel() }
 
     func observeSignIn() {
         guard monitoring == nil else { return }

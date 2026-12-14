@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var fixture = false
             #if DEBUG
             if let isolated = try AssistantScenarioRunner.fixtureDefaults() { defaults = isolated; fixture = true }
+            if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { credentials = ReplayCredentials() }
             if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureIntel") {
                 machine = MachineProfile(isAppleSilicon: false, memoryBytes: machine.memoryBytes)
             }
@@ -43,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     settings.captionService = .local
                 }
                 if let service = UserDefaults.standard.string(forKey: "MM2TReplayTranscriptionModel").flatMap(TranscriptionService.init(rawValue:)),
-                   service == .qwenASR || service == .mm2t {
+                   service == .qwenASR || service == .cohere || service == .mm2t {
                     settings.transcriptionService = service
                     settings.captionService = .local
                 }
@@ -55,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             app = try AppController.live(defaults: defaults, credentials: credentials, signedInPage: signedIn,
                                          calendars: fixture ? [] : nil, recordingTitle: String(localized: "Recording"),
                                          recorder: recorder, permissions: LivePermissions(), shareWidget: !fixture, machine: machine, includesSummaries: includesSummaries)
+            #if DEBUG
+            if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { app?.settings.settings.hidesFromScreenCapture = false }
+            #endif
             startupError = nil
         } catch {
             app = nil
@@ -163,7 +167,7 @@ func observeChanges(_ apply: @escaping @MainActor () -> Void) {
 private final class ReplayCredentials: CredentialStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [Credential: Secret]
-    init(login: Secret) { values = [.collabAccount: login] }
+    init(login: Secret? = nil) { values = login.map { [.collabAccount: $0] } ?? [:] }
     func read(_ credential: Credential) throws -> Secret? { lock.withLock { values[credential] } }
     func save(_ secret: Secret, for credential: Credential) throws { lock.withLock { values[credential] = secret } }
 }

@@ -209,7 +209,7 @@ private struct CaptureCard: View {
     @ViewBuilder private func recording(_ target: RecordingTarget, paused: Bool) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(Duration.seconds(meters.elapsed), format: .time(pattern: .minuteSecond))
-                .font(.system(size: 30, weight: .semibold, design: .rounded))
+                .font(.system(size: Typo.adjusted(30), weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .opacity(paused ? 0.5 : 1)
             Spacer()
@@ -320,7 +320,7 @@ private struct MenuCountdown: View {
             let left = max(1, Int(deadline.timeIntervalSince(context.date).rounded(.up)))
             HStack(spacing: 10) {
                 Text(verbatim: "\(left)")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(.system(size: Typo.adjusted(15), weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
                     .foregroundStyle(Palette.orange)

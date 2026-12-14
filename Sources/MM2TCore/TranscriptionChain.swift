@@ -18,6 +18,12 @@ public struct TranscriptionChain: Sendable {
         self.routes = routes
     }
 
+    public func recognitionHints(voiceprints: VoiceprintStore, vocabulary: [String]) async -> [String] {
+        guard routes.allSatisfy({ $0.provider.acceptsVoiceprintNames }) else { return vocabulary }
+        let names = await voiceprints.spokenNames()
+        return names + vocabulary.filter { !names.contains($0) }
+    }
+
     public func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TrackTranscript {
         var lastError = TranscriptionError.unreachable("no transcription source configured")
         for route in routes {

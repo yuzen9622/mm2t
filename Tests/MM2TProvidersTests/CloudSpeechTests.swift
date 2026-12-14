@@ -4,6 +4,55 @@ import Testing
 @testable import MM2TProviders
 
 @Suite struct CloudSpeechTests {
+    @Test func oversizedSonioxContextKeepsWholeTerms() {
+        let huge = String(repeating: "會議", count: 2000)
+        let context = SonioxContext.make(terms: [huge, "台北"], previous: huge)
+        #expect(context["terms"] as? [String] == ["台北"])
+        #expect(context["text"] == nil)
+    }
+
+    @Test(arguments: [("MAI-Transcribe-2", 200), ("MAI-Transcribe-2.5", 5000)])
+    func maiBoundsThePhraseList(model: String, limit: Int) async throws {
+        let server = StubServer(status: 200, body: #"{"phrases":[]}"#)
+        let client = CloudTranscription(endpoint: .init(service: .microsoft, url: root, model: model),
+                                        key: "test", language: .english, session: server.session)
+        _ = try await client.transcribe(file, hints: (0...5000).map { "project \($0)" }, speakers: false)
+        let text = try #require(server.requests.first?.field("definition").first)
+        let definition = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        #expect((definition["phraseList"] as? [String: [String]])?["phrases"]?.count == limit)
+    }
+
+    @Test func realtimeTermsUseProviderFields() throws {
+        let terms = ["中教大", "Zentavio"]
+        let request = StreamingTranscriptionRequest(languageCode: "zh", hints: terms, sampleRate: 16000)
+        let grok = CloudRealtime(endpoint: .init(service: .grok, url: root, model: ""), key: "test")
+        let url = try #require(grok.handshake(for: request).url)
+        let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(items.filter { $0.name == "keyterm" }.compactMap(\.value) == terms)
+        let soniox = CloudRealtime(endpoint: .init(service: .soniox, url: root, model: "stt-rt-v6"), key: "test")
+        let frame = try soniox.sonioxFrame(for: request)
+        let config = try #require(JSONSerialization.jsonObject(with: Data(frame.utf8)) as? [String: Any])
+        #expect((config["context"] as? [String: [String]])?["terms"] == terms)
+    }
+
+    @Test(arguments: ["MAI-Transcribe-2", "MAI-Transcribe-2.5"])
+    func maiUsesEnhancedModeAndWordTimestamps(model: String) async throws {
+        let server = StubServer(status: 200, body: #"{"phrases":[]}"#)
+        let client = CloudTranscription(endpoint: .init(service: .microsoft, url: root, model: model),
+                                        key: "test", language: .chinese, session: server.session)
+        _ = try await client.transcribe(audio: try audioFile("meeting.wav"), hints: ["mm2t"], labelSpeakers: true)
+        let request = try #require(server.requests.first)
+        #expect(request.bodyText.contains("meeting.wav"))
+        let text = try #require(request.field("definition").first)
+        let definition = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let mode = try #require(definition["enhancedMode"] as? [String: Any])
+        #expect((definition["phraseList"] as? [String: [String]])?["phrases"] == ["mm2t"])
+        #expect(mode["enabled"] as? Bool == true)
+        #expect(mode["model"] as? String == model)
+        #expect((mode["modelOptions"] as? [String: String])?["timestamps"] == "word")
+        #expect(definition["locales"] as? [String] == ["zh"])
+    }
+
     let root = URL(string: "https://provider.example/v1")!
     let file = AudioFile.Upload(data: Data([0]), filename: "test.wav", mimeType: "audio/wav")
 
@@ -42,11 +91,13 @@ import Testing
                                         language: .auto, session: server.session)
         if success {
             let result = try await TranscriptionContext.$current.withValue(.init(meeting: "meeting", track: .remote, previousText: "上一句")) {
-                try await client.transcribe(file, hints: [], speakers: false)
+                try await client.transcribe(file, hints: ["中教大", "Zentavio"], speakers: false)
             }
             let job = try #require(server.requests.first { $0.method == "POST" && $0.url.lastPathComponent == "transcriptions" })
             let body = try #require(JSONSerialization.jsonObject(with: job.body) as? [String: Any])
-            #expect((body["context"] as? [String: String])?["text"] == "上一句")
+            let context = try #require(body["context"] as? [String: Any])
+            #expect(context["text"] as? String == "上一句")
+            #expect(context["terms"] as? [String] == ["中教大", "Zentavio"])
             #expect(result == .unlabeled([TimedWord("transcript", 0, 0.5), TimedWord(" ready", 0.6, 0.8)]))
         } else {
             await #expect(throws: ProviderError.self) { try await client.transcribe(file, hints: [], speakers: false) }

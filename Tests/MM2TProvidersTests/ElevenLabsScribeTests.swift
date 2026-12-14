@@ -4,6 +4,13 @@ import Testing
 @testable import MM2TProviders
 
 @Suite struct ElevenLabsScribeTests {
+    @Test func scribeV3UsesTheSelectedModel() async throws {
+        let server = StubServer(status: 200, body: Fixture.scribe(diarized: false))
+        let client = ElevenLabsScribe(apiKey: "test", model: "scribe_v3", session: server.session)
+        _ = try await client.transcribe(audio: try audioFile(), hints: [], labelSpeakers: false)
+        #expect(server.requests.first?.field("model_id") == ["scribe_v3"])
+    }
+
     func provider(_ server: StubServer) -> ElevenLabsScribe {
         ElevenLabsScribe(apiKey: "xi-secret", session: server.session)
     }

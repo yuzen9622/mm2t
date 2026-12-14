@@ -115,6 +115,17 @@ public final class AppController {
 
     public let collabAccount: CollabAccount?
 
+    public func askLiveAssistant() {
+        guard capture.state.isCapturing else { return }
+        let chat = capture.liveAssistant
+        if chat.shared { chat.send() }
+        else {
+            chat.askPrivately { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
+                try pipelineSetup.buildLLM(settings.settings, accountURL: url)
+            }
+        }
+    }
+
     public func makeAssistant() -> AssistantModel {
         AssistantModel(engine: AssistantEngine(library: library, index: searchIndex, voiceprints: voiceprints, folders: folders,
                                                todos: { [todoStatus] in await todoStatus.snapshot }),
@@ -238,18 +249,22 @@ public final class AppController {
                         (try? credentialKinds.map { try credentials.read($0) }) == initialCredentials
                 }
                 let processing: LiveRecordingProcessor?
-                let diarizer = pipeline?.diarizer ?? catalog.localSpeakerModels()?.diarizer
-                if let factory = diarizer as? any StreamingDiarizerFactory,
+                // A missing summary provider must not prevent matching a previously labelled voice.
+                let speakerPipeline: MeetingProcessingPipeline?
+                if let pipeline { speakerPipeline = pipeline }
+                else if case .ready(let speakers) = pipelineSetup.speakerSeparationPipeline() { speakerPipeline = speakers }
+                else { speakerPipeline = nil }
+                if let factory = speakerPipeline?.diarizer as? any StreamingDiarizerFactory,
                    let session = try? await factory.makeStreamingSession() {
-                    processing = LiveRecordingProcessor(pipeline: pipeline, session: session,
-                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: current.summaryService != .mm2t, originalMic: mic,
+                    processing = LiveRecordingProcessor(pipeline: speakerPipeline, session: session,
+                        scratch: scratch.appending(path: "speakers"), checkpointsEnabled: pipeline != nil && current.summaryService != .mm2t, originalMic: mic,
                         configurationIsCurrent: configurationIsCurrent)
                 } else { processing = nil }
-                let names = await voiceprints.spokenNames()
+                let hints = await chain.recognitionHints(voiceprints: voiceprints, vocabulary: current.vocabulary)
                 guard configurationIsCurrent(), !Task.isCancelled else { await processing?.discard(); return nil }
                 return LiveTranscriber(
                     mic: mic, remote: remote,
-                    chain: chain, hints: names + current.vocabulary.filter { !names.contains($0) },
+                    chain: chain, hints: hints,
                     scratch: scratch, hostedMeeting: current.transcriptionService == .mm2t ? directory.lastPathComponent : nil,
                     processing: processing, keepsPlayback: true, configurationIsCurrent: configurationIsCurrent)
             },
@@ -262,21 +277,20 @@ public final class AppController {
             },
             makeCaptions: { captions, meeting in
                 let current = settings.settings
-                guard current.liveCaptions, let provider = pipelineSetup.buildCaptions(
+                // The meeting page can translate settled turns even with streaming captions off.
+                captions.translationSession = meeting
+                await captions.configureTranslation(settings: current, catalog: catalog)
+                guard !Task.isCancelled, current.liveCaptions, let provider = pipelineSetup.buildCaptions(
                     current, accountURL: accountURL,
                     hostedCaptionsAllowed: account?.plan?.name != "free",
                     hostedMeeting: current.transcriptionService == .mm2t ? meeting.description : nil
                 ) else { return nil }
                 captions.timer?.log("caption_provider_built")
-                captions.translationSession = meeting
-                await captions.configureTranslation(settings: current, catalog: catalog)
                 captions.timer?.log("caption_translation_configured")
-                let names = await voiceprints.spokenNames()
-                captions.timer?.log("caption_names_loaded")
                 return CaptionStream(
                     provider: provider,
                     languageCode: nil,
-                    hints: names + current.vocabulary.filter { !names.contains($0) }, captions: captions,
+                    hints: current.vocabulary, captions: captions,
                     retainHostedLease: { settings.settings.transcriptionService == .mm2t })
             },
             enqueueRecording: { id, live in
@@ -354,7 +368,10 @@ public final class AppController {
             folders.errorMessage = CloudSync.Notice.network.message
         }
         cloudSync = sync
-        people.onChanged = { [weak sync] in sync?.trigger() }
+        people.onChanged = { [weak sync] in
+            sync?.trigger()
+            Task { await meetings.reload() }
+        }
         account?.onSyncAccessChanged = { [weak sync] in sync?.accountChanged() }
         queue.onJobFinished = { [weak account, weak sync] in
             sync?.trigger()
@@ -392,7 +409,7 @@ public final class AppController {
             catalog: LiveProviderCatalog(models: models, transcriptionModel: transcription,
                                          translationModels: translation, machine: machine),
             recorder: recorder, permissions: permissions,
-            installer: models, offlineInstallers: [.qwenASR: QwenASRFiles(in: paths.models), .whisperCPU: LocalSpeechModel.whisperCPU.snapshot(in: paths.models), .transcription: transcription.snapshot,
+            installer: models, offlineInstallers: [.cohere: CohereFiles(in: paths.models), .qwenASR: QwenASRFiles(in: paths.models), .whisperCPU: LocalSpeechModel.whisperCPU.snapshot(in: paths.models), .transcription: transcription.snapshot,
                 .parakeet: LocalSpeechModel.parakeet.snapshot(in: paths.models), .nemotron: LocalSpeechModel.nemotron.snapshot(in: paths.models)],
             translationInstaller: { engine, target in
                 switch engine {
@@ -513,6 +530,13 @@ public final class AppController {
         await refreshCaptionTranslation(preparingModels: choice != .off)
     }
 
+    public func setLiveTranslationSource(_ source: CaptionLanguage?, for meeting: MeetingID) async {
+        let captions = capture.captions
+        guard captions.translationSession == meeting, captions.sourceOverride != source else { return }
+        captions.sourceOverride = source
+        await refreshCaptionTranslation(preparingModels: false)
+    }
+
     public func appleCaptionModelReady(for target: CaptionTarget, meeting: MeetingID?) async {
         let captions = capture.captions
         guard settings.settings.captionEngine == .apple, settings.settings.captionTranslation.target == target,
@@ -616,7 +640,8 @@ public final class AppController {
         MeetingDetailModel(
             id: id, library: library, voiceprints: voiceprints, queue: queue, labels: labels, playback: playback,
             todos: todoStatus, reminders: reminders, account: collabAccount,
-            learn: { [settings] term in settings.settings.addVocabulary(term, source: .learned) })
+            learn: { [settings] term in !settings.settings.addVocabulary(term, source: .learned).isEmpty },
+            unlearn: { [settings] term in settings.settings.removeVocabulary(term) })
     }
 
     /// Meetings are not offered for recording until setup is done, and the record shortcut, like

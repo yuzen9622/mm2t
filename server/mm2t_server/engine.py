@@ -37,6 +37,18 @@ class Engine(Protocol):
     ) -> Transcript: ...
 
 
+def _repeats_prompt(text: str, vocabulary: list[str], previous: Optional[str]) -> bool:
+    def normalize(value: str) -> str:
+        return "".join(c for c in value.casefold() if c.isalnum())
+
+    heard = normalize(text)
+    prefix = normalize(previous or "")
+    terms = [term for term in map(normalize, vocabulary) if term]
+    return (len(prefix) >= 12 and heard.startswith(prefix)) or any(
+        a + b in heard for a, b in zip(terms, terms[1:])
+    )
+
+
 class FasterWhisperEngine:
     def __init__(
         self,
@@ -75,16 +87,21 @@ class FasterWhisperEngine:
         if samples.size == 0:
             raise InvalidAudio("audio contains no samples")
 
-        # hotwords is re-injected into every 30 s window; initial_prompt only primes the first.
+        if samples.max() <= 1 / 32768 and samples.min() >= -1 / 32768:
+            return Transcript(model=self.model_id, language=language or "und", duration=samples.size / 16000, segments=[])
+
         batching = {"batch_size": self._batch_size} if self._batch_size > 1 else {}
-        segments, info = self._model.transcribe(
-            samples,
-            language=language,
-            word_timestamps=True,
-            hotwords=", ".join(vocabulary) or None,
-            initial_prompt=previous_text or "以下是繁體中文的逐字稿，包含正確的標點符號，例如：逗號、句號、問號？以及驚嘆號！",
-            **batching,
-        )
+
+        def decode(terms: list[str], previous: Optional[str]):
+            segments, info = self._model.transcribe(
+                samples, language=language, word_timestamps=True,
+                hotwords=", ".join(terms) or None, initial_prompt=previous or None, **batching,
+            )
+            return list(segments), info
+
+        segments, info = decode(vocabulary, previous_text)
+        if _repeats_prompt("".join(s.text for s in segments), vocabulary, previous_text):
+            segments, info = decode([], None)
         return Transcript(
             model=self.model_id,
             language=info.language,

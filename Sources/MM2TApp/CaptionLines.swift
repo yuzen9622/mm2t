@@ -84,7 +84,7 @@ public struct CaptionLines: Sendable {
     }
 }
 
-/// Where the caption bar's 18 pt rounded medium text wraps, so the bar can lay out whole lines
+/// Where the caption bar's rounded medium text wraps, so the bar can lay out whole lines
 /// itself. Spaced scripts (English, Korean, German, Czech) break between words and unspaced ones
 /// (Chinese, Japanese) between characters, with CoreText's rules for punctuation. CoreText breaks
 /// Hangul between syllables, so a break inside a spaced word moves back to the space before it.
@@ -92,16 +92,17 @@ public struct CaptionLines: Sendable {
 public struct CaptionLineBreaker {
     public let width: CGFloat
 
-    public init(width: CGFloat) { self.width = width }
+    private let font: NSFont
 
-    static let font: NSFont = {
-        let base = NSFont.systemFont(ofSize: 18, weight: .medium)
-        return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 18) } ?? base
-    }()
+    public init(width: CGFloat, fontSize: CGFloat = 18) {
+        self.width = width
+        let base = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? base
+    }
 
     /// The number of characters on each line of `text`.
     public func counts(_ text: String) -> [Int] {
-        let attributed = NSAttributedString(string: text, attributes: [.font: Self.font])
+        let attributed = NSAttributedString(string: text, attributes: [.font: font])
         let typesetter = CTTypesetterCreateWithAttributedString(attributed)
         let length = attributed.length
         var counts: [Int] = []
@@ -133,6 +134,6 @@ public struct CaptionLineBreaker {
 
     /// How wide `text` is in the bar's font, to check that a line fits.
     public func width(of text: String) -> CGFloat {
-        NSAttributedString(string: text, attributes: [.font: Self.font]).size().width
+        NSAttributedString(string: text, attributes: [.font: font]).size().width
     }
 }

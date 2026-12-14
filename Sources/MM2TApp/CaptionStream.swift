@@ -49,6 +49,7 @@ public actor CaptionStream {
     private var sessionNumber = 0
     private var waitingForClose = false
     private var pending: ArraySlice<Float> = []
+    private var receivedFrames = 0
 
     public init(provider: any StreamingTranscriptionProvider, languageCode: String?, hints: [String],
                 captions: LiveCaptions, retainHostedLease: @escaping @MainActor @Sendable () -> Bool = { false },
@@ -154,6 +155,7 @@ public actor CaptionStream {
                     let opened = try await chain.openWithSource(request)
                     session = opened.session
                     isLocal = opened.source == .local
+                    await captions.timer?.log("caption_source_\(opened.source.rawValue)")
                 } else {
                     session = try await provider.open(request)
                     isLocal = false
@@ -169,6 +171,7 @@ public actor CaptionStream {
                 } else if !isLocal {
                     pending = []
                 }
+                let offset = Double(receivedFrames - pending.count) / Double(sampleRate)
                 sessionNumber += 1
                 waitingForClose = false
                 connection = session
@@ -182,7 +185,7 @@ public actor CaptionStream {
                     guard isCurrent(run) else { return }
                     failures = 0
                     if firstEvent { firstEvent = false; timer?.log("caption_first_event") }
-                    await captions.receive(event)
+                    await captions.receive(event, offset: offset, session: sessionNumber)
                 }
                 plannedHandoff = rotating && opened.duration(to: now()) >= .seconds(30)
                 Self.logger.info("event=captions_session_closed")
@@ -223,6 +226,7 @@ public actor CaptionStream {
 
     func feed(_ samples: [Float]) async {
         guard runTask != nil, !isPaused, !isStopped else { return }
+        receivedFrames += samples.count
         pending += samples
         guard connection != nil, !waitingForClose else {
             // Core ML can take longer than a socket rotation to cold-load. At 16 kHz

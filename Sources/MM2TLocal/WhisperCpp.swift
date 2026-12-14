@@ -15,6 +15,7 @@ extension LocalTranscription: TrackTranscriber {}
 /// caption waits at most for the one track window already running. Two decoders running at
 /// once on the GPU were slower for both.
 public struct WhisperCpp: TrackTranscriber, ClipTranscriber {
+    public var acceptsVoiceprintNames: Bool { false }
     static let cpuModelFile = "ggml-base.bin"
     static let breezeModelFile = "ggml-breeze-asr-25-q8_0.bin"
     static let vadModelFile = "ggml-silero-v6.2.0.bin"
@@ -245,6 +246,13 @@ private actor Decoder {
     }
 
     private func words(_ samples: [Float], language: String?, hints: [String], skipSilence: Bool, recording: Bool, cancelled: Flag) throws -> (words: [TimedWord], context: String) {
+        try PromptEcho.checked(hints: hints, text: { Alignment.joined($0.words) }) { terms in
+            try generate(samples, language: language, hints: terms, skipSilence: skipSilence, recording: recording, cancelled: cancelled)
+        }
+    }
+
+    private func generate(_ samples: [Float], language: String?, hints: [String], skipSilence: Bool,
+                          recording: Bool, cancelled: Flag) throws -> (words: [TimedWord], context: String) {
         // A muted PCM16 track may contain only zeros or one rounding bit after conversion.
         // Sending that window to Whisper can invent a speaker on a silent microphone.
         try Task.checkCancellation()

@@ -11,7 +11,7 @@ struct AssistantAnswer: View {
 
     var body: some View {
         let document = AssistantMarkdown.blocks(turn.answer.text, known: Set(turn.sources.map(\.id)))
-        AssistantRichText(document: document, hovered: $hovered) { id in
+        AssistantRichText(document: document, size: Typo.readingSize, hovered: $hovered) { id in
             if let source = turn.sources.first(where: { $0.id == id }) { openSource(source) }
         }
         .overlay(alignment: .topLeading) {
@@ -34,6 +34,7 @@ struct AnswerHover: Equatable {
 
 private struct AssistantRichText: NSViewRepresentable {
     let document: AssistantMarkdown.BlockDocument
+    let size: CGFloat
     @Binding var hovered: AnswerHover?
     let open: (String) -> Void
 
@@ -53,7 +54,8 @@ private struct AssistantRichText: NSViewRepresentable {
     func updateNSView(_ view: AnswerTextView, context: Context) {
         view.onHover = { hover in if hovered != hover { hovered = hover } }
         view.onOpen = open
-        if view.rendered != document {
+        if view.rendered != document || view.renderedSize != size {
+            view.renderedSize = size
             view.rendered = document
             view.textStorage?.setAttributedString(AnswerStyle.attributed(document))
             view.invalidateIntrinsicContentSize()
@@ -71,6 +73,7 @@ private struct AssistantRichText: NSViewRepresentable {
 
 /// A text view that knows which source marker is under the pointer, and opens it on a click.
 final class AnswerTextView: NSTextView {
+    var renderedSize: CGFloat = 0
     var rendered: AssistantMarkdown.BlockDocument?
     var onHover: ((AnswerHover?) -> Void)?
     var onOpen: ((String) -> Void)?
@@ -141,8 +144,8 @@ extension NSAttributedString.Key {
     static let citation = NSAttributedString.Key("mm2t.citation")
 }
 
-private enum AnswerStyle {
-    static let size: CGFloat = 16
+@MainActor private enum AnswerStyle {
+    static var size: CGFloat { Typo.readingSize }
     static let spacing = Typo.readingLineSpacing
 
     static func attributed(_ document: AssistantMarkdown.BlockDocument) -> NSAttributedString {
@@ -164,7 +167,7 @@ private enum AnswerStyle {
         switch block.kind {
         case .paragraph: break
         case .heading(let level):
-            baseSize = [24, 20, 18, 17, 16, 16][min(level, 6) - 1]
+            baseSize = Typo.adjusted([24, 20, 18, 17, 16, 16][min(level, 6) - 1])
             weight = .semibold
             paragraph.paragraphSpacingBefore = first ? 0 : 18
         case .bullet(let depth):

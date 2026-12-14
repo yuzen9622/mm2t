@@ -18,39 +18,42 @@ struct TranscriptContent: View {
         let currentID = current.flatMap { index in
             lines.flatMap { $0.indices.contains(index) ? $0[index].id : nil }
         }
-        ScrollViewReader { proxy in
-            FadingScrollView(ground: Palette.window) {
-                LazyVStack(alignment: .leading, spacing: lines == nil ? 10 : 2) {
-                    if let lines { lyrics(lines, current: current, translations: translations, focus: focus) } else { NotGenerated() }
-                }
-                .padding(.bottom, model.hasAudio ? 96 : 0)
-                .id(model.selectedView)
-                .transition(.opacity)
-            }
-            .modifier(ScrollInteraction { if playhead.isPlaying { followPaused = true } })
-            .motion(Motion.reveal, value: model.selectedView)
-            .onChange(of: lines, initial: true) { _, lines in
-                playhead.follow(lines?.map(\.start) ?? [])
-            }
-            .onChange(of: focus, initial: true) { _, id in
-                if let id { withAnimation(Motion.page) { proxy.scrollTo(id, anchor: .center) } }
-            }
-            .onChange(of: currentID) { _, id in
-                guard let id, playhead.isPlaying, !followPaused else { return }
-                withAnimation(.smooth(duration: 0.6)) { proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: 0.3)) }
-            }
-            .onChange(of: playhead.isPlaying) { _, playing in if !playing { followPaused = false } }
-            .overlay(alignment: .bottom) {
-                if followPaused, playhead.isPlaying, let currentID {
-                    PillButton("Back to Playback", icon: "player-play", kind: .primary) {
-                        followPaused = false
-                        withAnimation(.smooth(duration: 0.6)) { proxy.scrollTo(currentID, anchor: UnitPoint(x: 0.5, y: 0.3)) }
+        GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                FadingScrollView(ground: Palette.window) {
+                    LazyVStack(alignment: .leading, spacing: lines == nil ? 10 : 2) {
+                        if let lines { lyrics(lines, width: geometry.size.width, current: current, translations: translations, focus: focus) } else { NotGenerated() }
                     }
-                    .padding(.bottom, 76)
-                    .transition(.offset(y: 8).combined(with: .opacity))
+                    .padding(.horizontal, 16).padding(.top, 12)
+                    .padding(.bottom, model.hasAudio ? 96 : 0)
+                    .id(model.selectedView)
+                    .transition(.opacity)
                 }
+                .modifier(ScrollInteraction { if playhead.isPlaying { followPaused = true } })
+                .motion(Motion.reveal, value: model.selectedView)
+                .onChange(of: lines, initial: true) { _, lines in
+                    playhead.follow(lines?.map(\.start) ?? [])
+                }
+                .onChange(of: focus, initial: true) { _, id in
+                    if let id { withAnimation(Motion.page) { proxy.scrollTo(id, anchor: .center) } }
+                }
+                .onChange(of: currentID) { _, id in
+                    guard let id, playhead.isPlaying, !followPaused else { return }
+                    withAnimation(.smooth(duration: 0.6)) { proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: 0.3)) }
+                }
+                .onChange(of: playhead.isPlaying) { _, playing in if !playing { followPaused = false } }
+                .overlay(alignment: .bottom) {
+                    if followPaused, playhead.isPlaying, let currentID {
+                        PillButton("Back to Playback", icon: "player-play", kind: .primary) {
+                            followPaused = false
+                            withAnimation(.smooth(duration: 0.6)) { proxy.scrollTo(currentID, anchor: UnitPoint(x: 0.5, y: 0.3)) }
+                        }
+                        .padding(.bottom, 76)
+                        .transition(.offset(y: 8).combined(with: .opacity))
+                    }
+                }
+                .motion(Motion.reveal, value: followPaused)
             }
-            .motion(Motion.reveal, value: followPaused)
         }
     }
 
@@ -60,7 +63,7 @@ struct TranscriptContent: View {
         switch model.selectedView {
         case .raw:
             return presentation.raw.map {
-                LyricLine(id: $0.id.rawValue, speakerName: $0.speakerName, start: $0.start, text: $0.text, isMarkdown: false,
+                LyricLine(id: $0.id.rawValue, speaker: $0.speaker, speakerName: $0.speakerName, appearance: model.appearance(for: $0.speaker), start: $0.start, text: $0.text, isMarkdown: false,
                           isOverlapping: $0.isOverlapping, isHighlighted: $0.isHighlighted,
                           words: $0.words, spans: [TimeRange(start: $0.start, end: $0.end)])
             }
@@ -69,7 +72,8 @@ struct TranscriptContent: View {
             var previous: TimeInterval = 0
             return rows.map { row in
                 previous = row.jump?.time ?? previous
-                return LyricLine(id: row.id, speakerName: row.speakerName ?? "", start: previous, text: row.text, isMarkdown: true,
+                let speaker = row.speakerID.map(presentation.meeting.resolve)
+                return LyricLine(id: row.id, speaker: speaker, speakerName: row.speakerName ?? "", appearance: speaker.map(model.appearance(for:)), start: previous, text: row.text, isMarkdown: true,
                                  spans: row.spans)
             }
         case .perPerson, .summary:
@@ -77,20 +81,23 @@ struct TranscriptContent: View {
         }
     }
 
-    @ViewBuilder private func lyrics(_ lines: [LyricLine], current: Int?, translations: [String: String], focus: String?) -> some View {
+    @ViewBuilder private func lyrics(_ lines: [LyricLine], width: CGFloat, current: Int?, translations: [String: String], focus: String?) -> some View {
         ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-            lyric(line, index: index, current: current,
-                  showsSpeaker: index == 0 || lines[index - 1].speakerName != line.speakerName,
+            let above = index > 0 && lines[index - 1].speaker == line.speaker
+            let below = index + 1 < lines.count && lines[index + 1].speaker == line.speaker
+            lyric(line, index: index, current: current, width: width, joinsAbove: above, joinsBelow: below,
                   translation: translations[line.id], focused: focus == line.id)
+                .padding(.top, index == 0 || above ? 0 : 12)
                 .id(line.id)
         }
     }
 
-    private func lyric(_ line: LyricLine, index: Int, current: Int?, showsSpeaker: Bool, translation: String?, focused: Bool) -> some View {
+    private func lyric(_ line: LyricLine, index: Int, current: Int?, width: CGFloat, joinsAbove: Bool, joinsBelow: Bool,
+                       translation: String?, focused: Bool) -> some View {
         let raw = model.selectedView == .raw
         let state = KaraokeTiming.state(of: index, current: current, isPlaying: playhead.isPlaying)
         return LyricRow(line: line, translation: translation,
-                 showsSpeaker: showsSpeaker,
+                 width: width, joinsAbove: joinsAbove, joinsBelow: joinsBelow,
                  state: state,
                  playhead: playhead,
                  isFocused: focused,
@@ -207,6 +214,7 @@ struct MarkdownText: View {
         let text: AttributedString
     }
 
+    @Environment(\.lineSpacing) private var lineSpacing
     private let blocks: [Block]
     private let font: Font
     private let karaoke: Karaoke?
@@ -257,7 +265,7 @@ struct MarkdownText: View {
 
     private func inline(_ text: AttributedString) -> some View {
         KaraokeText(text: text).font(font)
-            .lineSpacing(font == Typo.reading ? Typo.readingLineSpacing : 0)
+            .lineSpacing(font == Typo.reading ? Typo.readingLineSpacing : lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -9,6 +9,20 @@ public enum StreamingTranscriptEvent: Hashable, Sendable {
     case partial(String)
     /// The settled text of the segment; the next partial starts a new one.
     case final(String)
+    /// One provider response. Commit and replace the provisional tail atomically.
+    case timed(final: [CaptionSpan], partial: [CaptionSpan])
+}
+
+public struct CaptionSpan: Hashable, Sendable {
+    public var text: String
+    public var range: TimeRange
+    public var speaker: String?
+
+    public init(text: String, range: TimeRange, speaker: String?) {
+        self.text = text
+        self.range = range
+        self.speaker = speaker
+    }
 }
 
 /// How a streaming session is opened.

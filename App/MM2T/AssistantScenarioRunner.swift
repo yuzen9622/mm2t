@@ -17,6 +17,15 @@ enum AssistantScenarioRunner {
         guard let root = fixtureRoot else { return nil }
         let runID = UserDefaults.standard.string(forKey: "MM2TFixtureRunID").flatMap(UUID.init(uuidString:)) ?? UUID()
         let defaults = UserDefaults(suiteName: "mm2t-assistant-fixture-\(runID.uuidString)")!
+        if UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") {
+            defaults.register(defaults: ["MM2TDataRoot": root.path])
+            if !UserDefaults.standard.bool(forKey: "MM2TFixtureFirstRun") {
+                var settings = AppSettings()
+                settings.hasCompletedOnboarding = true
+                defaults.register(defaults: [SettingsStore.key: try JSONEncoder().encode(settings)])
+            }
+            return defaults
+        }
         var settings = try UserDefaults.standard.data(forKey: SettingsStore.key).map {
             try JSONDecoder().decode(AppSettings.self, from: $0)
         } ?? AppSettings()

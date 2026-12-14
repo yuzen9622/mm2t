@@ -64,6 +64,19 @@ import Testing
         #expect(!prompt.contains("通常比原文短很多"))
     }
 
+    @Test(arguments: [false, true])
+    func cleanupTeachesCorrectionAndRewritingEvenOnRepair(repairing: Bool) {
+        let input = LLMPrompts.cleanRequest([utterance("u7", "me", 1, "那個這個城市就是要先測試")],
+                                            context: [], glossary: ["壓力測試"], repairing: repairing)
+        let instructions = input.components(separatedBy: "</data>").last ?? ""
+        #expect(!instructions.contains("輕度潤"))
+        #expect(instructions.contains("詞彙表"))
+        #expect(instructions.contains("沒列"))
+        #expect(instructions.contains("重排語序"))
+        #expect(instructions.contains("城市") && instructions.contains("程式"))
+        #expect(instructions.contains("否定") && instructions.contains("條件"))
+    }
+
     @Test func summaryChecksCoverageWithoutInventingCommitments() {
         #expect(LLMPrompts.summarize.contains("不要只涵蓋開頭或結尾"))
         #expect(LLMPrompts.summarize.contains("沒有成立的決議或待辦時保留空陣列"))

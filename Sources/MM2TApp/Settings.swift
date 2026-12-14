@@ -5,8 +5,8 @@ import MM2TLocal
 import Observation
 
 public enum TranscriptionService: String, Codable, Sendable, CaseIterable {
-    case mm2t, elevenLabs, grok, soniox, microsoft, server, local, qwenASR
-    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .server && $0 != .local && $0 != .qwenASR }
+    case mm2t, elevenLabs, grok, soniox, microsoft, server, local, qwenASR, cohere
+    public static let cloudProviders = allCases.filter { $0 != .mm2t && $0 != .server && $0 != .local && $0 != .qwenASR && $0 != .cohere }
 }
 
 public enum CaptionService: String, Codable, Sendable, CaseIterable {
@@ -147,6 +147,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// API root of the OpenAI-compatible server, e.g. `http://host:8000/v1`.
     public var openAIBaseURL: URL?
     public var captionService: CaptionService = .automatic
+    public var cloudCaptionModel: String?
+    public var cloudTranscriptionModel: String?
+    public var cloudSummaryModel: String?
     public var azureSpeechResource = ""
     public var qwenWorkspaceHost = ""
     public var openAIModel = ""
@@ -155,29 +158,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         var transcript: LocalSpeechModel?
     }
     private var speechModels = SpeechModels()
-    var captionSources: [TranscriptionSource] {
-        let remote: TranscriptionSource = switch transcriptionService {
-        case .mm2t: .mm2t
-        case .elevenLabs, .grok, .soniox, .microsoft: .cloud
-        case .local, .qwenASR: .local
-        case .server: .selfHosted
-        }
-        return captionSourceOrder.reduce(into: []) { sources, stored in
-            let source = stored == .local ? .local : remote
-            if !sources.contains(source) { sources.append(source) }
-        }
-    }
-    private var captionSourceOrder: [TranscriptionSource] = [.mm2t, .local]
-
-    mutating func initializeCaptionSources(for service: TranscriptionService) {
-        switch service {
-        case .elevenLabs, .grok, .soniox, .microsoft: captionSourceOrder = [.local, .cloud]
-        case .local, .qwenASR: captionSourceOrder = [.local]
-        case .server: captionSourceOrder = [.local, .selfHosted]
-        case .mm2t: captionSourceOrder = [.mm2t, .local]
-        }
-    }
-
     public var localCaptionModel: LocalSpeechModel? {
         get { speechModels.captions }
         set { speechModels.captions = newValue?.isBreeze == true ? .nemotron : newValue }
@@ -186,11 +166,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         get { speechModels.transcript }
         set { speechModels.transcript = newValue }
     }
-    fileprivate mutating func preferLocalCaptions() {
-        captionSourceOrder.removeAll { $0 == .local }
-        captionSourceOrder.insert(.local, at: 0)
-    }
-
     public var effectiveCaptionModel: LocalSpeechModel? {
         if let localCaptionModel { return localCaptionModel }
         guard localSpeechModel?.isBreeze == true else { return localSpeechModel }
@@ -236,6 +211,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         learnedVocabulary = try c.decodeIfPresent([String].self, forKey: .learnedVocabulary) ?? []
         dismissedVocabulary = try c.decodeIfPresent([String].self, forKey: .dismissedVocabulary) ?? []
         openAIBaseURL = try c.decodeIfPresent(URL.self, forKey: .openAIBaseURL)
+        cloudCaptionModel = try c.decodeIfPresent(String.self, forKey: .cloudCaptionModel)
+        cloudTranscriptionModel = try c.decodeIfPresent(String.self, forKey: .cloudTranscriptionModel)
+        cloudSummaryModel = try c.decodeIfPresent(String.self, forKey: .cloudSummaryModel)
         captionService = try c.decodeIfPresent(CaptionService.self, forKey: .captionService) ?? .automatic
         azureSpeechResource = try c.decodeIfPresent(String.self, forKey: .azureSpeechResource) ?? ""
         qwenWorkspaceHost = try c.decodeIfPresent(String.self, forKey: .qwenWorkspaceHost) ?? ""
@@ -281,11 +259,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         hidesFromScreenCapture = try c.decodeIfPresent(Bool.self, forKey: .hidesFromScreenCapture) ?? defaults.hidesFromScreenCapture
         recordingMode = try c.decodeIfPresent(RecordingMode.self, forKey: .recordingMode) ?? .online
         liveCaptions = try c.decodeIfPresent(Bool.self, forKey: .liveCaptions) ?? defaults.liveCaptions
-        if let order = try c.decodeIfPresent([TranscriptionSource].self, forKey: .captionSourceOrder) ?? oldOrder {
-            captionSourceOrder = order
-        } else {
-            initializeCaptionSources(for: transcriptionService)
-        }
         captionEngine = (try? c.decode(CaptionEngine.self, forKey: .captionEngine)) ?? .firefox
         captionTranslation = try c.decodeIfPresent(CaptionTranslation.self, forKey: .captionTranslation) ?? defaults.captionTranslation
         translationEnabled = try c.decodeIfPresent(Bool.self, forKey: .translationEnabled) ?? (captionTranslation != .off)
@@ -305,11 +278,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case transcriptionService, selfHostedURL, vocabulary, learnedVocabulary, dismissedVocabulary
         case summaryTemplateID, customSummaryTemplates
         case summaryService, hasCompletedOnboarding, hidesFromScreenCapture
+        case cloudCaptionModel, cloudTranscriptionModel, cloudSummaryModel
         case captionService, azureSpeechResource, qwenWorkspaceHost
         case openAIBaseURL, openAIModel, speechModels, recordShortcut, voiceCommandShortcut
         case detectionRules
         case recordingMode
-        case liveCaptions, captionSourceOrder, captionBarOffsets, captionEngine, captionTranslation, translationEnabled
+        case liveCaptions, captionBarOffsets, captionEngine, captionTranslation, translationEnabled
     }
 
     /// These settings with the ones that only change what is shown while recording set aside, so
@@ -317,12 +291,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var forProcessing: AppSettings {
         var settings = self
         settings.captionService = .automatic
+        settings.cloudCaptionModel = nil
+        settings.cloudTranscriptionModel = speechModelID(for: transcriptionService.connection, live: false)
+        settings.cloudSummaryModel = summaryModelID(for: summaryService.connection)
         if settings.transcriptionService != .microsoft { settings.azureSpeechResource = "" }
         if settings.summaryService != .qwen { settings.qwenWorkspaceHost = "" }
         settings.liveCaptions = false
         settings.recordingMode = .online
         settings.speechModels = SpeechModels(transcript: transcriptionService == .local ? localSpeechModel : nil)
-        settings.captionSourceOrder = []
         settings.translationEnabled = false
         settings.captionEngine = .initial
         settings.captionTranslation = .off
@@ -351,20 +327,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     /// Adds one term per line or comma. A term the user types is theirs from then on, even if it
     /// was learned or dismissed before; a learned term is skipped when known or dismissed.
-    public mutating func addVocabulary(_ text: String, source: TermSource) {
+    /// Returns the terms that were not in the vocabulary before.
+    @discardableResult
+    public mutating func addVocabulary(_ text: String, source: TermSource) -> [String] {
+        var added: [String] = []
         for term in text.split(whereSeparator: { $0.isNewline || $0 == "," || $0 == "，" }).map({ $0.trimmingCharacters(in: .whitespaces) })
         where !term.isEmpty {
             let existing = vocabulary.first { Self.same($0, term) }
             switch source {
             case .manual:
                 dismissedVocabulary.removeAll { Self.same($0, term) }
-                if let existing { learnedVocabulary.removeAll { $0 == existing } } else { vocabulary.append(term) }
+                if let existing { learnedVocabulary.removeAll { $0 == existing } } else { vocabulary.append(term); added.append(term) }
             case .learned:
                 guard existing == nil, !dismissedVocabulary.contains(where: { Self.same($0, term) }) else { continue }
                 vocabulary.append(term)
                 learnedVocabulary.append(term)
+                added.append(term)
             }
         }
+        return added
     }
 
     public mutating func removeVocabulary(_ terms: [String]) {
@@ -452,10 +433,12 @@ public final class SettingsStore {
 
     private static let modelFields = [\AppSettings.localCaptionModel, \AppSettings.localSpeechModel]
     @ObservationIgnored private var nativeSelections: [WritableKeyPath<AppSettings, LocalSpeechModel?>: LocalSpeechModel] = [:]
+    public let hadSavedSettings: Bool
     public let machine: MachineProfile
 
     public init(defaults: UserDefaults = .standard, machine: MachineProfile = .current, installedBreeze: Bool? = nil) {
         self.defaults = defaults
+        self.hadSavedSettings = defaults.object(forKey: Self.key) != nil
         self.machine = machine
         let decoder = JSONDecoder()
         if machine.isAppleSilicon { decoder.userInfo[AppSettings.installedBreeze] = installedBreeze }
@@ -485,7 +468,6 @@ public final class SettingsStore {
         let transcript = nativeSelections[\.localSpeechModel] ?? settings.localSpeechModel
         var updated = settings
         if field == \.localSpeechModel { updated.transcriptionService = .local }
-        if field == \.localCaptionModel { updated.preferLocalCaptions() }
         updated[keyPath: field] = field == \.localCaptionModel && choice == transcript ? nil : choice
         settings = updated
     }

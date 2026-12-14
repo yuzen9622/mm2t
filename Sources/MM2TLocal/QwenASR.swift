@@ -34,6 +34,8 @@ public struct QwenASRFiles: Sendable {
 }
 
 public struct QwenASR: TrackTranscriber {
+    public var acceptsVoiceprintNames: Bool { false }
+
     private let engine: QwenDecoder
     private let language: TranscriptionLanguage
     public init(files: QwenASRFiles, language: TranscriptionLanguage) {
@@ -112,6 +114,14 @@ private actor QwenDecoder {
     }
 
     func decode(_ samples: [Float], language: TranscriptionLanguage, hints: [String]) throws -> String {
+        try Task.checkCancellation()
+        guard samples.contains(where: { abs($0) > 1.0 / 32_768 }) else { return "" }
+        return try PromptEcho.checked(hints: hints, text: { $0 }) { terms in
+            try generate(samples, language: language, hints: terms)
+        }
+    }
+
+    private func generate(_ samples: [Float], language: TranscriptionLanguage, hints: [String]) throws -> String {
         try Task.checkCancellation()
         if loaded == nil { loaded = try Loaded(folder, useGPU: useGPU) }
         guard let loaded, let bitmap = mtmd_bitmap_init_from_audio(samples.count, samples) else {

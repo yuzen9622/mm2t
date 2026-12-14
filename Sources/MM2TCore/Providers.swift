@@ -459,6 +459,7 @@ public enum TranscribedWords: Hashable, Codable, Sendable {
 }
 
 public protocol TranscriptionProvider: Sendable {
+    var acceptsVoiceprintNames: Bool { get }
     /// Throws `TranscriptionError.unreachable` on connection failure so the chain can fall through.
     /// `labelSpeakers` is true only for the remote track; a provider that cannot diarize ignores it.
     func transcribe(audio: URL, hints: [String], labelSpeakers: Bool) async throws -> TranscribedWords
@@ -467,6 +468,7 @@ public protocol TranscriptionProvider: Sendable {
 }
 
 extension TranscriptionProvider {
+    public var acceptsVoiceprintNames: Bool { true }
     public func finishSession(meeting: String) async {}
 }
 

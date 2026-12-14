@@ -501,6 +501,115 @@ import Testing
         #expect(saved.utterances.filter { $0.speaker == .me }.flatMap(\.words).map(\.text) == ["Near", "Soft reply", "Next"])
     }
 
+    @Test func quietRoomDialogueAfterLastUserTurnCanBeDeletedSeparately() async throws {
+        let heard = Diarization(segments: [turn(a, 0, 4)], overlaps: [], embeddings: [a: [Embedding([1, 0, 0])]])
+        let world = try await World(diarization: heard)
+        try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0, 0])])
+        let record = try await world.record()
+        try writeMic([0.2, 0.002], to: await world.library.audioURL(record, track: .me))
+        let words = transcript(mic: [TimedWord("Mine", 1, 2), TimedWord("Quiet", 4, 5.2), TimedWord("dialogue", 5.3, 6.5)], remote: [])
+        _ = try await world.library.attach(words, to: record.id)
+        let meeting = try await world.pipeline.process(record.id)
+        let other = try #require(meeting.speakers.first?.id)
+        #expect(meeting.utterances.map(\.speaker) == [.me, other])
+        let edited = try await SpeakerEditing(library: world.library, voiceprints: world.voiceprints).delete(other, in: record.id)
+        #expect(edited.utterances.map(\.text) == ["Mine"])
+        #expect(edited.transcription?.me.words.map(\.text) == ["Mine"])
+    }
+
+    @Test func quietSentenceEndingNeedsVoiceEvidenceBeforeCrossingUserTurn() async throws {
+        for hasEvidence in [false, true] {
+            let heard = Diarization(segments: [turn(a, 0, 4), turn(a, 8, 12)], overlaps: [], embeddings: [a: [Embedding([0, 0, 1])]])
+            let world = try await World(diarization: heard)
+            world.embedder.fails.update { $0 = !hasEvidence }
+            try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 0, 1])])
+            let record = try await world.record()
+            try writeMic([0.2, 0.002, 0.2], to: await world.library.audioURL(record, track: .me))
+            let words = transcript(mic: [TimedWord("本人。", 1, 2), TimedWord("電視對白", 4.5, 7.9),
+                                         TimedWord("完了。", 8, 8.12), TimedWord("本人回應。", 8.2, 10)], remote: [])
+            _ = try await world.library.attach(words, to: record.id)
+            let result = try await world.pipeline.process(record.id)
+            let other = try #require(result.speakers.first?.id)
+            let edited = try await world.editing.delete(other, in: record.id)
+            #expect(edited.transcription?.me.words.map(\.text) == (hasEvidence ? ["本人。", "本人回應。"] : ["本人。", "完了。", "本人回應。"]))
+        }
+    }
+
+    @Test func briefDetectedTurnDoesNotBreakAQuietAsideIntoUserWords() async throws {
+        let heard = Diarization(segments: [turn(a, 0, 4), turn(a, 5.8, 6.1), turn(a, 8, 12)], overlaps: [],
+                                embeddings: [a: [Embedding([0, 0, 1])]])
+        for noVoiceprint in [true, false] {
+            let world = try await World(diarization: heard)
+            world.embedder.fails.update { $0 = noVoiceprint }
+            try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 0, 1])])
+            let record = try await world.record()
+            try writeMic([0.2, 0.002, 0.2], to: await world.library.audioURL(record, track: .me))
+            let words = transcript(mic: [TimedWord("Near.", 1, 3), TimedWord("Quiet?", 4.5, 5.9),
+                                         TimedWord("Reply.", 6, 7.5), TimedWord("Near again.", 8.2, 10)], remote: [])
+            _ = try await world.library.attach(words, to: record.id)
+            let saved = try await world.pipeline.process(record.id)
+            let mine = saved.utterances.filter { $0.speaker == .me }.flatMap(\.words)
+            #expect(mine.map(\.text) == (noVoiceprint ? words.me.words.map(\.text) : ["Near.", "Near again."]))
+        }
+    }
+
+    @Test func callMicShortTurnBetweenQuietRunsNeedsContraryVoiceEvidence() async throws {
+        let words = transcript(mic: [TimedWord("Me", 1, 3), TimedWord("Before", 4.2, 7.2),
+                                     TimedWord("Aside", 7.2, 8.5), TimedWord("After", 8.5, 11.6),
+                                     TimedWord("Reply", 12.3, 15)], remote: [TimedWord("Remote", 6, 8)])
+        for (voice, unavailable, keep) in [([Float(1), 0, 0], true, true), ([0, 1, 0], false, true), ([1, 0, 0], false, false)] {
+            let mic = Diarization(segments: [turn(a, 0, 4), turn(a, 7.6, 8.1), turn(a, 12, 16)], overlaps: [],
+                              embeddings: [a: [Embedding(voice)]])
+            let world = try await World()
+            try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding(voice)])
+            world.embedder.fails.update { $0 = unavailable }
+            let record = try await world.record()
+            try await world.pipeline.attachRecording(words, diarizations: [.me: mic], echo: nil, to: record.id,
+                micEnergy: try #require(syntheticEnergy([0.2, 0.001, 0.001, 0.2])))
+            let saved = try await world.library.meeting(record.id)
+            #expect(saved.utterances.filter { $0.speaker == .me }.flatMap(\.words).map(\.text) ==
+                    (keep ? ["Me", "Aside", "Reply"] : ["Me", "Reply"]))
+            #expect(saved.backgroundUtterances.flatMap(\.words).contains(words.me.words[2]) == !keep)
+            #expect(saved.transcription?.remote == words.remote)
+        }
+    }
+
+    @Test func callMicChecksQuietPhraseInteriorWithoutTakingTheLoudReply() async throws {
+        for (enrolled, expectBackground) in [([Float(1), 0, 0], true), ([0, 1, 0], false)] {
+            let world = try await World()
+            let voice = Embedding(enrolled)
+            try await world.voiceprints.enrollUser(name: "Me", embeddings: [voice])
+            let mic = Diarization(segments: [turn(a, 0, 4), turn(a, 5.6, 7.2), turn(a, 8, 12)],
+                                  overlaps: [], embeddings: [a: [voice]])
+            let words = transcript(mic: [TimedWord("Before.", 1, 2), TimedWord("Aside.", 3.85, 5.75),
+                                         TimedWord("Reply.", 5.8, 7.1)], remote: [TimedWord("Call", 4, 5)])
+            let record = try await world.record()
+            try await world.pipeline.attachRecording(words, diarizations: [.me: mic], echo: nil, to: record.id,
+                micEnergy: try #require(syntheticEnergy([0.2, 0.001, 0.2])))
+            let saved = try await world.library.meeting(record.id)
+            #expect(saved.backgroundUtterances.flatMap(\.words).contains(words.me.words[1]) == expectBackground)
+            #expect(saved.utterances.filter { $0.speaker == .me }.flatMap(\.words).map(\.text) ==
+                (expectBackground ? ["Before.", "Reply."] : ["Before.", "Aside.", "Reply."]))
+            #expect(saved.transcription?.remote == words.remote)
+        }
+    }
+
+    @Test func shortQuietSentenceCanUseFreeLeadInButNeverTheAdjacentWords() throws {
+        let energy = try #require(syntheticEnergy([0.2, 0.001, 0.2]))
+        let turns = [SpeakerSegment(speaker: .me, range: .init(start: 0, end: 4)),
+                     SpeakerSegment(speaker: .me, range: .init(start: 6, end: 6.5)),
+                     SpeakerSegment(speaker: .me, range: .init(start: 8, end: 12))]
+        let aside = TimedWord("旁白。", 5.04, 6.16), reply = TimedWord("哦。", 6.2, 6.8)
+        func candidates(after lastWord: Double) -> [QuietSpeechBoundary.PhraseCore] {
+            QuietSpeechBoundary.callPhraseCores(words: [TimedWord("前一句。", 3, lastWord), aside, reply],
+                                                turns: turns, energy: energy)
+        }
+        let candidatesWithSilence = candidates(after: 4.9)
+        #expect(candidatesWithSilence.map(\.phrase) == [aside.range])
+        #expect(candidatesWithSilence.map(\.evidence.range) == [.init(start: 5, end: 6)])
+        #expect(candidates(after: 5.02).isEmpty)
+    }
+
     private func writeMic(_ amplitudes: [Float], to url: URL) throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
         let frames: AVAudioFrameCount = 64_000

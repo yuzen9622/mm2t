@@ -112,6 +112,7 @@ enum ContentColumn {
 
 struct MainWindow: View {
     let app: AppController
+    @State private var liveSidebarCollapsed = true
     @State private var choosingRecording = false
     @State private var importingRecording = false
     @State private var importError: String?
@@ -128,6 +129,7 @@ struct MainWindow: View {
     @State private var utterance: UtteranceID?
     @State private var todoKey: String?
     @State private var destinationID = UUID()
+    @State private var personEditor: PersonRow?
     @State private var vocabularyEditor: VocabularyView.Editor?
     /// Whether the last section change went up the sidebar, so the title rolls the way the selection moved.
     @State private var movedUp = false
@@ -166,15 +168,15 @@ struct MainWindow: View {
             }
             if stage == .app || (stage == .toApp && arriving) {
                 appContent
+                    .modifier(AvatarCropLayer())
+                    .environment(app.collabAccount)
+                    .task(id: app.queue.revision) { await app.meetings.reload() }
                     // Laid out at the app's size even while the window is still smaller, and clipped.
                     .frame(minWidth: Self.appMinimum.width, minHeight: Self.appMinimum.height)
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
                     .transition(arrival)
             }
-        }
-        .overlay {
-            if stage == .app { RecordingGlow(capture: app.capture) }
         }
         .foregroundStyle(Palette.text)
         .font(Typo.body)
@@ -190,6 +192,7 @@ struct MainWindow: View {
                maxWidth: stage == .setup ? Self.setupSize.width : .infinity,
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
                maxHeight: .infinity)
+        .overlay { TextSizeIndicator().allowsHitTesting(false) }
         // The compact size includes the title bar. Apply its limits inside the full-window area.
         .ignoresSafeArea()
         .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }
@@ -270,7 +273,7 @@ struct MainWindow: View {
 
     @ViewBuilder private var appContent: some View {
         let navigation = MainNavigation.shared
-        let collapsed = navigation.sidebarCollapsed
+        let collapsed = showsLive ? liveSidebarCollapsed : navigation.sidebarCollapsed
         Group {
             HStack(spacing: 0) {
                 if !collapsed {
@@ -286,7 +289,7 @@ struct MainWindow: View {
                     Group {
                         if showsLive {
                             LivePage(app: app, collapse: { navigation.liveOpen = false })
-                                .environment(\.headerLeadingInset, collapsed ? Self.collapsedChromeEnd - 24 : 0)
+                                .environment(\.headerLeadingInset, collapsed ? Self.trafficLightsEnd + 32 + 12 - 24 : 0)
                                 .entrance(from: .bottom, distance: 12)
                         } else {
                             content
@@ -308,12 +311,14 @@ struct MainWindow: View {
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     if collapsed {
-                        IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { navigation.sidebarCollapsed = false }
-                        CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
-                                            action: recordOrOpenLive)
-                            .transition(.opacity)
+                        IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { setSidebarCollapsed(false) }
+                        if !showsLive {
+                            CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
+                                                action: recordOrOpenLive)
+                                .transition(.opacity)
+                        }
                     } else {
-                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { navigation.sidebarCollapsed = true }
+                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { setSidebarCollapsed(true) }
                     }
                 }
                 .padding(.leading, Self.trafficLightsEnd)
@@ -331,9 +336,19 @@ struct MainWindow: View {
             .environment(filingDrag)
             .dropdownLayer()
             .tipLayer()
-            .disabled(vocabularyEditor != nil)
-            .accessibilityHidden(vocabularyEditor != nil)
+            .disabled(vocabularyEditor != nil || personEditor != nil)
+            .accessibilityHidden(vocabularyEditor != nil || personEditor != nil)
             .overlay { vocabularyDialog }
+            .overlay {
+                if let person = personEditor {
+                    ZStack {
+                        Palette.backdrop.ignoresSafeArea().onTapGesture { }
+                        PersonEditor(person: person, model: app.people) { personEditor = nil }
+                            .id(person.id)
+                            .shadow(color: Palette.shadow, radius: 24, y: 8)
+                    }
+                }
+            }
             .sheet(item: $rowCommand) { command in
                 MeetingCommandSheet(app: app, command: command) {
                     rowCommand = nil
@@ -394,6 +409,11 @@ struct MainWindow: View {
                 navigation.searchOpen = false
             }
         }
+    }
+
+    private func setSidebarCollapsed(_ collapsed: Bool) {
+        if showsLive { liveSidebarCollapsed = collapsed }
+        else { MainNavigation.shared.sidebarCollapsed = collapsed }
     }
 
     private func recordOrOpenLive() {
@@ -630,6 +650,7 @@ struct MainWindow: View {
         if meeting != nil {
             MainNavigation.shared.settingsOpen = false
             vocabularyEditor = nil
+            personEditor = nil
         }
         let order = SidebarItem.allCases
         movedUp = order.firstIndex(of: item)! < order.firstIndex(of: section)!
@@ -679,7 +700,7 @@ struct MainWindow: View {
                         .transition(.opacity)
                 }
             case .people:
-                VoiceprintsView(model: app.people).transition(.opacity)
+                VoiceprintsView(model: app.people, editing: $personEditor).transition(.opacity)
             case .vocabulary:
                 VocabularyView(store: app.settings, editor: $vocabularyEditor).transition(.opacity)
             }
@@ -1102,5 +1123,44 @@ private struct CompactRecordButton: View {
         IconButton(recording ? "Recording" : "Start Recording (\(mode.title))", icon: mode.icon,
                    isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
+    }
+}
+
+/// Offsets are additive, so the percentage describes the standard body text.
+private struct TextSizeIndicator: View {
+    @Environment(\.locale) private var locale
+    @State private var visible = false
+
+    var body: some View {
+        let size = Typo.bodySize
+        let ratio = Double(size / Typo.defaultBodySize)
+        let percentage = ratio.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+        let label = String(localized: "Body Text Size", locale: locale)
+        ZStack {
+            if visible {
+                VStack(spacing: 4) {
+                    Text(verbatim: label)
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                    Text(verbatim: percentage)
+                        .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                }
+                .foregroundStyle(Palette.text)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .background(.thickMaterial, in: RoundedRectangle(cornerRadius: Radius.dialog))
+                .shadow(color: Palette.shadow, radius: 14, y: 4)
+                .accessibilityElement(children: .combine)
+                .transition(.opacity)
+                .task(id: size) {
+                    do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                    visible = false
+                }
+            }
+        }
+        .motion(.easeOut(duration: 0.16), value: visible)
+        .onChange(of: size) {
+            visible = true
+            AccessibilityNotification.Announcement("\(label) \(percentage)").post()
+        }
     }
 }

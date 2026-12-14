@@ -4,16 +4,20 @@ import SwiftUI
 
 struct CollabAccountSettings: View {
     let account: CollabAccount
+    let people: VoiceprintsModel
     var showsPlan = false
+    @State private var draft = AccountAvatarDraft()
+    @State private var saveError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let user = account.user {
                 HStack(spacing: 12) {
-                    AccountAvatar(name: user.name, avatarUrl: user.avatarUrl, size: 40)
+                    AccountAvatar(photo: draft.photo(account), size: draft.pending ? 56 : 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: user.name).font(Typo.bodyStrong)
                         Text(verbatim: user.email).foregroundStyle(Palette.secondary)
+                        AccountAvatarActions(account: account, draft: draft) { saveError = nil }
                         if showsPlan, let name = account.planName {
                             Text(verbatim: name).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
                         }
@@ -22,17 +26,36 @@ struct CollabAccountSettings: View {
                     PillButton("Sign Out") { Task { await account.signOut() } }
                         .disabled(account.busy)
                 }
+                if draft.pending {
+                    HStack {
+                        Text(draft.restoring ? "Restore Login Photo" : "Update Account Photo").font(Typo.captionStrong)
+                        Spacer()
+                        PillButton("Cancel") { draft.clear() }
+                        PillButton("Confirm", kind: .primary) {
+                            Task {
+                                guard await draft.save(to: account) else { return }
+                                do { try await people.useAccountAvatar() }
+                                catch { saveError = error.localizedDescription }
+                            }
+                        }
+                    }
+                    .disabled(account.busy || draft.loading)
+                }
+                if let problem = draft.error ?? saveError {
+                    Text(verbatim: problem).font(Typo.caption).foregroundStyle(Palette.danger)
+                }
                 if let quota = account.quota { SharedMeetingsQuota(quota: quota) }
                 if let plan = account.plan { PlanUsage(plan: plan, account: account) }
             } else {
                 HStack(spacing: 12) {
-                    AccountAvatar(name: nil, size: 40)
+                    AccountAvatar(size: 40)
                     AccountSignInButtons(account: account)
                     Spacer(minLength: 0)
                 }
             }
             AccountErrorLine(account: account)
         }
+        .onChange(of: account.user?.id) { draft.clear(); saveError = nil }
         .task(id: account.user?.id) {
             if account.user != nil { await account.refreshProfile() }
         }

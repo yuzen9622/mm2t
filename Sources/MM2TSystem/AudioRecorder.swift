@@ -13,10 +13,6 @@ public enum SystemAudioCapture: Sendable, Equatable {
     /// Follow apps holding the microphone, except for bundle IDs silenced in detection rules.
     case automatic(ignoring: Set<String>)
 
-    public var captionTrack: Track {
-        self == .off ? .me : .remote
-    }
-
     public var appBundleID: String? {
         if case .app(let id) = self { return id }
         return nil
@@ -117,7 +113,8 @@ public actor AudioRecorder {
     private var tapStartedAt = 0.0
     private var remoteSilentSince: Double?
     private var reportedSilence = false
-    private var captionPipeline: TrackPipeline { configuration.systemAudio.captionTrack == .me ? mic : remote }
+    private var mixesCaptionTracks: Bool { configuration.captureMicrophone && configuration.systemAudio != .off }
+    private var captionPipeline: TrackPipeline { configuration.systemAudio == .off ? mic : remote }
 
     private var liveAudio: (continuation: AsyncStream<[Float]>.Continuation, id: UUID)?
 
@@ -247,6 +244,7 @@ public actor AudioRecorder {
             return stream
         }
         captionPipeline.setTapping(true)
+        if mixesCaptionTracks { mic.setTapping(true) }
         let id = UUID()
         liveAudio = (continuation, id)
         continuation.onTermination = { [weak self] _ in
@@ -259,10 +257,20 @@ public actor AudioRecorder {
         guard liveAudio?.id == id else { return }
         liveAudio = nil
         captionPipeline.setTapping(false)
+        if mixesCaptionTracks { mic.setTapping(false) }
     }
 
     private func publishLiveAudio() {
-        guard let liveAudio, let chunk = captionPipeline.takeWritten(), !chunk.samples.isEmpty else { return }
+        guard let liveAudio else { return }
+        if mixesCaptionTracks {
+            let end = min(mic.writer.framesAppended, remote.writer.framesAppended)
+            guard let left = mic.takeWritten(through: end), let right = remote.takeWritten(through: end) else { return }
+            let start = max(left.start, right.start)
+            guard end > start else { return }
+            liveAudio.continuation.yield(CaptionAudio.mix(left.samples.suffix(end - start), right.samples.suffix(end - start)))
+            return
+        }
+        guard let chunk = captionPipeline.takeWritten(), !chunk.samples.isEmpty else { return }
         liveAudio.continuation.yield(chunk.samples)
     }
 
@@ -502,5 +510,11 @@ public actor AudioRecorder {
         } catch {
             throw RecorderError.fileSystem(error.localizedDescription)
         }
+    }
+}
+
+public enum CaptionAudio {
+    public static func mix(_ mic: ArraySlice<Float>, _ remote: ArraySlice<Float>) -> [Float] {
+        zip(mic, remote).map { max(-1, min(1, $0 + $1)) }
     }
 }
