@@ -156,6 +156,80 @@ import Testing
         }
     }
 
+    @Test func openingATabIsManualOnlyAndIsNotMistakenForAnActiveCall() async {
+        await run([]) { planner, api, clock, _, user in
+            let chrome = "com.google.Chrome"
+            let url = URL(string: meet + "?authuser=8")!
+            let open = SystemSignals(micBundleIDs: [], frontmostBundleID: chrome, browserURL: url)
+            planner.observe(open)
+            #expect(planner.browser == nil && planner.openTab?.url.absoluteString == meet)
+            #expect(planner.choices(at: clock.get, excluding: []).count == 1)
+            #expect(MeetingDetector.evaluate(open, current: nil).events.isEmpty)
+            planner.observe(.init(micBundleIDs: [], frontmostBundleID: "dev.mm2t.app"))
+            #expect(planner.openTab != nil)
+            clock.set(clock.get.addingTimeInterval(61))
+            planner.observe(.init(micBundleIDs: []))
+            #expect(planner.openTab == nil)
+            planner.observe(open)
+            planner.observe(.init(micBundleIDs: [], frontmostBundleID: chrome, browserURL: URL(string: "https://example.com")))
+            #expect(planner.openTab == nil)
+            planner.observe(open)
+            user.set(nil)
+            planner.accountChanged()
+            #expect(planner.openTab == nil && planner.browser == nil)
+            #expect(await api.requests.isEmpty)
+        }
+    }
+
+    @Test(arguments: ["https://meet.google.com/abc-defg-hij", "https://teams.live.com/meet/123?p=pass"])
+    func onePromptForTheMatchingCallAndNoAutomaticDispatch(_ link: String) async throws {
+        try await run([event("https://meet.google.com/qwe-asdf-zxc", at: -80), event(link, at: -60)]) { planner, api, clock, _, _ in
+            let chrome = "com.google.Chrome"
+            let url = try #require(URL(string: link))
+            let signals = SystemSignals(micBundleIDs: [chrome], frontmostBundleID: chrome, browserURL: url)
+            let world = try World()
+            for _ in 0..<3 {
+                planner.observe(signals)
+                await world.capture.handle(signals)
+            }
+            guard case .prompting(let detected) = world.capture.state else { Issue.record("Expected one prompt"); return }
+            #expect(planner.promptLink(for: detected) == url)
+            #expect(planner.promptLink(for: .init(platform: detected.platform, client: .browser, bundleID: "com.apple.Safari")) == nil)
+            #expect(planner.promptLink(for: .init(platform: .zoom, client: .browser, bundleID: chrome)) == nil)
+            let choices = planner.choices(at: clock.get, excluding: [])
+            #expect(choices.count == 2 && choices.first?.url == url && choices.first?.title == "Review")
+            #expect(planner.choices(at: clock.get, excluding: [choices[0].key]).count == 1)
+            world.capture.dismiss()
+            await world.capture.handle(signals)
+            #expect(world.capture.state == .idle && world.recorder.sessions.get.isEmpty)
+            #expect(await api.requests.isEmpty)
+        }
+    }
+
+    @Test func openingPageFindsAnExistingCallWithoutScanningOtherTabsOrDispatching() async {
+        await run([]) { planner, api, _, _, user in
+            let chrome = "com.google.Chrome"
+            let browsers = [chrome, "com.apple.Safari"]
+            var reads: [String] = []
+            let tab: (String) -> URL? = { reads.append($0); return URL(string: self.meet + "?authuser=2") }
+            planner.checkOpenCall(in: [], activeTab: tab)
+            planner.checkOpenCall(in: browsers, activeTab: tab)
+            #expect(reads.isEmpty)
+            planner.checkOpenCall(in: [chrome], activeTab: tab)
+            #expect(planner.openTab?.url.absoluteString == meet && planner.browser == nil)
+            planner.observe(.init(micBundleIDs: [chrome], frontmostBundleID: "dev.mm2t.app"))
+            planner.checkOpenCall(in: browsers, activeTab: tab)
+            #expect(planner.browser?.url.absoluteString == meet && planner.openTab == nil)
+            planner.checkOpenCall(in: browsers, activeTab: tab)
+            user.set(nil)
+            planner.accountChanged()
+            planner.checkOpenCall(in: [chrome], activeTab: tab)
+            #expect(reads == [chrome, chrome])
+            #expect(planner.browser == nil && planner.openTab == nil)
+            #expect(await api.requests.isEmpty)
+        }
+    }
+
     @Test func externalInvitationAcceptsOnlyMeetCodes() throws {
         let link = try #require(URL(string: "mm2t://mbot/meet/abc-defg-hij"))
         #expect(MbotPlanner.meetLink(link)?.absoluteString == meet)

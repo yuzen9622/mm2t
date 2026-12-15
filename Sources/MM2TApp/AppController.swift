@@ -98,6 +98,7 @@ public final class AppController {
     private nonisolated static let captionLogger = Logger(subsystem: "dev.mm2t.app", category: "Captions")
     @ObservationIgnored private var monitor: SystemSignalMonitor?
     @ObservationIgnored private var watchMeetings = false
+    @ObservationIgnored private var registerHotkeys = true
     @ObservationIgnored private var hotkey: GlobalHotkeyMonitor?
     @ObservationIgnored private var voiceHotkey: GlobalHotkeyMonitor?
     @ObservationIgnored private let recordingTitle: String
@@ -457,7 +458,7 @@ public final class AppController {
     }
 
     /// Imports recordings a crash left behind, then starts watching for meetings.
-    public func launch(watchMeetings: Bool = true) async {
+    public func launch(watchMeetings: Bool = true, registerHotkeys: Bool = true) async {
         await cloudSync?.start()
         collabAccount?.observeSignIn()
         if let account = collabAccount, mbotRelay == nil {
@@ -496,6 +497,7 @@ public final class AppController {
         }
         reminders.start()
         widget?.start()
+        self.registerHotkeys = registerHotkeys
         self.watchMeetings = watchMeetings
         startMonitorIfReady()
     }
@@ -654,6 +656,11 @@ public final class AppController {
             unlearn: { [settings] term in settings.settings.removeVocabulary(term) })
     }
 
+    public func checkOpenMbotCall(in browsers: [String]) {
+        guard monitor != nil, NSApp.isActive else { return }
+        mbotPlanner.checkOpenCall(in: browsers, activeTab: SystemSignalReader.activeTabURL)
+    }
+
     /// Meetings are not offered for recording until setup is done, and the record shortcut, like
     /// the record buttons, waits for the same.
     private func startMonitorIfReady() {
@@ -666,6 +673,7 @@ public final class AppController {
             }
         }
         self.monitor = monitor
+        guard registerHotkeys else { return }
         let hotkey = GlobalHotkeyMonitor(hotkey: { [settings] in settings.settings.recordShortcut }) { [weak self] in
             guard let self else { return }
             Task { await self.capture.toggle(title: self.recordingTitle) }

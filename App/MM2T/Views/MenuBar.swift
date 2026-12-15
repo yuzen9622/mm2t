@@ -58,7 +58,7 @@ struct MenuBarContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            CaptureCard(state: state, meters: meters, needsOnboarding: needsOnboarding, capture: app.capture)
+            CaptureCard(state: state, meters: meters, needsOnboarding: needsOnboarding, capture: app.capture, planner: app.mbotPlanner)
             if let job = app.queue.activeJob {
                 ProcessingRow(title: title(job.id), detail: Copy.job(job.state)) { app.queue.cancel(job.id) }
                     .transition(.opacity)
@@ -145,6 +145,7 @@ private struct CaptureCard: View {
     let meters: MeterReading
     let needsOnboarding: Bool
     let capture: CaptureController
+    let planner: MbotPlanner
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -168,6 +169,9 @@ private struct CaptureCard: View {
                 }
                 HStack(spacing: 8) {
                     WideButton("Record", icon: "microphone") { Task { await capture.startPrompted() } }
+                    if let link = planner.promptLink(for: meeting) {
+                        PillButton("Add Mbot") { MainNavigation.shared.inviteMbot(link, capture: capture) }
+                    }
                     PillButton("Cancel") { capture.dismiss() }
                 }
                 if meeting.isUnlisted {

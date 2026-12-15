@@ -47,6 +47,13 @@ final class MainNavigation {
     static let shared = MainNavigation()
     var request: Request?
     var mbotLink: URL?
+
+    func inviteMbot(_ url: URL, capture: CaptureController) {
+        capture.dismiss()
+        mbotLink = url
+        WindowOpener.open(WindowID.main)
+    }
+
     /// Settings open as a dialog over the main window, on this section.
     var settingsOpen = false
     var searchOpen = false

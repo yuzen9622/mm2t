@@ -48,7 +48,12 @@ import Observation
     public private(set) var hasChosen = false
     public private(set) var browser: Meeting?
     public private(set) var automaticError: String?
+    /// A foreground meeting link can be seen before the browser starts using audio.
+    /// Show it for manual use only. Never use it to start capture or automatic dispatch.
+    public private(set) var openTab: Meeting?
+    private var openTabAt: Date?
     private var browserID: String?
+    @ObservationIgnored private var microphoneBrowsers = Set<String>()
     private var generation = 0
     private var ownerID: String?
     private let sources: [any CalendarSource]
@@ -68,12 +73,69 @@ import Observation
     }
 
     public func observe(_ signals: SystemSignals) {
-        guard owner() != nil else { browser = nil; return }
-        if let browserID, !signals.micBundleIDs.contains(browserID) { browser = nil; self.browserID = nil }
-        guard let bundle = signals.frontmostBundleID, MeetingDetector.browsers.contains(bundle),
-              signals.micBundleIDs.contains(bundle), let url = signals.browserURL, let key = Self.key(url) else { return }
-        browserID = bundle
-        browser = Meeting(title: "", url: url, start: nil, end: nil, key: key, confirmed: false)
+        guard ownerID != nil, ownerID == owner() else {
+            browser = nil
+            openTab = nil
+            browserID = nil
+            return
+        }
+        microphoneBrowsers = signals.micBundleIDs.intersection(MeetingDetector.browsers)
+        if let browserID, !signals.micBundleIDs.contains(browserID) {
+            browser = nil
+            self.browserID = nil
+        }
+        if let openTabAt, now().timeIntervalSince(openTabAt) > 60 { openTab = nil }
+        guard let bundle = signals.frontmostBundleID, MeetingDetector.browsers.contains(bundle) else { return }
+        updateTab(signals.browserURL, in: bundle)
+    }
+
+    /// On opening the page, recover an already-open call even if the browser hasn't
+    /// been frontmost since launch. Only inspect one authorized browser's active tab.
+    public func checkOpenCall(in authorized: [String], activeTab: (String) -> URL?) {
+        guard ownerID != nil, ownerID == owner(), browser == nil else { return }
+        let browsers = Set(authorized).intersection(MeetingDetector.browsers)
+        let usingMic = browsers.intersection(microphoneBrowsers)
+        let candidates = usingMic.isEmpty ? browsers : usingMic
+        guard candidates.count == 1, let bundle = candidates.first else { return }
+        updateTab(activeTab(bundle), in: bundle)
+    }
+
+    private func updateTab(_ url: URL?, in bundle: String) {
+        guard let url, let key = Self.key(url) else {
+            openTab = nil
+            return
+        }
+        // Never forward account selectors or unrelated query parameters from a Meet tab.
+        let link = key.hasPrefix("meet:") ? URL(string: "https://meet.google.com/" + url.lastPathComponent) ?? url : url
+        let meeting = Meeting(title: "", url: link, start: nil, end: nil, key: key, confirmed: false)
+        if microphoneBrowsers.contains(bundle) {
+            browserID = bundle
+            if browser != meeting { browser = meeting }
+            openTab = nil
+        } else {
+            if openTab != meeting { openTab = meeting }
+            openTabAt = now()
+        }
+    }
+
+    /// The system owns the single recording prompt. Offer Mbot only for that same browser and platform.
+    public func promptLink(for detected: DetectedMeeting) -> URL? {
+        guard detected.client == .browser, detected.bundleID == browserID, let browser,
+              detected.platform == (browser.key.hasPrefix("meet:") ? .googleMeet : .teams) else { return nil }
+        return browser.url
+    }
+
+    public func choices(at date: Date, excluding active: Set<String>) -> [Meeting] {
+        var result = meetings.filter { ($0.end ?? .distantFuture) > date && !active.contains($0.key) }
+        guard let candidate = browser ?? openTab, !active.contains(candidate.key) else { return result }
+        // An active call takes priority even when the calendar has many overlapping events.
+        if let index = result.firstIndex(where: { $0.key == candidate.key && ($0.start ?? date) <= date }) {
+            let match = result.remove(at: index)
+            result.insert(match, at: 0)
+        } else {
+            result.insert(candidate, at: 0)
+        }
+        return result
     }
 
     private func preference(_ user: String) -> String { "mbot.autoJoin.v1." + user }
@@ -84,7 +146,11 @@ import Observation
         loop?.cancel()
         ownerID = owner()
         meetings = []
+        microphoneBrowsers = []
         browser = nil
+        browserID = nil
+        openTab = nil
+        openTabAt = nil
         connected = []
         failed = false
         automaticError = nil

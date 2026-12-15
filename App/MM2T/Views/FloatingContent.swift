@@ -78,7 +78,7 @@ struct FloatingContent: View {
             case .idle:
                 idle
             case .prompting(let meeting):
-                MeetingPrompt(meeting: meeting, capture: app.capture)
+                MeetingPrompt(meeting: meeting, capture: app.capture, planner: app.mbotPlanner)
             case .awaitingMicrophone:
                 Status(icon: "microphone", text: "Allow microphone access to start recording")
             case .starting:
@@ -481,6 +481,7 @@ struct CapsulePill: View {
 struct MeetingPrompt: View {
     let meeting: DetectedMeeting
     let capture: CaptureController
+    let planner: MbotPlanner
 
     var body: some View {
         HStack(spacing: 10) {
@@ -504,6 +505,9 @@ struct MeetingPrompt: View {
                 }
             }
             .padding(.leading, 10)
+            if let link = planner.promptLink(for: meeting) {
+                CapsulePill("Add Mbot") { MainNavigation.shared.inviteMbot(link, capture: capture) }
+            }
             CapsulePill("Record", filled: true) { Task { await capture.startPrompted() } }
                 .keyboardShortcut(.defaultAction)
             CircleButton("Cancel", icon: "x") { capture.dismiss() }

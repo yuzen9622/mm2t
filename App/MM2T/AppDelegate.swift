@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     settings.transcriptionService = service
                     settings.captionService = .local
                 }
-                settings.liveCaptions = true
+                settings.liveCaptions = !UserDefaults.standard.bool(forKey: "MM2TReplaySkipCaptions")
                 settings.captionTranslation = .off
                 SettingsStore(defaults: defaults).settings = settings
             }
@@ -106,7 +106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         if !fixture { Updates.start() }
         app.meetings.meLabel = Copy.presentationLabels.me
-        Task { await app.launch(watchMeetings: !fixture) }
+        var watchMeetings = !fixture
+        #if DEBUG
+        if fixture { watchMeetings = UserDefaults.standard.bool(forKey: "MM2TFixtureDetectMeetings") }
+        #endif
+        Task { await app.launch(watchMeetings: watchMeetings, registerHotkeys: !fixture) }
         #if DEBUG
         if ReplayBenchmarkRunner.output != nil { Task { await ReplayBenchmarkRunner.run(app) } }
         // Replay meeting links in the isolated app even when Launch Services points at a release build.
