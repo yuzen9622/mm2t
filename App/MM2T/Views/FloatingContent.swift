@@ -100,10 +100,10 @@ struct FloatingContent: View {
 
     @ViewBuilder private var leadingWing: some View {
         switch app.capture.state {
-        case .recording: RecordingDot()
+        case .recording: RecordingMbot(capture: app.capture, size: 19)
         case .paused: Icon("player-pause-filled", size: 13).foregroundStyle(Palette.orange)
         case .starting, .stopping: Spinner()
-        case .idle where app.queue.activeJob != nil: Spinner()
+        case .idle where app.queue.activeJob != nil: MbotAvatar(status: MbotStatus(app: app), size: 19)
         default: EmptyView()
         }
     }
@@ -142,7 +142,7 @@ struct FloatingContent: View {
             switch banner.outcome {
             case .completed(_, let title):
                 HStack(spacing: 7) {
-                    Icon("circle-check", size: 16).foregroundStyle(Palette.success)
+                    MbotAvatar(status: MbotStatus(app: app), size: 23)
                     Group {
                         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text("Transcription complete") }
                         else { Text(verbatim: title) }
@@ -276,20 +276,6 @@ struct NotchShape: Shape {
         path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.maxX - ear, y: rect.minY))
         path.closeSubpath()
         return path
-    }
-}
-
-/// The resting island's sign that it is recording: a red dot that breathes.
-struct RecordingDot: View {
-    @State private var dim = false
-    @Environment(\.accessibilityReduceMotion) private var reduce
-
-    var body: some View {
-        Circle().fill(Palette.danger).frame(width: 8, height: 8)
-            .opacity(dim ? 0.45 : 1)
-            .animation(reduce ? nil : .easeInOut(duration: 1).repeatForever(), value: dim)
-            .onAppear { dim = true }
-            .accessibilityLabel("Recording")
     }
 }
 

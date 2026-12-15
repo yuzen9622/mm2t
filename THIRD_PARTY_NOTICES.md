@@ -4,6 +4,10 @@ mm2t separates speakers on the Mac with the software and models below. The SDK i
 
 ## Software
 
+### Open Bot Avatar 0.5.2
+
+The Mac app bundles the [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) renderer and animation frames for Mbot. Copyright (c) 2026 Dominik Scholz. The [MIT License](App/MM2T/OpenBotAvatar-LICENSE.txt) is included with the app.
+
 ### OpenCC Taiwan character variants
 
 The on-device Nemotron formatter uses the TWVariants character pairs from [OpenCC 1.1.9](https://github.com/BYVoid/OpenCC/blob/ver.1.1.9/data/dictionary/TWVariants.txt), Copyright the OpenCC contributors, under the [Apache License 2.0](https://github.com/BYVoid/OpenCC/blob/ver.1.1.9/LICENSE). The pairs have been adapted into a Swift dictionary.

@@ -93,7 +93,7 @@ struct MenuBarContent: View {
             }
             Spacer(minLength: 0)
             if state.isCapturing {
-                RecordingDot().transition(.scale.combined(with: .opacity))
+                RecordingMbot(capture: app.capture, size: 24).transition(.scale.combined(with: .opacity))
             }
         }
         .motion(Motion.reveal, value: status)

@@ -219,7 +219,7 @@ struct LiveRecordingBar: View {
             case .starting: Text("Starting…")
             case .stopping: Text("Saving…")
             default:
-                Circle().fill(paused ? Palette.secondary : Palette.danger).frame(width: 7, height: 7)
+                RecordingMbot(capture: capture, size: 28)
                 Text(Duration.seconds(capture.meters.elapsed), format: .time(pattern: .minuteSecond))
                     .monospacedDigit()
             }

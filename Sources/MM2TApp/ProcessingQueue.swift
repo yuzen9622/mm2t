@@ -45,6 +45,8 @@ public final class ProcessingQueue {
     public private(set) var jobs: [MeetingID: JobState] = [:]
     /// The final result and its revision let observers present it once, even if queue changes coalesce.
     public private(set) var lastResult: (revision: Int, outcome: Outcome)?
+    /// A short-lived visual cue. Opening an old, completed meeting must not replay it.
+    public private(set) var summaryFinishedAt: Date?
     /// Bumped whenever a meeting document may have changed, so open views reload.
     public private(set) var revision = 0
 
@@ -199,6 +201,7 @@ public final class ProcessingQueue {
 
     private func execute(_ operation: ProcessingOperation, on id: MeetingID, using prepared: MeetingProcessingPipeline?) async {
         lastResult = nil
+        summaryFinishedAt = nil
         defer {
             if case .failed(_, let reason) = jobs[id] {
                 lastResult = (revision, .failed(id, reason: reason))
@@ -246,6 +249,10 @@ public final class ProcessingQueue {
             }
             switch meeting.status {
             case .completed:
+                if operation != .reseparate, meeting.deferredAIStep == nil, !meeting.outputs.isStale,
+                   meeting.outputs.summary != nil || meeting.summaryMarkdown?.isEmpty == false {
+                    summaryFinishedAt = Date()
+                }
                 lastResult = (revision, .completed(meeting.id, title: meeting.metadata.title))
                 jobs[id] = .completed
                 onCompleted?(meeting)
