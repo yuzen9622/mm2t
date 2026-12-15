@@ -111,16 +111,6 @@
         }
       }
     },
-    "Authorized · not tested" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已授權 · 待測試"
-          }
-        }
-      }
-    },
     "Celebrate" : {
       "localizations" : {
         "zh-Hant" : {
@@ -147,16 +137,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定檔"
-          }
-        }
-      }
-    },
-    "Configured · %lld tools" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已設定 · %lld 個工具"
           }
         }
       }
@@ -291,16 +271,6 @@
         }
       }
     },
-    "MCP test failed" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MCP 連線測試失敗"
-          }
-        }
-      }
-    },
     "Manual setup" : {
       "localizations" : {
         "zh-Hant" : {
@@ -421,16 +391,6 @@
         }
       }
     },
-    "Setup required on this Mac" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這台 Mac 需要設定"
-          }
-        }
-      }
-    },
     "Show all" : {
       "localizations" : {
         "zh-Hant" : {
@@ -521,42 +481,12 @@
         }
       }
     },
-    "The command uses this Mac’s mm2t app. Your access token stays on this Mac." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這個指令會啟動本機的 mm2t，指令中不含存取權杖。"
-          }
-        }
-      }
-    },
-    "Use meeting decisions in your code." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "依照會議決議修改程式碼。"
-          }
-        }
-      }
-    },
     "Where to find the tools" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "在哪裡找到工具"
-          }
-        }
-      }
-    },
-    "mm2t returned %lld tools" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mm2t 回傳 %lld 個工具"
           }
         }
       }
