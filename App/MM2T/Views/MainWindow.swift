@@ -8,6 +8,7 @@ enum SidebarItem: Hashable, CaseIterable {
     case people
     case vocabulary
     case meetings
+    case integrations
     case settings
 
     var icon: String {
@@ -16,6 +17,7 @@ enum SidebarItem: Hashable, CaseIterable {
         case .meetings: "messages"
         case .people: "users"
         case .vocabulary: "book-2"
+        case .integrations: "plug-connected"
         case .settings: "settings"
         }
     }
@@ -26,6 +28,7 @@ enum SidebarItem: Hashable, CaseIterable {
         case .meetings: "Unfiled"
         case .people: "People"
         case .vocabulary: "Vocabulary"
+        case .integrations: "Mbot & MCP Connections"
         case .settings: "Settings"
         }
     }
@@ -121,6 +124,7 @@ enum ContentColumn {
 struct MainWindow: View {
     let app: AppController
     @State private var invitation: URL?
+    @State private var awaitingSpeaker = false
     @State private var liveSidebarCollapsed = true
     @State private var choosingRecording = false
     @State private var importingRecording = false
@@ -498,6 +502,11 @@ struct MainWindow: View {
                     .padding(.bottom, 12)
                     .transition(.opacity)
             }
+            SidebarRow(item: .integrations, isSelected: section == .integrations, space: sidebarSpace,
+                       bot: MbotStatus(app: app, assistant: assistant, awaitingSpeaker: awaitingSpeaker)) {
+                show(.integrations)
+            }
+            .padding(.bottom, 6)
             AccountMenuButton(app: app)
         }
         .padding(.horizontal, 20)
@@ -674,6 +683,7 @@ struct MainWindow: View {
         }
         let order = SidebarItem.allCases
         movedUp = order.firstIndex(of: item)! < order.firstIndex(of: section)!
+        awaitingSpeaker = false
         section = item
         self.meeting = meeting
         self.utterance = utterance
@@ -708,11 +718,16 @@ struct MainWindow: View {
     @ViewBuilder private var content: some View {
         ZStack {
             switch section {
+            case .integrations:
+                MbotConnectionsPage(app: app, assistant: assistant)
+                    .id(app.collabAccount?.user?.id)
+                    .transition(.opacity)
             case .home, .settings:
                 HomeView(app: app, open: { show(.meetings, meeting: $0, todoKey: $1) }).transition(.opacity)
             case .meetings:
                 if let meeting {
-                    MeetingDetailView(app: app, id: meeting, utterance: utterance, todoKey: todoKey, back: { self.meeting = nil })
+                    MeetingDetailView(app: app, id: meeting, utterance: utterance, todoKey: todoKey, back: { awaitingSpeaker = false; self.meeting = nil })
+                        .onPreferenceChange(SpeakerReviewPending.self) { awaitingSpeaker = $0 }
                         .id(destinationID)
                         .entrance(from: .trailing, distance: 28)
                 } else {
@@ -734,14 +749,19 @@ struct SidebarRow: View {
     let item: SidebarItem
     let isSelected: Bool
     let space: Namespace.ID
+    var bot: MbotStatus?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Icon(item.icon, size: 16)
-                    .foregroundStyle(isSelected ? Palette.orange : Palette.secondary)
+                if let bot {
+                    MbotAvatar(status: bot, size: 26).frame(width: 20).accessibilityHidden(true)
+                } else {
+                    Icon(item.icon, size: 16)
+                        .foregroundStyle(isSelected ? Palette.orange : Palette.secondary)
+                }
                 Text(item.title)
                     .font(isSelected ? Typo.bodyStrong : Typo.body)
                     .foregroundStyle(isSelected ? Palette.text : Palette.secondary)

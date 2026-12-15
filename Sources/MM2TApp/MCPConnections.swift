@@ -41,27 +41,86 @@ import Observation
     }
 
     /// A repeated setup may reuse only the same account, client, scope and local credential.
-    func reusableID(client: MCPClient?, permissions: Set<Permission>, folderIds: [UUID]?,
+    public func reusableID(client: MCPClient, permissions: Set<Permission>, folderIds: [UUID]?,
                            isLocal: (UUID) -> Bool) -> UUID? {
         guard owner() == user, !busy, !failed else { return nil }
         let scopes = Set(permissions.map(\.rawValue)).union(["meetings:read"])
         return grants.first { grant in
-            grant.name == (client?.rawValue ?? "MCP") && Set(grant.scopes) == scopes &&
+            grant.name == client.rawValue && Set(grant.scopes) == scopes &&
                 grant.folderIds.map(Set.init) == folderIds.map(Set.init) && isLocal(grant.id)
         }?.id
     }
 
-    /// Both setup actions use the complete tool set. A narrower, older grant
-    /// stays unchanged until its owner explicitly revokes it.
-    public func prepareConnection(for client: MCPClient?, isLocal: (UUID) -> Bool) async -> UUID? {
-        await refresh()
-        guard !failed, !busy, owner() == user, issued == nil else { return nil }
+    private func prepare(_ client: MCPClient, isLocal: (UUID) -> Bool, save: (UUID, String) throws -> Void,
+                         created: inout [UUID]) async throws -> UUID {
+        try Task.checkCancellation()
         let permissions = Set(Permission.allCases)
         if let id = reusableID(client: client, permissions: permissions, folderIds: nil, isLocal: isLocal) {
             return id
         }
-        await create(name: client?.rawValue ?? "MCP", permissions: permissions, folderIds: nil)
-        return issuedID
+        await create(name: client.rawValue, permissions: permissions, folderIds: nil)
+        defer { forgetToken() }
+        guard let id = issuedID, let token else { throw URLError(.badServerResponse) }
+        created.append(id)
+        try save(id, token)
+        return id
+    }
+
+    private func rollback(_ created: [UUID], remove: (UUID) -> Void) async {
+        // Leaving the page cancels setup. Cleanup still needs a live HTTP task.
+        for id in created {
+            remove(id)
+            await Task { await self.revoke(id) }.value
+        }
+    }
+
+    /// Each CLI writes its own configuration. Keep successful installs on a partial failure.
+    public func connect(_ installations: [MCPClient.Installation], executable: URL, fixture: URL?,
+                        isLocal: (UUID) -> Bool, save: (UUID, String) throws -> Void,
+                        remove: (UUID) -> Void) async -> Set<MCPClient> {
+        guard !installations.isEmpty, !busy, issued == nil, owner() == user else { return [] }
+        await refresh()
+        guard !failed, !busy else { return [] }
+        var installed = Set<MCPClient>()
+        for installation in installations {
+            guard !Task.isCancelled, owner() == user, !failed else { break }
+            var created = [UUID]()
+            do {
+                let id = try await prepare(installation.id, isLocal: isLocal, save: save, created: &created)
+                try Task.checkCancellation()
+                let setup = MCPSetup(executable: executable, id: id, fixture: fixture)
+                guard await setup.install(installation, fixture: fixture) else { throw CocoaError(.fileWriteUnknown) }
+                installed.insert(installation.id)
+            } catch {
+                await rollback(created, remove: remove)
+            }
+        }
+        return installed
+    }
+
+    /// One clipboard write for the whole selection. Existing grants survive a failed batch.
+    public func copyCommands(for clients: Set<MCPClient>, executable: URL, fixture: URL?,
+                             isLocal: (UUID) -> Bool, save: (UUID, String) throws -> Void,
+                             remove: (UUID) -> Void, copy: (String) -> Bool) async -> Bool {
+        guard !clients.isEmpty, !busy, issued == nil, owner() == user else { return false }
+        await refresh()
+        guard !failed, !busy, owner() == user else { return false }
+        var created = [UUID]()
+        var lines = [String]()
+        do {
+            for client in MCPClient.allCases where clients.contains(client) {
+                let id = try await prepare(client, isLocal: isLocal, save: save, created: &created)
+                let server = MCPSetup(executable: executable, id: id, fixture: fixture)
+                guard let line = client.manualSetup(server, fixture: fixture) else { throw CocoaError(.fileWriteInvalidFileName) }
+                lines.append(line)
+            }
+            try Task.checkCancellation()
+            guard owner() == user, copy(lines.joined(separator: "\n")) else { throw CocoaError(.fileWriteUnknown) }
+            return true
+        } catch {
+            await rollback(created, remove: remove)
+            return false
+        }
     }
 
     public func forgetToken() { issued = nil }

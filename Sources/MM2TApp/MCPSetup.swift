@@ -1,37 +1,112 @@
+import AppKit
 import Foundation
 import MM2TProviders
 
 public enum MCPClient: String, CaseIterable, Sendable {
     case codex = "Codex"
     case claude = "Claude Code"
-    case hermes = "Hermes"
+    case claudeDesktop = "Claude Desktop"
+    case gemini = "Gemini CLI"
     case agy = "Antigravity"
+    case hermes = "Hermes"
+    case cursor = "Cursor"
+    case vscode = "VS Code"
+    case windsurf = "Windsurf"
+    case kiro = "Kiro"
+    case opencode = "opencode"
+
+    /// A JSON file mm2t edits itself, for assistants without an `mcp add` command.
+    public struct ConfigFile: Sendable, Equatable {
+        public enum Format: Sendable { case mcpServers, vscode, opencode }
+        /// Relative to the home directory.
+        public let path: String
+        public let format: Format
+
+        var key: String {
+            switch format {
+            case .mcpServers: "mcpServers"
+            case .vscode: "servers"
+            case .opencode: "mcp"
+            }
+        }
+    }
+
+    public var configFile: ConfigFile? {
+        switch self {
+        case .claudeDesktop: ConfigFile(path: "Library/Application Support/Claude/claude_desktop_config.json", format: .mcpServers)
+        case .cursor: ConfigFile(path: ".cursor/mcp.json", format: .mcpServers)
+        case .vscode: ConfigFile(path: "Library/Application Support/Code/User/mcp.json", format: .vscode)
+        case .windsurf: ConfigFile(path: ".codeium/windsurf/mcp_config.json", format: .mcpServers)
+        case .kiro: ConfigFile(path: ".kiro/settings/mcp.json", format: .mcpServers)
+        case .opencode: ConfigFile(path: ".config/opencode/opencode.json", format: .opencode)
+        case .codex, .claude, .gemini, .agy, .hermes: nil
+        }
+    }
+
+    /// The file a CLI's `mcp add` writes, read to confirm the entry before contacting the bridge.
+    var cliConfigFile: ConfigFile? {
+        self == .gemini ? ConfigFile(path: ".gemini/settings.json", format: .mcpServers) : nil
+    }
+
+    public var usesCLI: Bool { configFile == nil }
+
+    /// Whether a connection check can confirm this assistant's own entry, not only the bridge.
+    public var verifiesEntry: Bool { [.codex, .claude, .gemini].contains(self) || configFile != nil }
+
+    private var bundleID: String? {
+        switch self {
+        case .claudeDesktop: "com.anthropic.claudefordesktop"
+        case .cursor: "com.todesktop.230313mzl4w4u92"
+        case .vscode: "com.microsoft.VSCode"
+        case .windsurf: "com.exafunction.windsurf"
+        case .kiro: "dev.kiro.desktop"
+        default: nil
+        }
+    }
+
+    private static func onPath(_ name: String) -> [URL] {
+        AssistantCLI.searchPath.split(separator: ":").filter { $0.hasPrefix("/") }
+            .map { URL(filePath: String($0)).appending(component: name) }
+    }
 
     private var candidates: [URL] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
         switch self {
         case .codex: return [AssistantCLI.codexCLI.executable].compactMap { $0 }
         case .claude: return [AssistantCLI.claudeCLI.executable].compactMap { $0 }
         case .agy: return [AssistantCLI.antigravityCLI.executable].compactMap { $0 }
-        case .hermes:
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            let paths = AssistantCLI.searchPath.split(separator: ":").filter { $0.hasPrefix("/") }
-                .map { URL(filePath: String($0)).appending(component: "hermes") }
-            return [home.appending(path: ".hermes/hermes-agent/venv/bin/hermes")] + paths
+        case .gemini: return Self.onPath("gemini")
+        case .hermes: return [home.appending(path: ".hermes/hermes-agent/venv/bin/hermes")] + Self.onPath("hermes")
+        case .opencode: return [home.appending(path: ".opencode/bin/opencode")] + Self.onPath("opencode")
+        case .claudeDesktop, .cursor, .vscode, .windsurf, .kiro: return []
         }
     }
 
     public struct Installation: Identifiable, Sendable {
         public let id: MCPClient
-        let executable: URL
+        /// The CLI, or the app bundle for a desktop assistant.
+        public let executable: URL
     }
 
+    /// Only assistants found on this Mac: CLIs that answer `mcp add --help`,
+    /// apps Launch Services knows, and opencode's own executable.
     public static func installed() async -> [Installation] {
-        await discover { $0.candidates }
+        async let tools = discover { $0.candidates }
+        let apps = allCases.compactMap { client -> Installation? in
+            if let id = client.bundleID {
+                return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { Installation(id: client, executable: $0) }
+            }
+            guard client.configFile != nil else { return nil }
+            return client.candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+                .map { Installation(id: client, executable: $0) }
+        }
+        let found = await tools + apps
+        return allCases.compactMap { client in found.first { $0.id == client } }
     }
 
     static func discover(candidates: @escaping @Sendable (Self) -> [URL]) async -> [Installation] {
         await withTaskGroup(of: Installation?.self) { group in
-            for client in allCases {
+            for client in allCases where client.usesCLI {
                 group.addTask {
                     var seen = Set<URL>()
                     for url in candidates(client) where seen.insert(url.resolvingSymlinksInPath()).inserted {
@@ -77,15 +152,40 @@ public enum MCPClient: String, CaseIterable, Sendable {
         switch self {
         case .codex: "codex"
         case .claude: "claude"
-        case .hermes: "hermes"
+        case .claudeDesktop: "claude-desktop"
+        case .gemini: "gemini"
         case .agy: "agy"
+        case .hermes: "hermes"
+        case .cursor: "cursor"
+        case .vscode: "vscode"
+        case .windsurf: "windsurf"
+        case .kiro: "kiro"
+        case .opencode: "opencode"
         }
+    }
+
+    /// What the user pastes by hand: a Terminal command for a CLI, the JSON to merge for a config file.
+    public func manualSetup(_ server: MCPSetup, fixture: URL? = nil) -> String? {
+        guard let file = configFile else { return shellCommand(server, fixture: fixture) }
+        let document = [file.key: [server.name: server.entry(file.format)]]
+        guard let data = try? JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Mirror direct installation, keeping the grant secret in the signed Mac app.
     /// Quote each word independently for the user's interactive zsh or bash.
-    public func shellCommand(_ server: MCPSetup) -> String? {
-        let words = [executableName] + arguments(server)
+    public func shellCommand(_ server: MCPSetup, fixture: URL? = nil) -> String? {
+        guard usesCLI else { return nil }
+        var words = [executableName] + arguments(server)
+        if let fixture {
+            // A command pasted from the preview must never modify everyday CLI profiles.
+            guard let env = try? isolatedEnvironment(in: fixture) else { return nil }
+            let profile = env.keys.filter { $0 != "PATH" && $0 != "LANG" }.sorted()
+            words = ["env"] + profile.map { $0 + "=" + (env[$0] ?? "") } + words
+        } else if self == .codex {
+            words = ["env", "-u", "CODEX_HOME"] + words
+        }
         guard !words.contains(where: { $0.rangeOfCharacter(from: .newlines) != nil }) else { return nil }
         return words.map { word in
             if !word.isEmpty && word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_./".contains($0)) }) {
@@ -95,7 +195,7 @@ public enum MCPClient: String, CaseIterable, Sendable {
         }.joined(separator: " ")
     }
 
-    /// Redirect every supported CLI to a separate profile in the test fixture.
+    /// Redirect every supported assistant to a separate profile in the test fixture.
     /// Keep the existing Codex directory so a previous test connection can be reused.
     func isolatedEnvironment(in fixture: URL) throws -> [String: String] {
         let directory = fixture.appending(component: executableName)
@@ -106,7 +206,7 @@ public enum MCPClient: String, CaseIterable, Sendable {
         case .codex: env["CODEX_HOME"] = directory.path
         case .claude: env["CLAUDE_CONFIG_DIR"] = directory.path
         case .hermes: env["HERMES_HOME"] = directory.path
-        case .agy: break // Antigravity keeps its MCP config under $HOME/.gemini.
+        default: break // The rest keep their configuration under $HOME.
         }
         return env
     }
@@ -116,9 +216,20 @@ public enum MCPClient: String, CaseIterable, Sendable {
         switch self {
         case .codex: return ["mcp", "add", server.name, "--"] + command
         case .claude: return ["mcp", "add", "--transport", "stdio", "--scope", "user", server.name, "--"] + command
+        case .gemini: return ["mcp", "add", "--scope", "user", server.name] + command
         case .agy: return ["mcp", "add", server.name, "--"] + command
         case .hermes:
             return ["mcp", "add", server.name, "--command", server.command, "--args"] + server.args
+        case .claudeDesktop, .cursor, .vscode, .windsurf, .kiro, .opencode: return []
+        }
+    }
+
+    /// Removes an entry by name from the scope `arguments` writes to.
+    func removal(_ name: String) -> [String] {
+        switch self {
+        case .claude: ["mcp", "remove", "--scope", "user", name]
+        case .gemini: ["mcp", "remove", "--scope", "user", name]
+        default: ["mcp", "remove", name]
         }
     }
 }
@@ -129,39 +240,157 @@ public struct MCPSetup: Sendable, Encodable {
     public let command: String
     public let args: [String]
     public let name: String
+    /// Builds before 1.9 named each entry after its grant; reconnecting replaces it.
+    let legacyName: String
 
     public init(executable: URL, id: UUID, fixture: URL? = nil) {
         command = executable.path
-        name = "mm2t-" + id.uuidString.lowercased().prefix(8)
+        name = "mm2t"
+        legacyName = "mm2t-" + id.uuidString.lowercased().prefix(8)
         args = ["mm2t-mcp", id.uuidString.lowercased()] + (fixture.map { [$0.path] } ?? [])
     }
 
-    public var prompt: String {
-        let configuration = (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return String(localized: "Add this local stdio MCP server on this Mac. Keep other connections unchanged. Verify with meeting_status only. Do not join a meeting, record or ask for a token.") + "\n" + configuration
+    /// A host app may set CODEX_HOME to its own private account. The Codex button
+    /// and the Terminal command both target the user's standard Codex profile.
+    static func environment(for client: MCPClient, fixture: URL?) throws -> [String: String] {
+        if let fixture { return try client.isolatedEnvironment(in: fixture) }
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = AssistantCLI.searchPath
+        if client == .codex { env.removeValue(forKey: "CODEX_HOME") }
+        return env
     }
 
     // Claude rejects duplicate names. A retry is safe only when the user entry
     // already points at this exact bridge, grant and (if applicable) fixture.
     func matchesClaudeEntry(in environment: [String: String]) -> Bool {
-        struct Config: Decodable {
-            struct Entry: Decodable {
-                let type: String?
-                let command: String?
-                let args: [String]?
-            }
-            let mcpServers: [String: Entry]
-        }
         let home = environment["CLAUDE_CONFIG_DIR"] ?? environment["HOME"] ?? NSHomeDirectory()
-        let url = URL(filePath: home).appending(component: ".claude.json")
-        guard let data = try? Data(contentsOf: url),
-              let entry = try? JSONDecoder().decode(Config.self, from: data).mcpServers[name] else { return false }
-        return entry.type == "stdio" && entry.command == command && entry.args == args
+        return matchesClaudeFile(URL(filePath: home).appending(component: ".claude.json"), desktop: false)
+    }
+
+    private struct ClaudeEntry: Decodable {
+        let type: String?
+        let command: String?
+        let args: [String]?
+    }
+
+    private func claudeEntries(_ url: URL) -> [String: ClaudeEntry]? {
+        struct Config: Decodable { let mcpServers: [String: ClaudeEntry] }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Config.self, from: data).mcpServers
+    }
+
+    func matchesClaudeFile(_ url: URL, desktop: Bool) -> Bool {
+        guard let entry = claudeEntries(url)?[name] else { return false }
+        return (entry.type == "stdio" || (desktop && entry.type == nil)) && entry.command == command && entry.args == args
+    }
+
+    /// Claude rejects a second "mm2t". Replace it only when it is another mm2t bridge
+    /// (an older grant or app location), never a server the user named mm2t themselves.
+    func replacesClaudeEntry(in environment: [String: String]) -> Bool {
+        let home = environment["CLAUDE_CONFIG_DIR"] ?? environment["HOME"] ?? NSHomeDirectory()
+        guard let entry = claudeEntries(URL(filePath: home).appending(component: ".claude.json"))?[name] else { return false }
+        return entry.args?.first == "mm2t-mcp" && entry.command?.hasSuffix("/Contents/MacOS/mm2t") == true &&
+            !(entry.command == command && entry.args == args)
+    }
+
+    // MARK: Config files mm2t edits itself
+
+    /// This bridge's entry in a config file's own shape.
+    func entry(_ format: MCPClient.ConfigFile.Format) -> [String: Any] {
+        switch format {
+        case .mcpServers: ["command": command, "args": args]
+        case .vscode: ["type": "stdio", "command": command, "args": args]
+        case .opencode: ["type": "local", "command": [command] + args, "enabled": true]
+        }
+    }
+
+    /// The command and arguments of an entry, when it is a local stdio server.
+    static func launch(_ value: Any, _ format: MCPClient.ConfigFile.Format) -> (command: String, args: [String])? {
+        guard let entry = value as? [String: Any] else { return nil }
+        switch format {
+        case .mcpServers, .vscode:
+            if let type = entry["type"] as? String, type != "stdio" { return nil }
+            guard let command = entry["command"] as? String else { return nil }
+            return (command, entry["args"] as? [String] ?? [])
+        case .opencode:
+            guard entry["type"] as? String == "local",
+                  let words = entry["command"] as? [String], let command = words.first else { return nil }
+            return (command, Array(words.dropFirst()))
+        }
+    }
+
+    /// Another grant's or another app copy's bridge, which reconnecting may replace.
+    static func isBridge(_ launch: (command: String, args: [String])?) -> Bool {
+        guard let launch else { return false }
+        return launch.args.first == "mm2t-mcp" && launch.command.hasSuffix("/Contents/MacOS/mm2t")
+    }
+
+    static func home(for client: MCPClient, fixture: URL?) -> URL? {
+        guard let fixture else { return FileManager.default.homeDirectoryForCurrentUser }
+        return (try? client.isolatedEnvironment(in: fixture)["HOME"]).flatMap { $0 }.map { URL(filePath: $0) }
+    }
+
+    private static func servers(_ file: MCPClient.ConfigFile, home: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: home.appending(path: file.path)),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return root[file.key] as? [String: Any]
+    }
+
+    func matchesConfig(_ file: MCPClient.ConfigFile, home: URL) -> Bool {
+        guard let value = Self.servers(file, home: home)?[name], let launch = Self.launch(value, file.format) else { return false }
+        // A turned-off entry is still mm2t's own, so it can be replaced, but it is not connected.
+        if file.format == .opencode, (value as? [String: Any])?["enabled"] as? Bool == false { return false }
+        return launch.command == command && launch.args == args
+    }
+
+    /// A config entry named mm2t that this app did not write is the user's; leave it alone.
+    func blocksConfig(_ file: MCPClient.ConfigFile, home: URL) -> Bool {
+        guard let value = Self.servers(file, home: home)?[name] else { return false }
+        return !Self.isBridge(Self.launch(value, file.format))
+    }
+
+    /// Merge this entry into the file and keep everything else. A file that is not plain
+    /// JSON (JSONC comments, say) is never rewritten; the user can paste the manual setup.
+    func writeConfig(_ file: MCPClient.ConfigFile, home: URL) -> Bool {
+        let manager = FileManager.default
+        let url = home.appending(path: file.path).resolvingSymlinksInPath()
+        var root: [String: Any] = [:]
+        var permissions: Any?
+        if manager.fileExists(atPath: url.path) {
+            guard let data = try? Data(contentsOf: url) else { return false }
+            if data.contains(where: { !" \t\r\n".utf8.contains($0) }) {
+                guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+                root = object
+            }
+            permissions = try? manager.attributesOfItem(atPath: url.path)[.posixPermissions]
+        }
+        if root[file.key] != nil, !(root[file.key] is [String: Any]) { return false }
+        var servers = root[file.key] as? [String: Any] ?? [:]
+        if let current = servers[name], !Self.isBridge(Self.launch(current, file.format)) { return false }
+        servers[name] = entry(file.format)
+        if let legacy = servers[legacyName], Self.isBridge(Self.launch(legacy, file.format)) {
+            servers.removeValue(forKey: legacyName)
+        }
+        root[file.key] = servers
+        do {
+            let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try (data + Data([10])).write(to: url, options: .atomic)
+            if let permissions { try manager.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path) }
+            return true
+        } catch { return false }
     }
 
     public func install(_ installation: MCPClient.Installation, fixture: URL? = nil) async -> Bool {
         let client = installation.id
         let args = client.arguments(self)
+        if let file = client.configFile {
+            guard let home = Self.home(for: client, fixture: fixture) else { return false }
+            return await Task.detached { writeConfig(file, home: home) }.value
+        }
+        if let file = client.cliConfigFile, let home = Self.home(for: client, fixture: fixture), blocksConfig(file, home: home) {
+            return false
+        }
         let hermes = client == .hermes
         return await Task.detached {
             let process = Process()
@@ -172,19 +401,29 @@ public struct MCPSetup: Sendable, Encodable {
             process.standardOutput = hermes ? output.fileHandleForWriting : FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.standardInput = hermes ? input.fileHandleForReading : FileHandle.nullDevice
-            var env = ProcessInfo.processInfo.environment
-            env["PATH"] = AssistantCLI.searchPath
-            if let fixture {
-                do { env = try client.isolatedEnvironment(in: fixture) }
-                catch { return false }
-                process.currentDirectoryURL = fixture
-            } else {
-                process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-            }
+            guard let env = try? Self.environment(for: client, fixture: fixture) else { return false }
+            process.currentDirectoryURL = fixture ?? FileManager.default.homeDirectoryForCurrentUser
             process.environment = env
             if hermes {
                 try? input.fileHandleForWriting.write(contentsOf: Data([10]))
                 try? input.fileHandleForWriting.close()
+            }
+            func run(_ arguments: [String]) async -> Bool {
+                let step = Process()
+                step.executableURL = installation.executable
+                step.arguments = arguments
+                step.environment = env
+                step.currentDirectoryURL = process.currentDirectoryURL
+                step.standardInput = FileHandle.nullDevice
+                step.standardOutput = FileHandle.nullDevice
+                step.standardError = FileHandle.nullDevice
+                guard (try? step.run()) != nil else { return false }
+                for _ in 0..<100 where step.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+                if step.isRunning { step.terminate(); return false }
+                return step.terminationStatus == 0
+            }
+            if client == .claude, replacesClaudeEntry(in: env) {
+                guard await run(["mcp", "remove", "--scope", "user", name]) else { return false }
             }
             do { try process.run() } catch { return false }
             // Hermes prompts after discovery and also exits zero on cancellation.
@@ -196,17 +435,146 @@ public struct MCPSetup: Sendable, Encodable {
                 return text.contains("Saved '" + name + "' to ") && text.contains("tools enabled")
             }
             if hermes { try? output.fileHandleForWriting.close() }
+            var installed = false
             for _ in 0..<300 {
                 if !process.isRunning {
-                    guard process.terminationStatus == 0 else {
-                        return client == .claude && matchesClaudeEntry(in: env)
-                    }
-                    return await saved.value
+                    if process.terminationStatus == 0 { installed = await saved.value }
+                    else { installed = client == .claude && matchesClaudeEntry(in: env) }
+                    break
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if process.isRunning { process.terminate() }
-            return false
+            // Leave one "mm2t" per assistant. Hermes's removal command is unverified, so its old entry stays.
+            if installed, !hermes {
+                _ = await run(client.removal(legacyName))
+            }
+            return installed
         }.value
+    }
+}
+
+extension MCPSetup {
+    public enum Check: Sendable, Equatable {
+        case notConfigured, disabled, unavailable, available([String])
+
+        public var tools: [String]? {
+            if case .available(let names) = self { return names }
+            return nil
+        }
+    }
+
+    struct CodexEntry: Decodable {
+        struct Transport: Decodable {
+            let type: String
+            let command: String
+            let args: [String]
+        }
+        let name: String
+        let enabled: Bool
+        let transport: Transport
+        let enabled_tools: [String]?
+        let disabled_tools: [String]?
+
+        func permits(_ name: String) -> Bool {
+            (enabled_tools?.contains(name) ?? true) && disabled_tools?.contains(name) != true
+        }
+    }
+
+    func codexEntry(_ data: Data) -> CodexEntry? {
+        guard let entry = try? JSONDecoder().decode(CodexEntry.self, from: data),
+              entry.name == name, entry.transport.type == "stdio", entry.transport.command == command,
+              entry.transport.args == args else { return nil }
+        return entry
+    }
+
+    private func codexRegistration(fixture: URL?) async throws -> CodexEntry? {
+        guard let cli = AssistantCLI.codexCLI.executable else { return nil }
+        let process = Process()
+        process.executableURL = cli
+        process.arguments = ["mcp", "get", name, "--json"]
+        process.environment = try Self.environment(for: .codex, fixture: fixture)
+        process.currentDirectoryURL = fixture ?? FileManager.default.homeDirectoryForCurrentUser
+        process.standardInput = FileHandle.nullDevice
+        guard let data = try await Self.output(process, timeout: 5) else { return nil }
+        return codexEntry(data)
+    }
+
+    /// Verify the client's entry before contacting the signed bridge. Never run
+    /// a command read from an external configuration file.
+    public func check(client: MCPClient, fixture: URL? = nil) async -> Check {
+        var codex: CodexEntry?
+        if client == .codex {
+            do {
+                guard let entry = try await codexRegistration(fixture: fixture) else { return .notConfigured }
+                guard entry.enabled else { return .disabled }
+                codex = entry
+            } catch { return .unavailable }
+        } else if client == .claude {
+            guard let env = try? Self.environment(for: client, fixture: fixture),
+                  matchesClaudeEntry(in: env) else { return .notConfigured }
+        } else if let file = client.configFile ?? client.cliConfigFile {
+            guard let home = Self.home(for: client, fixture: fixture), matchesConfig(file, home: home) else { return .notConfigured }
+        }
+        let process = Process()
+        process.executableURL = URL(filePath: command)
+        process.arguments = args
+        let requests = """
+        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mm2t","version":"1"}}}
+        {"jsonrpc":"2.0","method":"notifications/initialized"}
+        {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+
+        """
+        do {
+            guard let data = try await Self.output(process, input: Data(requests.utf8), timeout: 12) else { return .unavailable }
+            let result = Self.checkReplies(data)
+            guard let codex, let tools = result.tools else { return result }
+            let permitted = tools.filter(codex.permits)
+            return permitted.isEmpty ? .disabled : .available(permitted)
+        } catch { return .unavailable }
+    }
+
+    private static func output(_ process: Process, input: Data? = nil, timeout: Int) async throws -> Data? {
+        let stdin = Pipe(), stdout = Pipe()
+        if input != nil { process.standardInput = stdin }
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        try Task.checkCancellation()
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        let reader = Task.detached { stdout.fileHandleForReading.readDataToEndOfFile() }
+        if let input {
+            try stdin.fileHandleForWriting.write(contentsOf: input)
+            try stdin.fileHandleForWriting.close()
+        }
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        while process.isRunning {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard process.terminationStatus == 0 else { return nil }
+        return await reader.value
+    }
+
+    static func checkReplies(_ data: Data) -> Check {
+        struct Reply: Decodable {
+            struct Result: Decodable {
+                struct Named: Decodable { let name: String }
+                let serverInfo: Named?
+                let tools: [Named]?
+            }
+            let jsonrpc: String
+            let id: Int
+            let result: Result
+        }
+        let decoder = JSONDecoder()
+        // The bridge answers concurrently, so replies may arrive in either order.
+        let replies = data.split(separator: 10).compactMap { try? decoder.decode(Reply.self, from: $0) }
+            .filter { $0.jsonrpc == "2.0" }.sorted { $0.id < $1.id }
+        guard replies.count == 2, data.split(separator: 10).count == 2, let first = replies.first, let second = replies.last,
+              first.id == 1, first.result.serverInfo?.name == "mm2t",
+              second.id == 2, let tools = second.result.tools,
+              tools.contains(where: { $0.name == "meetings_search" }) else { return .unavailable }
+        return .available(tools.map(\.name))
     }
 }

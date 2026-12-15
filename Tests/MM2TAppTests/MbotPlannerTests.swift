@@ -246,7 +246,7 @@ import Testing
         let id = UUID()
         let path = "/Test App/Sam's $(echo injected); mm2t"
         let server = MCPSetup(executable: URL(filePath: path), id: id)
-        for client in MCPClient.allCases {
+        for client in MCPClient.allCases where client.usesCLI {
             let command = try #require(client.shellCommand(server))
             #expect(!command.contains("mm2t_agent_") && !command.contains("Authorization"))
             #expect(command.contains("'/Test App/Sam'\\''s $(echo injected); mm2t'"))
@@ -258,12 +258,10 @@ import Testing
         #expect(MCPClient.codex.shellCommand(MCPSetup(executable: URL(filePath: "/Mac\nApp"), id: id)) == nil)
     }
 
-    @Test func clientSetupDoesNotRequireBearerInPromptOrArguments() {
+    @Test func clientSetupDoesNotRequireBearerInArguments() {
         let id = UUID()
         let server = MCPSetup(executable: URL(filePath: "/Test App/mm2t"), id: id)
-        #expect(server.prompt.contains("meeting_status") && server.prompt.contains(id.uuidString.lowercased()))
-        #expect(!server.prompt.contains("mm2t_agent_") && !server.prompt.contains("Authorization"))
-        for client in MCPClient.allCases {
+        for client in MCPClient.allCases where client.usesCLI {
             let args = client.arguments(server)
             #expect(args.contains("/Test App/mm2t") && args.suffix(2) == server.args[...])
             #expect(args.prefix(2) == ["mcp", "add"])

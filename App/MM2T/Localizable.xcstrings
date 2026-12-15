@@ -1,6 +1,566 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Click Connect, or add the configuration below to the config file shown above." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按「連接助理」，或把下方設定加入上方顯示的設定檔。"
+          }
+        }
+      }
+    },
+    "Start a new Gemini CLI session and enter /mcp. Look for mm2t." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟新的 Gemini CLI 對話，輸入 /mcp，找到 mm2t。"
+          }
+        }
+      }
+    },
+    "Quit and reopen %@. mm2t appears in its MCP servers." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束並重新開啟 %@，mm2t 會出現在它的 MCP 伺服器中。"
+          }
+        }
+      }
+    },
+    "Copy configuration" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製設定"
+          }
+        }
+      }
+    },
+    "Copy to generate the configuration for this Mac." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按複製產生這台 Mac 的設定。"
+          }
+        }
+      }
+    },
+    "%@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        }
+      }
+    },
+    "%lld tools" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個工具"
+          }
+        }
+      }
+    },
+    "Add Mbot to Microsoft Teams?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要讓 Mbot 加入這場 Teams 會議嗎？"
+          }
+        }
+      }
+    },
+    "Allow mm2t to read the active tab so it can find Meet and Teams calls." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許 mm2t 讀取目前分頁，以偵測 Google Meet 和 Teams 會議。"
+          }
+        }
+      }
+    },
+    "Ask the assistant to find a decision from your last meeting." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請助理查詢上次會議的決議，確認能讀取會議內容。"
+          }
+        }
+      }
+    },
+    "Assistant access" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助理權限"
+          }
+        }
+      }
+    },
+    "Authorized · not tested" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已授權 · 待測試"
+          }
+        }
+      }
+    },
+    "Celebrate" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "慶祝"
+          }
+        }
+      }
+    },
+    "Click Connect or run the command below in Terminal." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按「連線」，或在終端機執行下方指令。"
+          }
+        }
+      }
+    },
+    "Config" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定檔"
+          }
+        }
+      }
+    },
+    "Configured · %lld tools" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已設定 · %lld 個工具"
+          }
+        }
+      }
+    },
+    "Connect to see which tools mm2t returns." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線後，這裡會列出 mm2t 的工具。"
+          }
+        }
+      }
+    },
+    "Connection path" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線路徑"
+          }
+        }
+      }
+    },
+    "Connection steps" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線方式"
+          }
+        }
+      }
+    },
+    "Copy to generate the command for this Mac." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按「複製指令」即可產生這台 Mac 專用的指令。"
+          }
+        }
+      }
+    },
+    "Detect meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偵測會議"
+          }
+        }
+      }
+    },
+    "Developer" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發者"
+          }
+        }
+      }
+    },
+    "Disabled in Codex" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 已停用"
+          }
+        }
+      }
+    },
+    "Documentation" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說明文件"
+          }
+        }
+      }
+    },
+    "Each assistant can read and edit all meetings, rooms and calendars, control recording, send Mbot and post in meeting chat." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授權後，助理可讀寫所有會議、共享空間與行事曆，控制錄音、派遣 Mbot 並在會議中公開發言。"
+          }
+        }
+      }
+    },
+    "Enable this MCP server and its tools in Codex." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在 Codex 啟用這個 MCP 伺服器及其工具。"
+          }
+        }
+      }
+    },
+    "Endpoint" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服務網址"
+          }
+        }
+      }
+    },
+    "In the Codex app, open Settings → MCP servers. Profiles using a custom CODEX_HOME have separate settings." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面版請開啟「設定 → MCP 伺服器」。指定 CODEX_HOME 的環境會讀取各自的設定檔。"
+          }
+        }
+      }
+    },
+    "Local service on this Mac" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 的本機服務"
+          }
+        }
+      }
+    },
+    "MCP test failed" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 連線測試失敗"
+          }
+        }
+      }
+    },
+    "Manual setup" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動設定"
+          }
+        }
+      }
+    },
+    "Mbot & MCP Connections" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mbot與MCP連線"
+          }
+        }
+      }
+    },
+    "Meet shortcut" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meet 捷徑"
+          }
+        }
+      }
+    },
+    "No compatible assistants found on this Mac." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 上找不到支援 MCP 的助理。"
+          }
+        }
+      }
+    },
+    "No response from mm2t. Check the endpoint and try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法取得工具清單。請確認服務網址後再試一次。"
+          }
+        }
+      }
+    },
+    "Not connected" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未連線"
+          }
+        }
+      }
+    },
+    "Open Claude Code and check mm2t in /mcp." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Claude Code，輸入 /mcp 查看 mm2t 的連線狀態。"
+          }
+        }
+      }
+    },
+    "Open in browser" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟分頁"
+          }
+        }
+      }
+    },
+    "Recording notice" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音說明"
+          }
+        }
+      }
+    },
+    "Remote service" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遠端服務"
+          }
+        }
+      }
+    },
+    "Restart the assistant and check its MCP tools for mm2t." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動助理，在 MCP 工具清單中確認有 mm2t。"
+          }
+        }
+      }
+    },
+    "Server" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器"
+          }
+        }
+      }
+    },
+    "Setup required on this Mac" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 需要設定"
+          }
+        }
+      }
+    },
+    "Show all" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示全部"
+          }
+        }
+      }
+    },
+    "Show all meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有會議"
+          }
+        }
+      }
+    },
+    "Show fewer meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合會議"
+          }
+        }
+      }
+    },
+    "Show less" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合"
+          }
+        }
+      }
+    },
+    "Sign in to connect assistants and send Mbot to meetings." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入後即可連結助理，或派 Mbot 加入會議。"
+          }
+        }
+      }
+    },
+    "Start a new Codex CLI session and enter /mcp. Look for mm2t." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在終端機開啟新的 Codex 對話，輸入 /mcp，找到 mm2t。"
+          }
+        }
+      }
+    },
+    "Switch to your Meet or Teams tab to show it here." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換到 Meet 或 Teams 會議分頁，就會在這裡看到會議。"
+          }
+        }
+      }
+    },
+    "Testing connection…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在測試連線⋯"
+          }
+        }
+      }
+    },
+    "The assistant has no matching entry for this Mac." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 尚未設定對應的助理連線。"
+          }
+        }
+      }
+    },
+    "The command uses this Mac’s mm2t app. Your access token stays on this Mac." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個指令會啟動本機的 mm2t，指令中不含存取權杖。"
+          }
+        }
+      }
+    },
+    "Use meeting decisions in your code." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依照會議決議修改程式碼。"
+          }
+        }
+      }
+    },
+    "Where to find the tools" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在哪裡找到工具"
+          }
+        }
+      }
+    },
+    "mm2t returned %lld tools" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mm2t 回傳 %lld 個工具"
+          }
+        }
+      }
+    },
     "Sign in to Google Meet with the Mbot account." : {
       "localizations" : {
         "zh-Hant" : {
@@ -37,16 +597,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可在 Hermes 選用 Grok 或 DeepSeek。"
-          }
-        }
-      }
-    },
-    "Connecting or copying gives the assistant full access to all meetings, recording, Mbot, public chat, shared rooms and calendars." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連線或複製指令、提示詞後，助理可讀寫所有會議、共享空間與行事曆，控制錄音、派遣 Mbot 並在會議中公開發言。"
           }
         }
       }
@@ -101,32 +651,12 @@
         }
       }
     },
-    "Add a shortcut to Google Meet" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Google Meet 顯示加入按鈕"
-          }
-        }
-      }
-    },
     "Add the Mbot" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add the Mbot"
-          }
-        }
-      }
-    },
-    "Add this local stdio MCP server on this Mac. Keep other connections unchanged. Verify with meeting_status only. Do not join a meeting, record or ask for a token." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在這台 Mac 上新增下方的本機 stdio MCP 伺服器，保留其他連線。只呼叫 meeting_status 驗證，請勿入會、錄音或索取權杖。"
           }
         }
       }
@@ -161,16 +691,6 @@
         }
       }
     },
-    "Connect a calendar to see Google Meet and Teams calls here." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連結行事曆後，這裡會顯示 Google Meet 和 Teams 會議。"
-          }
-        }
-      }
-    },
     "Copy command" : {
       "localizations" : {
         "zh-Hant" : {
@@ -181,42 +701,12 @@
         }
       }
     },
-    "Copy setup prompt" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "複製提示詞"
-          }
-        }
-      }
-    },
     "Could not prepare the extension." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法準備擴充功能。"
-          }
-        }
-      }
-    },
-    "Couldn’t configure this client. Check its installation or copy the setup prompt." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法設定這個用戶端。請檢查安裝狀態，或改用複製提示詞。"
-          }
-        }
-      }
-    },
-    "Find meetings on your calendar" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從行事曆找會議"
           }
         }
       }
@@ -246,7 +736,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已送出邀請，可在「派 Mbot 入會」查看狀態。"
+            "value" : "已送出邀請，可在「Mbot」查看狀態。"
           }
         }
       }
@@ -271,36 +761,6 @@
         }
       }
     },
-    "Next 7 days" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未來 7 天"
-          }
-        }
-      }
-    },
-    "No upcoming Meet or Teams calls" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "近期沒有 Meet 或 Teams 會議"
-          }
-        }
-      }
-    },
-    "Past meetings" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "過去的會議"
-          }
-        }
-      }
-    },
     "Show extension folder" : {
       "localizations" : {
         "zh-Hant" : {
@@ -321,32 +781,12 @@
         }
       }
     },
-    "Use the setup prompt in an agent that supports local MCP servers." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在支援本機 MCP 的 AI 助理中貼上提示詞。"
-          }
-        }
-      }
-    },
     "While mm2t is running, Mbot will join future Meet and Teams calls you host or accept on connected calendars. It records audio, captions and chat. Get everyone’s consent first. Turn this off here at any time." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "mm2t 執行期間，Mbot 會自動加入目前已連結行事曆中，接下來由你主辦或已接受的 Meet 和 Teams 會議。Mbot 會錄音並記錄字幕與聊天，請先取得所有與會者同意。你可以隨時在這裡關閉。"
-          }
-        }
-      }
-    },
-    "MCP Connections" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MCP 連線"
           }
         }
       }
@@ -367,16 +807,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法更新連線，請先重新整理再試一次。"
-          }
-        }
-      }
-    },
-    "Revoke this connection?" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "撤銷這個用戶端的授權？"
           }
         }
       }
@@ -8192,16 +8622,6 @@
         }
       }
     },
-    "Send Mbot to a Meeting" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "派 Mbot 入會"
-          }
-        }
-      }
-    },
     "Sign in to send your Mbot." : {
       "localizations" : {
         "zh-Hant" : {
@@ -8408,6 +8828,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連線"
+          }
+        }
+      }
+    },
+    "Connection failed" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線失敗"
+          }
+        }
+      }
+    },
+    "Checking connection…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在偵測連線…"
+          }
+        }
+      }
+    },
+    "Connected · %lld tools" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已連線 · %lld 個工具"
           }
         }
       }

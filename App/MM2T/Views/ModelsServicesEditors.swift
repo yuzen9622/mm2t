@@ -34,7 +34,6 @@ struct ServiceEditor: View {
             case .mm2t:
                 if let account = app.collabAccount {
                     CollabAccountSettings(account: account, people: app.people, showsPlan: true)
-                    if account.user != nil { MbotSetupActions(app: app) }
                 }
                 else { Text("mm2t plan sign-in is unavailable.").foregroundStyle(Palette.danger) }
             case .elevenLabs, .gemini, .grok, .soniox, .microsoft, .openAI, .claude, .deepSeek, .qwen:

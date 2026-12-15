@@ -1,17 +1,20 @@
 import AppKit
 import MM2TApp
+import MM2TSystem
 import UniformTypeIdentifiers
 import SwiftUI
 
 /// Sends the user's Mbot into a Google Meet or Teams meeting and shows each Mbot's state.
-struct MbotSheet: View {
+struct MbotMeetingsSection: View {
     let app: AppController
     let model: MbotAttendances
-    let dismiss: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var calendars = false
     @State private var consent = false
-    @State private var history = false
+    @State private var recentlyEnded: MbotAttendances.Attendance?
+    @State private var detectionSettings = false
+    @State private var expanded = false
+    @State private var showingDetails = false
     @State private var extensionHelp = false
     @State private var extensionFailed = false
     @State private var now = Date()
@@ -19,21 +22,57 @@ struct MbotSheet: View {
     private var planner: MbotPlanner { app.mbotPlanner }
     private var live: [MbotAttendances.Attendance] { model.items.filter(\.live) }
     private var choices: [MbotPlanner.Meeting] {
-        var choices = planner.meetings.filter { ($0.end ?? .distantFuture) > now }
-        if let browser = planner.browser, !choices.contains(where: { $0.key == browser.key && ($0.start ?? now) <= now }) {
-            choices.insert(browser, at: 0)
-        }
-        return choices.filter { meeting in
-            !live.contains { URL(string: $0.meetingUrl).flatMap(MbotPlanner.key) == meeting.key }
+        planner.choices(at: now, excluding: Set(live.compactMap { URL(string: $0.meetingUrl).flatMap(MbotPlanner.key) }))
+    }
+
+    private var availableBrowsers: [String] {
+        return app.setup.automation.filter { $0.value == .granted }.keys.sorted()
+    }
+
+    private var missingBrowsers: [String] {
+        app.setup.automation.filter { $0.value == .notDetermined || $0.value == .denied }.keys.sorted()
+    }
+
+    @ViewBuilder private var detection: some View {
+        if !missingBrowsers.isEmpty && planner.browser == nil && planner.openTab == nil {
+            PillButton("Detect meetings", icon: "video") { detectionSettings.toggle() }
+                .popover(isPresented: $detectionSettings) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Allow mm2t to read the active tab so it can find Meet and Teams calls.")
+                            .font(Typo.body).fixedSize(horizontal: false, vertical: true)
+                        ForEach(missingBrowsers, id: \.self) { id in
+                            let browser = SystemSignalReader.appName(bundleID: id) ?? id
+                            PermissionRow(title: "\(browser)", state: app.setup.automation[id] ?? .unknown,
+                                          pane: .automation, requestKind: .primary) {
+                                Task { await app.setup.requestAutomation(of: id) }
+                            }
+                        }
+                    }.padding(16).frame(width: 316)
+                }
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Send Mbot to a Meeting").font(Typo.title)
-                Spacer()
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text(verbatim: "Mbot").font(Typo.heading)
+                IconButton("Recording notice", icon: "info-circle", tint: Palette.secondary) { showingDetails.toggle() }
+                    .popover(isPresented: $showingDetails) {
+                        Text("Mbot records audio, captions and chat. Ask everyone before adding it.")
+                            .font(Typo.body).fixedSize(horizontal: false, vertical: true).padding(16).frame(width: 290)
+                    }
+                Spacer(minLength: 0)
                 if planner.loading || model.busy { ProgressView().controlSize(.small) }
+                detection
+                PillButton("Meet shortcut", icon: "external-link") { extensionHelp.toggle() }
+                    .popover(isPresented: $extensionHelp) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Add the Mbot").font(Typo.bodyStrong)
+                            Text("In Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked. Select the folder shown in Finder, then reload Meet.").fixedSize(horizontal: false, vertical: true)
+                            PillButton("Show extension folder", icon: "external-link") { revealExtension() }
+                            if extensionFailed { Text("Could not prepare the extension.").foregroundStyle(Palette.danger) }
+                        }.font(Typo.body).padding(16).frame(width: 336)
+                    }
                 if !app.dashboard.calendarSources.isEmpty {
                     PillButton("Calendars", icon: "calendar-event") { calendars.toggle() }
                         .popover(isPresented: $calendars, arrowEdge: .bottom) {
@@ -41,75 +80,59 @@ struct MbotSheet: View {
                         }
                 }
             }
-            Text("Mbot records audio, captions and chat. Ask everyone before adding it.")
-                .font(Typo.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if !live.isEmpty { records(live) }
-                    if planner.failed {
-                        Text("Some calendars couldn’t be refreshed.").foregroundStyle(Palette.danger)
+            VStack(alignment: .leading, spacing: 12) {
+                if !app.dashboard.calendarSources.isEmpty || planner.autoJoin {
+                    Toggle("Auto-join calendar meetings", isOn: Binding(get: { planner.autoJoin }, set: { enabled in
+                        if !enabled { planner.setAutoJoin(false) }
+                        else if planner.connected.isEmpty { calendars = true }
+                        else { consent = true }
+                    })).toggleStyle(SwitchStyle())
+                }
+                if !live.isEmpty { records(live) }
+                if planner.failed {
+                    Text("Some calendars couldn’t be refreshed.").foregroundStyle(Palette.danger)
+                }
+                let meetings = choices
+                if !meetings.isEmpty {
+                    group(expanded ? meetings : Array(meetings.prefix(2)))
+                    if meetings.count > 2 {
+                        Button(expanded ? "Show fewer meetings" : "Show all meetings") { expanded.toggle() }
+                            .buttonStyle(.link).font(Typo.caption)
                     }
-                    if !choices.isEmpty {
-                        let current = choices.filter { ($0.start ?? now) <= now }
-                        let upcoming = choices.filter { ($0.start ?? now) > now }
-                        if !current.isEmpty { group("In progress", current) }
-                        if !upcoming.isEmpty { group("Next 7 days", upcoming) }
-                    } else if !planner.loading && live.isEmpty {
-                        HStack(spacing: 12) {
-                            Icon("calendar-event", size: 20).foregroundStyle(Palette.orange)
-                            VStack(alignment: .leading, spacing: 4) {
-                                if planner.connected.isEmpty && !app.dashboard.calendarSources.isEmpty {
-                                    Text("Find meetings on your calendar").font(Typo.bodyStrong)
-                                    Text("Connect a calendar to see Google Meet and Teams calls here.").font(Typo.caption)
-                                        .foregroundStyle(Palette.secondary)
-                                } else {
-                                    Text("No upcoming Meet or Teams calls").font(Typo.bodyStrong)
-                                }
-                            }
-                            Spacer()
-                            if planner.connected.isEmpty && !app.dashboard.calendarSources.isEmpty {
-                                PillButton("Connect") { calendars = true }
-                            }
-                        }.padding(14).background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
+                } else if !planner.loading && live.isEmpty {
+                    Text("Switch to your Meet or Teams tab to show it here.")
+                        .font(Typo.caption).foregroundStyle(Palette.secondary)
+                }
+                if let item = recentlyEnded {
+                    HStack {
+                        row(item)
+                        IconButton("Close", icon: "x") { recentlyEnded = nil }
                     }
-                    Button("Add a shortcut to Google Meet") { extensionHelp.toggle() }
-                        .buttonStyle(.link).font(Typo.caption)
-                        .popover(isPresented: $extensionHelp) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("Add the Mbot").font(Typo.bodyStrong)
-                                Text("In Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked. Select the folder shown in Finder, then reload Meet.").fixedSize(horizontal: false, vertical: true)
-                                PillButton("Show extension folder", icon: "external-link") { revealExtension() }
-                                if extensionFailed { Text("Could not prepare the extension.").foregroundStyle(Palette.danger) }
-                            }.font(Typo.body).padding(16).frame(width: 336)
-                        }
-                    if model.items.contains(where: { !$0.live }) {
-                        DisclosureGroup("Past meetings", isExpanded: $history) {
-                            if history { records(model.items.filter { !$0.live }).padding(.top, 8) }
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4).padding(.vertical, 2)
-            }.frame(height: choices.isEmpty && live.isEmpty && !history ? 138 : 252)
+                }
+            }.card()
             if let error = model.error ?? planner.automaticError {
                 Text(verbatim: error).font(Typo.caption).foregroundStyle(Palette.danger)
             }
-            Divider()
-            HStack {
-                if !app.dashboard.calendarSources.isEmpty || planner.autoJoin {
-                    Toggle("Auto-join calendar meetings", isOn: Binding(get: { planner.autoJoin }, set: { enabled in
-                        if enabled { consent = true } else { planner.setAutoJoin(false) }
-                    })).toggleStyle(.switch).controlSize(.small)
-                        .disabled(planner.connected.isEmpty && !planner.autoJoin)
-                }
-                Spacer()
-                PillButton("Close", action: dismiss).keyboardShortcut(.cancelAction)
-            }
         }
-        .font(Typo.body).padding(22).frame(width: 516).background(Palette.window)
+        .font(Typo.body)
         .alert("Allow Mbot to join automatically?", isPresented: $consent) {
             Button("Allow auto-join") { planner.setAutoJoin(true) }
             Button("Keep manual", role: .cancel) { planner.setAutoJoin(false) }
         } message: {
             Text("While mm2t is running, Mbot will join future Meet and Teams calls you host or accept on connected calendars. It records audio, captions and chat. Get everyone’s consent first. Turn this off here at any time.")
+        }
+        .onChange(of: model.items) { previous, current in
+            // Surface an outcome for a just-finished request, never the account's history.
+            let active = Set(previous.filter(\.live).map(\.id))
+            if let ended = current.first(where: { active.contains($0.id) && ["failed", "rejected", "left"].contains($0.status) }) {
+                recentlyEnded = ended
+            } else if let ended = recentlyEnded, current.contains(where: { $0.live && $0.meetingUrl == ended.meetingUrl }) {
+                recentlyEnded = nil
+            }
+        }
+        .task(id: availableBrowsers) { app.checkOpenMbotCall(in: availableBrowsers) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            app.checkOpenMbotCall(in: availableBrowsers)
         }
         .task {
             await app.dashboard.reloadCalendar()
@@ -118,15 +141,10 @@ struct MbotSheet: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        .onChange(of: planner.connected, initial: true) {
-            if !planner.connected.isEmpty && !planner.hasChosen && !calendars { consent = true }
-        }
-        .onChange(of: calendars) {
-            if !calendars && !planner.connected.isEmpty && !planner.hasChosen { consent = true }
-        }
         .onChange(of: app.dashboard.calendarSources) { Task { await planner.refresh() } }
         .task {
             while !Task.isCancelled {
+                app.setup.refreshPermissions()
                 now = Date()
                 await model.refresh()
                 try? await Task.sleep(for: .seconds(4))
@@ -134,9 +152,8 @@ struct MbotSheet: View {
         }
     }
 
-    private func group(_ title: LocalizedStringKey, _ meetings: [MbotPlanner.Meeting]) -> some View {
+    private func group(_ meetings: [MbotPlanner.Meeting]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(Typo.captionStrong).foregroundStyle(Palette.secondary)
             ForEach(meetings) { meeting in
                 let next = (meeting.start ?? now) > now
                 HStack(spacing: 12) {
@@ -144,11 +161,17 @@ struct MbotSheet: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: meeting.title.isEmpty ? meeting.platform : meeting.title)
                             .font(Typo.bodyStrong).lineLimit(1)
-                        if let date = meeting.start {
+                        if meeting.start == nil {
+                            HStack(spacing: 5) {
+                                Text(planner.browser?.key == meeting.key ? "In progress" : "Open in browser")
+                                    .foregroundStyle(Palette.orange)
+                                Text(verbatim: meeting.url.lastPathComponent).foregroundStyle(Palette.secondary).lineLimit(1)
+                            }.font(Typo.caption)
+                        } else if !next {
+                            Text("In progress").font(Typo.caption).foregroundStyle(Palette.orange)
+                        } else if let date = meeting.start {
                             Text(verbatim: meeting.platform + " · " + date.formatted(date: .abbreviated, time: .shortened))
                                 .font(Typo.caption).foregroundStyle(Palette.secondary)
-                        } else {
-                            Text(verbatim: meeting.url.lastPathComponent).font(Typo.caption).foregroundStyle(Palette.secondary)
                         }
                     }
                     Spacer()
@@ -159,7 +182,8 @@ struct MbotSheet: View {
                                                      joinAt: meeting.start.flatMap { $0 > Date() ? $0 : nil })
                         }
                     }.disabled(model.busy)
-                }.padding(12).background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.control))
+                        .help("Mbot records audio, captions and chat. Ask everyone before adding it.")
+                }
             }
         }
     }
@@ -168,7 +192,7 @@ struct MbotSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(items) { item in
                 row(item)
-                if item.status == "in_call" || item.status == "left" {
+                if item.status == "in_call" {
                     MbotHistory(model: model, attendance: item)
                 }
                 ForEach(model.followUps.filter { $0.attendanceId == item.id }) { task in
@@ -183,7 +207,6 @@ struct MbotSheet: View {
                         Text(verbatim: Self.taskStatus(task) + " · " + task.instructions).lineLimit(1)
                     }.font(Typo.caption)
                 }
-                Divider()
             }
         }
     }
@@ -352,7 +375,7 @@ struct MbotInvitation: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Add Mbot to Google Meet?").font(Typo.title)
+            Text(link.host == "meet.google.com" ? "Add Mbot to Google Meet?" : "Add Mbot to Microsoft Teams?").font(Typo.title)
             Text(verbatim: link.absoluteString).textSelection(.enabled)
             if let user = app.collabAccount?.user {
                 Text(verbatim: user.email).font(Typo.caption).foregroundStyle(Palette.secondary)
