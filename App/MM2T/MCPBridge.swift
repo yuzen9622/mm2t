@@ -11,9 +11,10 @@ enum MM2TEntry {
         guard args.dropFirst().first == "mm2t-mcp" else { MainApp.main(); return }
         guard (3...4).contains(args.count), let id = UUID(uuidString: args[2]) else { exit(2) }
         let fixture = args.count == 4 ? URL(filePath: args[3]) : nil
-        guard let bridge = try? MCPBridge.load(id: id, fixture: fixture) else { exit(1) }
+        // A removed grant still answers, so the assistant can say what to do instead of "failed to start".
+        let bridge = try? MCPBridge.load(id: id, fixture: fixture)
         DispatchQueue.global().async {
-            bridge.serve()
+            MCPBridge.serve(bridge)
             exit(0)
         }
         dispatchMain()
@@ -85,43 +86,80 @@ struct MCPBridge: Codable, Sendable {
         }
     }
 
-    private func serveLine(_ line: String, session: URLSession) {
-        let data = Data(line.utf8)
-        guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              message["jsonrpc"] as? String == "2.0", message["method"] is String else { return }
+    private static let output = NSLock()
+
+    private static func write(_ object: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+        output.lock()
+        defer { output.unlock() }
+        FileHandle.standardOutput.write(data + Data([10]))
+    }
+
+    private static func failure(_ id: Any, _ message: String) -> [String: Any] {
+        ["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": message]]
+    }
+
+    private var server: String {
+        endpoint.host.map { host in endpoint.port.map { "\(host):\($0)" } ?? host } ?? endpoint.absoluteString
+    }
+
+    private func explain(_ response: URLResponse?, _ error: Error?) -> String {
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 401 || http.statusCode == 403 {
+                return "mm2t no longer accepts this connection. Reconnect it in mm2t → Mbot → MCP."
+            }
+            if http.statusCode == 200 { return "mm2t at \(server) sent an unexpected reply. Update mm2t and try again." }
+            return "mm2t at \(server) answered HTTP \(http.statusCode). Try again later."
+        }
+        if (error as? URLError)?.code == .timedOut { return "mm2t at \(server) did not answer in time. Try again." }
+        return "Cannot reach mm2t at \(server). Check the network or that the mm2t server is running."
+    }
+
+    /// Requests run concurrently, so a long events_read poll never holds up other tools.
+    private func forward(_ data: Data, id: Any?, session: URLSession, done: @escaping @Sendable () -> Void) {
         var request = URLRequest(url: endpoint, timeoutInterval: 90)
         request.httpMethod = "POST"
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         request.httpBody = data
-        let done = DispatchSemaphore(value: 0)
-        let expectsReply = message["id"] != nil
-        let failure = try? JSONSerialization.data(withJSONObject: [
-            "jsonrpc": "2.0", "id": message["id"] ?? NSNull(),
-            "error": ["code": -32000, "message": "mm2t unavailable. Check your connection and MCP authorization."]
-        ] as [String: Any])
-        session.dataTask(with: request) { data, response, _ in
-            defer { done.signal() }
-            guard expectsReply else { return }
-            var reply = failure
-            if let data, let http = response as? HTTPURLResponse, http.statusCode == 200,
+        nonisolated(unsafe) let id = id
+        session.dataTask(with: request) { data, response, error in
+            defer { done() }
+            guard let id else { return }
+            if let data, (response as? HTTPURLResponse)?.statusCode == 200,
                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                object["jsonrpc"] as? String == "2.0", object["id"] != nil {
-                reply = try? JSONSerialization.data(withJSONObject: object)
+                Self.write(object)
+            } else {
+                Self.write(Self.failure(id, explain(response, error)))
             }
-            if let reply { FileHandle.standardOutput.write(reply + Data([10])) }
         }.resume()
-        done.wait()
     }
 
-    func serve() {
+    static func serve(_ bridge: Self?) {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
+        config.httpMaximumConnectionsPerHost = 8
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        while let line = readLine() { autoreleasepool { serveLine(line, session: session) } }
+        let pending = DispatchGroup()
+        while let line = readLine() {
+            autoreleasepool {
+                let data = Data(line.utf8)
+                guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      message["jsonrpc"] as? String == "2.0", message["method"] is String else { return }
+                let id = message["id"].flatMap { $0 is NSNull ? nil : $0 }
+                guard let bridge else {
+                    if let id { write(failure(id, "This mm2t connection was removed on this Mac. Reconnect it in mm2t → Mbot → MCP.")) }
+                    return
+                }
+                pending.enter()
+                bridge.forward(data, id: id, session: session) { pending.leave() }
+            }
+        }
+        pending.wait()
+        session.finishTasksAndInvalidate()
     }
 }
