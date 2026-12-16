@@ -8,7 +8,6 @@ import SwiftUI
 struct MbotMeetingsSection: View {
     let app: AppController
     let model: MbotAttendances
-    @Environment(\.openURL) private var openURL
     @State private var calendars = false
     @State private var consent = false
     @State private var recentlyEnded: MbotAttendances.Attendance?
@@ -192,9 +191,6 @@ struct MbotMeetingsSection: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(items) { item in
                 row(item)
-                if item.status == "in_call" {
-                    MbotHistory(model: model, attendance: item)
-                }
                 ForEach(model.followUps.filter { $0.attendanceId == item.id }) { task in
                     DisclosureGroup {
                         if task.result != nil, item.executor == "mm2t" {
@@ -212,18 +208,27 @@ struct MbotMeetingsSection: View {
     }
 
     private func row(_ item: MbotAttendances.Attendance) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "\(Self.platform(item.platform)) · \(Self.status(item))").font(Typo.bodyStrong)
-                if item.status == "scheduled", let date = item.scheduledDate {
-                    Text(date.formatted(date: .abbreviated, time: .shortened)).font(Typo.caption)
+        HStack(spacing: 10) {
+            Button { if item.status != "scheduled" { MainNavigation.shared.mbotLive = item.id } } label: {
+                HStack(spacing: 12) {
+                    Icon("video", size: 18).foregroundStyle(item.status == "in_call" ? Palette.orange : Palette.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: Self.title(item)).font(Typo.bodyStrong).lineLimit(1).truncationMode(.middle)
+                        if item.status == "in_call" {
+                            if item.capture == "paused" { Text("Paused").font(Typo.caption).foregroundStyle(Palette.secondary) }
+                        } else if item.status == "scheduled", let date = item.scheduledDate {
+                            Text(date.formatted(date: .abbreviated, time: .shortened)).font(Typo.caption).foregroundStyle(Palette.secondary)
+                        } else {
+                            Text(verbatim: Self.status(item)).font(Typo.caption)
+                                .foregroundStyle(["failed", "rejected"].contains(item.status) ? Palette.danger : Palette.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
-                Text(verbatim: String(item.meetingUrl.prefix { $0 != "?" && $0 != "#" })).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
-            if let room = item.roomUrl.flatMap(URL.init(string:)) {
-                PillButton("Room") { openURL(room) }
-            }
+            .buttonStyle(.plain)
+            .disabled(item.status == "scheduled")
             if item.status == "in_call" {
                 PillButton(item.capture == "paused" ? "Resume" : "Pause") {
                     Task { await model.setCapture(item.attendanceId, paused: item.capture != "paused") }
@@ -243,6 +248,12 @@ struct MbotMeetingsSection: View {
                 PillButton(item.status == "scheduled" ? "Cancel" : "Leave") { Task { await model.leave(item.attendanceId) } }
             }
         }
+    }
+
+    /// "Google Meet · abc-defg-hij": the platform and the meeting's own code.
+    static func title(_ item: MbotAttendances.Attendance) -> String {
+        let code = URL(string: item.meetingUrl).map(\.lastPathComponent).flatMap { $0.isEmpty || $0 == "/" ? nil : $0 }
+        return [platform(item.platform), code].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func revealExtension() {
@@ -307,60 +318,139 @@ struct MbotMeetingsSection: View {
     }
 }
 
-private struct MbotHistory: View {
+enum MbotResponder: String, CaseIterable {
+    case agentThenMm2t = "agent_then_mm2t"
+    case agentOnly = "agent_only"
+    case mm2tOnly = "mm2t_only"
+
+    var title: String {
+        switch self {
+        case .agentThenMm2t: String(localized: "Agent first, then mm2t")
+        case .agentOnly: String(localized: "Agents only")
+        case .mm2tOnly: String(localized: "mm2t only")
+        }
+    }
+}
+
+/// Every call to the Mbot as part of the meeting record: who asked, who answered and each step they took.
+struct MbotInteractions: View {
     let model: MbotAttendances
     let attendance: MbotAttendances.Attendance
+    var startsExpanded = false
     @State private var expanded = false
-    @State private var entries: [MbotAttendances.Entry] = []
-    @State private var cursor = 0
-    @State private var loaded = false
+    @State private var record: MbotAttendances.InteractionRecord?
     @State private var failed = false
     @State private var retry = 0
 
     var body: some View {
-        DisclosureGroup("Chat and captions", isExpanded: $expanded) {
-            LazyVStack(alignment: .leading, spacing: 8) {
+        DisclosureGroup("Interaction record", isExpanded: $expanded) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 if failed {
                     PillButton("Refresh") { retry += 1 }
-                } else if !loaded {
-                    ProgressView().controlSize(.small)
-                } else if entries.isEmpty {
-                    Text("No chat or captions yet.").foregroundStyle(Palette.secondary)
-                }
-                ForEach(entries) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(verbatim: entry.sender).font(Typo.bodyStrong)
-                            if entry.kind == "caption" {
-                                Text("Platform captions").foregroundStyle(Palette.secondary)
-                            }
-                            if let date = entry.date {
-                                Text(date.formatted(date: .omitted, time: .standard)).foregroundStyle(Palette.secondary)
-                            }
-                        }
-                        Text(verbatim: entry.text).textSelection(.enabled)
+                } else if let record {
+                    if record.interactions.isEmpty && record.tasks.isEmpty && record.other.isEmpty {
+                        Text("Nobody has called the Mbot yet.").foregroundStyle(Palette.secondary)
                     }
+                    ForEach(record.interactions) { interaction in card(interaction) }
+                    ForEach(record.tasks) { task in
+                        DisclosureGroup("Follow-up work") { steps(task.steps) }
+                    }
+                    if !record.other.isEmpty {
+                        DisclosureGroup("Other agent activity") { steps(record.other) }
+                    }
+                } else {
+                    ProgressView().controlSize(.small)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Typo.caption)
+        .onAppear { if startsExpanded { expanded = true } }
         .task(id: expanded ? retry : -1) {
             guard expanded else { return }
             failed = false
             while !Task.isCancelled {
-                let next = await model.entries(for: attendance.id, after: cursor)
+                let next = await model.interactions(for: attendance.id)
                 guard !Task.isCancelled else { return }
-                guard let page = next else { failed = true; return }
-                loaded = true
-                if let last = page.last, last.seq > cursor {
-                    entries += page.filter { $0.seq > cursor && ["chat", "caption", "reply"].contains($0.kind) }
-                    cursor = last.seq
-                    if page.count == 1000 { continue }
-                }
+                guard let next else { failed = true; return }
+                record = next
                 guard model.items.first(where: { $0.id == attendance.id })?.live == true else { return }
                 try? await Task.sleep(for: .seconds(4))
             }
+        }
+    }
+
+    private func card(_ interaction: MbotAttendances.Interaction) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: interaction.question).textSelection(.enabled)
+                steps(interaction.steps)
+                if let reply = interaction.reply {
+                    Text(verbatim: reply.text).textSelection(.enabled)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                }
+                let timings = [interaction.claimMs.map { String(localized: "Claimed after \(Self.seconds($0))") },
+                               interaction.replyMs.map { String(localized: "Replied after \(Self.seconds($0))") }].compactMap { $0 }
+                if !timings.isEmpty {
+                    Text(verbatim: timings.joined(separator: " · ")).foregroundStyle(Palette.secondary)
+                }
+            }
+            .padding(.top, 4)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if let date = interaction.date {
+                        Text(date.formatted(date: .omitted, time: .shortened)).foregroundStyle(Palette.secondary)
+                    }
+                    Text(verbatim: interaction.asker).font(Typo.bodyStrong)
+                    Text(verbatim: interaction.question).lineLimit(1)
+                }
+                Text(verbatim: Self.answerer(interaction)).foregroundStyle(Palette.secondary).lineLimit(1)
+            }
+        }
+    }
+
+    private func steps(_ steps: [MbotAttendances.Step]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(steps) { step in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let date = step.date {
+                        Text(date.formatted(date: .omitted, time: .standard)).monospacedDigit().foregroundStyle(Palette.secondary)
+                    }
+                    Text(verbatim: step.summary)
+                    Text(verbatim: step.by ?? "").foregroundStyle(Palette.secondary)
+                    if step.outcome == "error" {
+                        Text(verbatim: step.error ?? "error").foregroundStyle(.red)
+                    } else if step.outcome == "replayed" {
+                        Text("Resent; earlier result kept").foregroundStyle(Palette.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func seconds(_ ms: Double) -> String {
+        Duration.milliseconds(Int64(ms)).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
+    }
+
+    private static func answerer(_ interaction: MbotAttendances.Interaction) -> String {
+        guard let responder = interaction.responder else { return String(localized: "Answered before the record began") }
+        switch responder.kind {
+        case "agent": return responder.name ?? String(localized: "Agent")
+        case "none": return String(localized: "No answer · fixed reply posted")
+        case "pending": return String(localized: "Waiting for an answer")
+        default:
+            guard responder.fallback else { return "mm2t" }
+            let reason = switch responder.reason {
+            case "no_agent_online": String(localized: "no agent was listening")
+            case "claim_timeout": String(localized: "no agent claimed it within 15 s")
+            case "lease_expired": String(localized: "the agent's claim expired")
+            case "released": String(localized: "the agent handed it back")
+            case "claim_limit": String(localized: "the agent reached the 10-minute limit")
+            default: String(localized: "the agent did not answer")
+            }
+            return String(localized: "mm2t stepped in: \(reason)")
         }
     }
 }

@@ -65,6 +65,14 @@ final class MainNavigation {
     /// The live page covers the window's content while a recording runs; closing it returns to
     /// the page underneath.
     var liveOpen = false
+    /// The meeting Mbot is in, shown live like a recording; nil shows the page underneath.
+    var mbotLive: String? = {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "MM2TOpenMbotLive")
+        #else
+        nil
+        #endif
+    }()
     /// The sidebar is hidden and the content takes the whole window. Kept across launches.
     var sidebarCollapsed = UserDefaults.standard.bool(forKey: "MainSidebarCollapsed") {
         didSet { UserDefaults.standard.set(sidebarCollapsed, forKey: "MainSidebarCollapsed") }
@@ -315,6 +323,11 @@ struct MainWindow: View {
                             LivePage(app: app, collapse: { navigation.liveOpen = false })
                                 .environment(\.headerLeadingInset, collapsed ? Self.trafficLightsEnd + 32 + 12 - 24 : 0)
                                 .entrance(from: .bottom, distance: 12)
+                        } else if let attendance = navigation.mbotLive {
+                            MbotLivePage(app: app, attendanceId: attendance, collapse: { navigation.mbotLive = nil })
+                                .id(attendance)
+                                .environment(\.headerLeadingInset, collapsed ? Self.trafficLightsEnd + 32 + 12 - 24 : 0)
+                                .entrance(from: .bottom, distance: 12)
                         } else {
                             content
                                 .frame(width: column)
@@ -325,6 +338,7 @@ struct MainWindow: View {
                     }
                     .frame(maxWidth: .infinity)
                     .motion(Motion.page, value: showsLive)
+                    .motion(Motion.page, value: navigation.mbotLive)
                 }
                 .background(Palette.window)
                 .clipped()
@@ -428,6 +442,7 @@ struct MainWindow: View {
         } message: { Text(verbatim: importError ?? "") }
         .disabled(navigation.searchOpen)
         .accessibilityHidden(navigation.searchOpen)
+        .modifier(MbotJoinWatcher(app: app))
         .overlay {
             SearchPaletteOverlay(app: app, isOpen: navigation.searchOpen) {
                 navigation.searchOpen = false
@@ -676,6 +691,7 @@ struct MainWindow: View {
             return
         }
         MainNavigation.shared.liveOpen = false
+        MainNavigation.shared.mbotLive = nil
         if meeting != nil {
             MainNavigation.shared.settingsOpen = false
             vocabularyEditor = nil

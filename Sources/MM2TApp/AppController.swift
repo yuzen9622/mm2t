@@ -128,6 +128,19 @@ public final class AppController {
         }
     }
 
+    /// A private assistant for a meeting Mbot is in, answering from what Mbot heard and read there.
+    public func makeMbotAssistant(context: @escaping () -> String) -> LiveAssistant {
+        let chat = LiveAssistant()
+        chat.context = context
+        return chat
+    }
+
+    public func askMbotAssistant(_ chat: LiveAssistant) {
+        chat.askPrivately { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
+            try pipelineSetup.buildLLM(settings.settings, accountURL: url)
+        }
+    }
+
     public func makeAssistant() -> AssistantModel {
         AssistantModel(engine: AssistantEngine(library: library, index: searchIndex, voiceprints: voiceprints, folders: folders,
                                                todos: { [todoStatus] in await todoStatus.snapshot }),

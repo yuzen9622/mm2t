@@ -431,6 +431,8 @@ extension AppController {
         public let meetingUrl: String
         public let botName: String
         public let executor: String?
+        /// Who answers when someone calls the Mbot: agent_then_mm2t, agent_only or mm2t_only.
+        public let responder: String?
         public let status: String
         public let reason: String?
         public let capture: String
@@ -551,6 +553,73 @@ extension AppController {
 
     public func leave(_ id: String) async {
         let _: Attendance? = await call("POST", ["mbot", "attendances", id, "leave"], Data("{}".utf8))
+        await refresh()
+    }
+
+    /// The attendance's interaction record: each call, who answered it and every step they took.
+    public struct InteractionRecord: Decodable, Sendable {
+        public let interactions: [Interaction]
+        public let tasks: [TaskSteps]
+        public let other: [Step]
+    }
+
+    public struct Interaction: Decodable, Identifiable, Sendable {
+        public let seq: Int
+        public let at: String
+        public let asker: String
+        public let question: String
+        public let source: String
+        /// The chat line or caption that called Mbot.
+        public let sourceSeq: Int?
+        public let responder: Responder?
+        public let steps: [Step]
+        public let reply: Reply?
+        public let claimMs: Double?
+        public let replyMs: Double?
+        public var id: Int { seq }
+        public var date: Date? { MbotAttendances.date(at) }
+    }
+
+    public struct Responder: Decodable, Sendable {
+        public let kind: String
+        public let name: String?
+        public let fallback: Bool
+        public let reason: String?
+    }
+
+    public struct Step: Decodable, Identifiable, Sendable {
+        public let tool: String
+        public let summary: String
+        public let outcome: String
+        public let error: String?
+        public let by: String?
+        public let at: String
+        public var id: String { at + tool + summary + outcome }
+        public var date: Date? { MbotAttendances.date(at) }
+    }
+
+    public struct Reply: Decodable, Sendable {
+        public let text: String
+        public let status: String
+    }
+
+    public struct TaskSteps: Decodable, Identifiable, Sendable {
+        public let taskId: String
+        public let steps: [Step]
+        public var id: String { taskId }
+    }
+
+    nonisolated static func date(_ value: String) -> Date? {
+        (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(value, strategy: .iso8601))
+    }
+
+    public func interactions(for id: String) async -> InteractionRecord? {
+        await call("GET", ["mbot", "attendances", id, "interactions"], nil)
+    }
+
+    public func setResponder(_ id: String, _ responder: String) async {
+        let body = try? JSONEncoder().encode(["responder": responder])
+        let _: Attendance? = await call("POST", ["mbot", "attendances", id, "responder"], body)
         await refresh()
     }
 

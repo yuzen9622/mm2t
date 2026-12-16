@@ -40,6 +40,46 @@ public final class LiveAssistant {
     @ObservationIgnored private var preview: ((UUID, String) async throws -> Void)?
     @ObservationIgnored var context: () -> String = { "" }
 
+    /// A line typed in a meeting's chat, with Mbot's reply when it answered one.
+    public struct MeetingTurn: Sendable {
+        public let key: String
+        public let author: String
+        public let text: String
+        public let reply: String?
+        public let at: Date
+        public init(key: String, author: String, text: String, reply: String?, at: Date) {
+            self.key = key; self.author = author; self.text = text; self.reply = reply; self.at = at
+        }
+    }
+
+    @ObservationIgnored private var meetingTurns: [String: UUID] = [:]
+
+    /// Shows the meeting's chat in this thread: each line as its author's question, Mbot's reply as the answer.
+    /// New lines go at the end, so an answer being written here keeps its place.
+    public func showMeeting(_ items: [MeetingTurn]) {
+        for item in items.sorted(by: { $0.at < $1.at }) {
+            let answer = item.reply ?? ""
+            if let id = meetingTurns[item.key], let index = timeline.turns.firstIndex(where: { $0.id == id }) {
+                guard timeline.turns[index].answer.text != answer else { continue }
+                timeline.turns[index].answer = AssistantBatcher()
+                timeline.turns[index].answer.append(answer)
+                timeline.turns[index].answer.flush(at: Date(), force: true)
+                continue
+            }
+            let id = UUID()
+            meetingTurns[item.key] = id
+            var turn = AssistantTurn(id: id, author: item.author, question: item.text)
+            turn.createdAt = item.at
+            if !answer.isEmpty {
+                turn.answer.append(answer)
+                turn.answer.flush(at: Date(), force: true)
+            }
+            turn.state = .finished
+            turn.activityExpanded = false
+            timeline.turns.append(turn)
+        }
+    }
+
     public func stopAnswer() {
         guard generation != nil else { return }
         generation?.cancel()

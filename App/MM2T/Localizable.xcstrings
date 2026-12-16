@@ -8831,6 +8831,246 @@
           }
         }
       }
+    },
+    "Interaction record" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "互動紀錄"
+          }
+        }
+      }
+    },
+    "Nobody has called the Mbot yet." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有人叫 Mbot。"
+          }
+        }
+      }
+    },
+    "Follow-up work" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會後工作"
+          }
+        }
+      }
+    },
+    "Other agent activity" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他代理操作"
+          }
+        }
+      }
+    },
+    "Claimed after %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 後認領"
+          }
+        }
+      }
+    },
+    "Replied after %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 後回覆"
+          }
+        }
+      }
+    },
+    "Resent; earlier result kept" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重送，沿用原結果"
+          }
+        }
+      }
+    },
+    "Answered before the record began" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此紀錄開始前已回答"
+          }
+        }
+      }
+    },
+    "Agent" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理"
+          }
+        }
+      }
+    },
+    "No answer · fixed reply posted" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回答 · 已貼固定句"
+          }
+        }
+      }
+    },
+    "Waiting for an answer" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待回答"
+          }
+        }
+      }
+    },
+    "no agent was listening" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有代理在線"
+          }
+        }
+      }
+    },
+    "no agent claimed it within 15 s" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "15 秒內沒有代理認領"
+          }
+        }
+      }
+    },
+    "the agent's claim expired" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理的認領已逾時"
+          }
+        }
+      }
+    },
+    "the agent handed it back" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理交回了提問"
+          }
+        }
+      }
+    },
+    "the agent reached the 10-minute limit" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理已達 10 分鐘上限"
+          }
+        }
+      }
+    },
+    "the agent did not answer" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理沒有回答"
+          }
+        }
+      }
+    },
+    "mm2t stepped in: %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mm2t 遞補：%@"
+          }
+        }
+      }
+    },
+    "Agent first, then mm2t" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理優先，mm2t 遞補"
+          }
+        }
+      }
+    },
+    "Agents only" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只用代理"
+          }
+        }
+      }
+    },
+    "mm2t only" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只用 mm2t"
+          }
+        }
+      }
+    },
+    "Collapse" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合"
+          }
+        }
+      }
+    },
+    "Who answers" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由誰回答"
+          }
+        }
+      }
+    },
+    "Joining…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在入會…"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
