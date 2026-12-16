@@ -1,19 +1,26 @@
 import AppKit
 import Foundation
 import MM2TProviders
+import SQLite3
 
 public enum MCPClient: String, CaseIterable, Sendable {
     case codex = "Codex"
     case claude = "Claude Code"
     case claudeDesktop = "Claude Desktop"
+    /// The Gemini app keeps its own list, added by hand under Connectors → Custom.
+    case geminiApp = "Gemini"
     case gemini = "Gemini CLI"
+    /// Antigravity's app and CLI share one MCP file.
     case agy = "Antigravity"
+    case grok = "Grok"
+    case qwen = "Qwen Code"
     case hermes = "Hermes"
     case cursor = "Cursor"
     case vscode = "VS Code"
     case windsurf = "Windsurf"
     case kiro = "Kiro"
     case opencode = "opencode"
+    case lmstudio = "LM Studio"
 
     /// A JSON file mm2t edits itself, for assistants without an `mcp add` command.
     public struct ConfigFile: Sendable, Equatable {
@@ -34,33 +41,61 @@ public enum MCPClient: String, CaseIterable, Sendable {
     public var configFile: ConfigFile? {
         switch self {
         case .claudeDesktop: ConfigFile(path: "Library/Application Support/Claude/claude_desktop_config.json", format: .mcpServers)
+        case .agy: ConfigFile(path: ".gemini/config/mcp_config.json", format: .mcpServers)
+        case .lmstudio: ConfigFile(path: ".lmstudio/mcp.json", format: .mcpServers)
         case .cursor: ConfigFile(path: ".cursor/mcp.json", format: .mcpServers)
         case .vscode: ConfigFile(path: "Library/Application Support/Code/User/mcp.json", format: .vscode)
         case .windsurf: ConfigFile(path: ".codeium/windsurf/mcp_config.json", format: .mcpServers)
         case .kiro: ConfigFile(path: ".kiro/settings/mcp.json", format: .mcpServers)
         case .opencode: ConfigFile(path: ".config/opencode/opencode.json", format: .opencode)
-        case .codex, .claude, .gemini, .agy, .hermes: nil
+        case .codex, .claude, .geminiApp, .gemini, .grok, .qwen, .hermes: nil
         }
     }
 
     /// The file a CLI's `mcp add` writes, read to confirm the entry before contacting the bridge.
     var cliConfigFile: ConfigFile? {
-        self == .gemini ? ConfigFile(path: ".gemini/settings.json", format: .mcpServers) : nil
+        switch self {
+        case .gemini: ConfigFile(path: ".gemini/settings.json", format: .mcpServers)
+        case .qwen: ConfigFile(path: ".qwen/settings.json", format: .mcpServers)
+        default: nil
+        }
     }
 
-    public var usesCLI: Bool { configFile == nil }
+    public var usesCLI: Bool { configFile == nil && !isManual }
+    /// No file or command mm2t may change: the user pastes the command into the app itself.
+    public var isManual: Bool { self == .geminiApp }
 
     /// Whether a connection check can confirm this assistant's own entry, not only the bridge.
-    public var verifiesEntry: Bool { [.codex, .claude, .gemini].contains(self) || configFile != nil }
+    public var verifiesEntry: Bool { [.codex, .claude, .geminiApp, .gemini, .qwen].contains(self) || configFile != nil }
 
-    private var bundleID: String? {
+    /// Desktop apps that read the same configuration as this entry.
+    /// ChatGPT's desktop app is Codex's own (com.openai.codex) and shares ~/.codex.
+    private var bundleIDs: [String] {
         switch self {
-        case .claudeDesktop: "com.anthropic.claudefordesktop"
-        case .cursor: "com.todesktop.230313mzl4w4u92"
-        case .vscode: "com.microsoft.VSCode"
-        case .windsurf: "com.exafunction.windsurf"
-        case .kiro: "dev.kiro.desktop"
-        default: nil
+        case .codex: ["com.openai.codex"]
+        case .claudeDesktop: ["com.anthropic.claudefordesktop"]
+        case .geminiApp: ["com.google.GeminiMacOS"]
+        case .agy: ["com.google.antigravity"]
+        case .cursor: ["com.todesktop.230313mzl4w4u92"]
+        case .vscode: ["com.microsoft.VSCode"]
+        case .windsurf: ["com.exafunction.windsurf"]
+        case .kiro: ["dev.kiro.desktop"]
+        case .lmstudio: ["ai.elementlabs.lmstudio"]
+        case .claude, .gemini, .grok, .qwen, .hermes, .opencode: []
+        }
+    }
+
+    /// The CLI's own name, shown beside any app that shares its configuration.
+    var cliName: String {
+        switch self {
+        case .codex: "Codex CLI"
+        case .claude: "Claude Code"
+        case .gemini: "Gemini CLI"
+        case .agy: "Antigravity CLI"
+        case .grok: "Grok Build"
+        case .cursor: "Cursor CLI"
+        case .kiro: "Kiro CLI"
+        default: rawValue
         }
     }
 
@@ -72,36 +107,77 @@ public enum MCPClient: String, CaseIterable, Sendable {
     private var candidates: [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch self {
-        case .codex: return [AssistantCLI.codexCLI.executable].compactMap { $0 }
+        case .codex:
+            // The ChatGPT app ships the same Codex CLI, for Macs without a separate install.
+            let bundled = bundleIDs.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+                .map { $0.appending(path: "Contents/Resources/codex-cli/bin/codex") }
+            return [AssistantCLI.codexCLI.executable].compactMap { $0 } + bundled
         case .claude: return [AssistantCLI.claudeCLI.executable].compactMap { $0 }
         case .agy: return [AssistantCLI.antigravityCLI.executable].compactMap { $0 }
         case .gemini: return Self.onPath("gemini")
+        case .grok: return [home.appending(path: ".grok/bin/grok")] + Self.onPath("grok")
+        case .qwen: return Self.onPath("qwen")
         case .hermes: return [home.appending(path: ".hermes/hermes-agent/venv/bin/hermes")] + Self.onPath("hermes")
         case .opencode: return [home.appending(path: ".opencode/bin/opencode")] + Self.onPath("opencode")
-        case .claudeDesktop, .cursor, .vscode, .windsurf, .kiro: return []
+        case .cursor: return Self.onPath("cursor-agent")
+        case .kiro: return Self.onPath("kiro-cli")
+        case .claudeDesktop, .geminiApp, .vscode, .windsurf, .lmstudio: return []
         }
     }
 
+    /// An app or CLI on this Mac that reads an entry's configuration.
+    public struct Surface: Sendable, Hashable {
+        public enum Kind: Sendable { case app, cli }
+        public let name: String
+        public let kind: Kind
+        public let url: URL
+    }
+
+    /// One configuration, however many apps and CLIs share it: one connection, one grant.
     public struct Installation: Identifiable, Sendable {
         public let id: MCPClient
-        /// The CLI, or the app bundle for a desktop assistant.
+        /// The CLI that runs `mcp add`, or for a config file the first app or CLI found.
         public let executable: URL
+        public let surfaces: [Surface]
+
+        public init(id: MCPClient, executable: URL, surfaces: [Surface] = []) {
+            self.id = id
+            self.executable = executable
+            self.surfaces = surfaces
+        }
+
+        /// An app section entry when any app shares the configuration, a CLI otherwise.
+        public var kind: Surface.Kind { surfaces.contains { $0.kind == .app } ? .app : .cli }
+        public var title: String {
+            let names = surfaces.filter { $0.kind == kind }.map(\.name)
+            return names.isEmpty ? id.rawValue : names.joined(separator: " / ")
+        }
+        /// The rest of the family, such as the Codex CLI beside the ChatGPT app.
+        public var companions: [String] { surfaces.filter { $0.kind != kind }.map(\.name) }
+        public var app: URL? { surfaces.first { $0.kind == .app }?.url }
     }
 
-    /// Only assistants found on this Mac: CLIs that answer `mcp add --help`,
-    /// apps Launch Services knows, and opencode's own executable.
+    /// Only assistants found on this Mac: CLIs that answer `mcp add --help`, and for a config
+    /// file any app Launch Services knows or CLI on disk. Apps and CLIs that share a
+    /// configuration are one installation.
     public static func installed() async -> [Installation] {
         async let tools = discover { $0.candidates }
-        let apps = allCases.compactMap { client -> Installation? in
-            if let id = client.bundleID {
-                return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { Installation(id: client, executable: $0) }
+        let probed = await tools
+        return allCases.compactMap { client in
+            var seen = Set<URL>()
+            let apps = client.bundleIDs.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+                .filter { seen.insert($0.resolvingSymlinksInPath()).inserted }
+                .map { Surface(name: FileManager.default.displayName(atPath: $0.path).replacing(/\.app$/, with: ""), kind: .app, url: $0) }
+            if let found = probed.first(where: { $0.id == client }) {
+                let cli = found.executable.resolvingSymlinksInPath().path.contains(".app/") ? [] : [Surface(name: client.cliName, kind: .cli, url: found.executable)]
+                return Installation(id: client, executable: found.executable, surfaces: apps + cli)
             }
-            guard client.configFile != nil else { return nil }
-            return client.candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
-                .map { Installation(id: client, executable: $0) }
+            guard client.configFile != nil || client.isManual else { return nil }
+            let cli = client.candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+                .map { Surface(name: client.cliName, kind: .cli, url: $0) }
+            let surfaces = apps + (cli.map { [$0] } ?? [])
+            return surfaces.first.map { Installation(id: client, executable: $0.url, surfaces: surfaces) }
         }
-        let found = await tools + apps
-        return allCases.compactMap { client in found.first { $0.id == client } }
     }
 
     static func discover(candidates: @escaping @Sendable (Self) -> [URL]) async -> [Installation] {
@@ -153,19 +229,24 @@ public enum MCPClient: String, CaseIterable, Sendable {
         case .codex: "codex"
         case .claude: "claude"
         case .claudeDesktop: "claude-desktop"
+        case .geminiApp: "gemini-app"
         case .gemini: "gemini"
         case .agy: "agy"
+        case .grok: "grok"
+        case .qwen: "qwen"
         case .hermes: "hermes"
         case .cursor: "cursor"
         case .vscode: "vscode"
         case .windsurf: "windsurf"
         case .kiro: "kiro"
         case .opencode: "opencode"
+        case .lmstudio: "lmstudio"
         }
     }
 
     /// What the user pastes by hand: a Terminal command for a CLI, the JSON to merge for a config file.
     public func manualSetup(_ server: MCPSetup, fixture: URL? = nil) -> String? {
+        if isManual { return Self.quoted([server.command] + server.args) }
         guard let file = configFile else { return shellCommand(server, fixture: fixture) }
         let document = [file.key: [server.name: server.entry(file.format)]]
         guard let data = try? JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -186,6 +267,10 @@ public enum MCPClient: String, CaseIterable, Sendable {
         } else if self == .codex {
             words = ["env", "-u", "CODEX_HOME"] + words
         }
+        return Self.quoted(words)
+    }
+
+    static func quoted(_ words: [String]) -> String? {
         guard !words.contains(where: { $0.rangeOfCharacter(from: .newlines) != nil }) else { return nil }
         return words.map { word in
             if !word.isEmpty && word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_./".contains($0)) }) {
@@ -216,11 +301,11 @@ public enum MCPClient: String, CaseIterable, Sendable {
         switch self {
         case .codex: return ["mcp", "add", server.name, "--"] + command
         case .claude: return ["mcp", "add", "--transport", "stdio", "--scope", "user", server.name, "--"] + command
-        case .gemini: return ["mcp", "add", "--scope", "user", server.name] + command
-        case .agy: return ["mcp", "add", server.name, "--"] + command
+        case .gemini, .qwen: return ["mcp", "add", "--scope", "user", server.name] + command
+        case .grok: return ["mcp", "add", server.name, "--"] + command
         case .hermes:
             return ["mcp", "add", server.name, "--command", server.command, "--args"] + server.args
-        case .claudeDesktop, .cursor, .vscode, .windsurf, .kiro, .opencode: return []
+        case .claudeDesktop, .geminiApp, .agy, .cursor, .vscode, .windsurf, .kiro, .opencode, .lmstudio: return []
         }
     }
 
@@ -228,7 +313,7 @@ public enum MCPClient: String, CaseIterable, Sendable {
     func removal(_ name: String) -> [String] {
         switch self {
         case .claude: ["mcp", "remove", "--scope", "user", name]
-        case .gemini: ["mcp", "remove", "--scope", "user", name]
+        case .gemini, .qwen: ["mcp", "remove", "--scope", "user", name]
         default: ["mcp", "remove", name]
         }
     }
@@ -281,7 +366,7 @@ public struct MCPSetup: Sendable, Encodable {
 
     func matchesClaudeFile(_ url: URL, desktop: Bool) -> Bool {
         guard let entry = claudeEntries(url)?[name] else { return false }
-        return (entry.type == "stdio" || (desktop && entry.type == nil)) && entry.command == command && entry.args == args
+        return (entry.type == "stdio" || (desktop && entry.type == nil)) && launches(entry.command, entry.args)
     }
 
     /// Claude rejects a second "mm2t". Replace it only when it is another mm2t bridge
@@ -319,6 +404,31 @@ public struct MCPSetup: Sendable, Encodable {
         }
     }
 
+    /// True only when the assistant's own file exists and never names this grant, so revoking
+    /// it cannot cut off a working connection. Unknown files count as in use.
+    public static func isUnused(_ id: UUID, by client: MCPClient, fixture: URL?) -> Bool {
+        if client == .geminiApp {
+            guard let home = home(for: client, fixture: fixture), let rows = geminiAppServers(home: home) else { return false }
+            return !rows.contains { $0.args.contains(id.uuidString.lowercased()) }
+        }
+        let path: String? = switch client {
+        case .codex: (try? environment(for: .codex, fixture: fixture))?["CODEX_HOME"].map { $0 + "/config.toml" }
+            ?? home(for: client, fixture: fixture)?.appending(path: ".codex/config.toml").path
+        case .claude: (try? environment(for: .claude, fixture: fixture)).map { env in
+            (env["CLAUDE_CONFIG_DIR"] ?? env["HOME"] ?? NSHomeDirectory()) + "/.claude.json" }
+        case .grok: home(for: client, fixture: fixture)?.appending(path: ".grok/config.toml").path
+        default: (client.configFile ?? client.cliConfigFile).flatMap { file in home(for: client, fixture: fixture)?.appending(path: file.path).path }
+        }
+        guard let path, let text = try? String(contentsOfFile: path, encoding: .utf8) else { return false }
+        return !text.lowercased().contains(id.uuidString.lowercased())
+    }
+
+    /// This grant's bridge, started by this or another copy of mm2t: both reach the same grant.
+    func launches(_ command: String?, _ args: [String]?) -> Bool {
+        guard let command, args == self.args else { return false }
+        return command == self.command || Self.isBridge((command, self.args))
+    }
+
     /// Another grant's or another app copy's bridge, which reconnecting may replace.
     static func isBridge(_ launch: (command: String, args: [String])?) -> Bool {
         guard let launch else { return false }
@@ -340,7 +450,8 @@ public struct MCPSetup: Sendable, Encodable {
         guard let value = Self.servers(file, home: home)?[name], let launch = Self.launch(value, file.format) else { return false }
         // A turned-off entry is still mm2t's own, so it can be replaced, but it is not connected.
         if file.format == .opencode, (value as? [String: Any])?["enabled"] as? Bool == false { return false }
-        return launch.command == command && launch.args == args
+        if file.format == .mcpServers, (value as? [String: Any])?["disabled"] as? Bool == true { return false }
+        return launches(launch.command, launch.args)
     }
 
     /// A config entry named mm2t that this app did not write is the user's; leave it alone.
@@ -383,6 +494,7 @@ public struct MCPSetup: Sendable, Encodable {
 
     public func install(_ installation: MCPClient.Installation, fixture: URL? = nil) async -> Bool {
         let client = installation.id
+        guard !client.isManual else { return false }
         let args = client.arguments(self)
         if let file = client.configFile {
             guard let home = Self.home(for: client, fixture: fixture) else { return false }
@@ -483,8 +595,8 @@ extension MCPSetup {
 
     func codexEntry(_ data: Data) -> CodexEntry? {
         guard let entry = try? JSONDecoder().decode(CodexEntry.self, from: data),
-              entry.name == name, entry.transport.type == "stdio", entry.transport.command == command,
-              entry.transport.args == args else { return nil }
+              entry.name == name, entry.transport.type == "stdio",
+              launches(entry.transport.command, entry.transport.args) else { return nil }
         return entry
     }
 
@@ -513,6 +625,9 @@ extension MCPSetup {
         } else if client == .claude {
             guard let env = try? Self.environment(for: client, fixture: fixture),
                   matchesClaudeEntry(in: env) else { return .notConfigured }
+        } else if client == .geminiApp {
+            guard let home = Self.home(for: client, fixture: fixture),
+                  Self.geminiAppServers(home: home)?.contains(where: { launches($0.command, $0.args) }) == true else { return .notConfigured }
         } else if let file = client.configFile ?? client.cliConfigFile {
             guard let home = Self.home(for: client, fixture: fixture), matchesConfig(file, home: home) else { return .notConfigured }
         }
@@ -576,5 +691,31 @@ extension MCPSetup {
               second.id == 2, let tools = second.result.tools,
               tools.contains(where: { $0.name == "meetings_search" }) else { return .unavailable }
         return .available(tools.map(\.name))
+    }
+}
+
+extension MCPSetup {
+    /// The Gemini app's own list of local servers (SwiftData, read only). nil when it cannot be read.
+    static func geminiAppServers(home: URL) -> [(command: String, args: [String])]? {
+        let url = home.appending(path: "Library/Application Support/com.google.GeminiMacOS/Data/custom-local-mcp-servers.store")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(db, "SELECT ZCOMMAND, ZARGUMENTS FROM ZPERSISTENTCUSTOMLOCALMCPSERVER", -1, &statement, nil) == SQLITE_OK
+        else { return nil }
+        var rows: [(command: String, args: [String])] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let text = sqlite3_column_text(statement, 0) else { continue }
+            var args: [String] = []
+            if let bytes = sqlite3_column_blob(statement, 1) {
+                let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 1)))
+                args = (try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSArray.self, NSString.self], from: data)) as? [String] ?? []
+            }
+            rows.append((String(cString: text), args))
+        }
+        return rows
     }
 }

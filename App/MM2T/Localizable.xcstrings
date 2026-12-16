@@ -1,12 +1,32 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Click Connect to copy the command and open Gemini." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按「連接助理」複製指令並開啟 Gemini。"
+          }
+        }
+      }
+    },
     "Click Connect, or add the configuration below to the config file shown above." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "按「連接助理」，或把下方設定加入上方顯示的設定檔。"
+          }
+        }
+      }
+    },
+    "In Gemini, open Connectors → Custom → Local MCP. Name it mm2t, paste the command, turn on Allow full file access and click Continue." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Gemini 開啟「連接器 → 自訂 → 本機 MCP」，名稱填 mm2t，在「指令」貼上，開啟「允許完整檔案存取權」後按「繼續」。"
           }
         }
       }
@@ -477,6 +497,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這台 Mac 尚未設定對應的助理連線。"
+          }
+        }
+      }
+    },
+    "Use mm2t in a Gemini task (⌘.). Chat mode has no MCP tools." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Gemini 的 Task 模式（⌘.）使用 mm2t，一般聊天模式沒有 MCP 工具。"
           }
         }
       }
@@ -2300,6 +2330,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple 翻譯需要 macOS 26 或以上版本。"
+          }
+        }
+      }
+    },
+    "Applications" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "應用程式"
           }
         }
       }

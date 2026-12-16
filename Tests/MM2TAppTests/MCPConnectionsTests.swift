@@ -1,6 +1,7 @@
 import Foundation
 @testable import MM2TApp
 import MM2TProviders
+import SQLite3
 import Testing
 
 @MainActor @Suite struct MCPConnectionsTests {
@@ -113,11 +114,11 @@ import Testing
         }
         #expect(await run([]) == false)
         #expect(await api.sent.isEmpty)
-        #expect(await run([.agy, .claude, .codex]))
+        #expect(await run([.grok, .claude, .codex]))
         #expect(copied.count == 1 && Set(saved).count == 3)
         let lines = try #require(copied.first).split(separator: "\n")
         #expect(lines[0].hasPrefix("env -u CODEX_HOME codex mcp add "))
-        #expect(lines.dropFirst().map { $0.split(separator: " ")[0] } == ["claude", "agy"])
+        #expect(lines.dropFirst().map { $0.split(separator: " ")[0] } == ["claude", "grok"])
         for (line, id) in zip(lines, saved) {
             #expect(line.contains(id.uuidString.lowercased()) && !line.contains("test-value"))
         }
@@ -130,7 +131,7 @@ import Testing
         let fixture = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: fixture) }
         let clients: [MCPClient.Installation] = [.init(id: .codex, executable: URL(filePath: "/usr/bin/true")),
-                                                 .init(id: .agy, executable: URL(filePath: "/usr/bin/false")),
+                                                 .init(id: .grok, executable: URL(filePath: "/usr/bin/false")),
                                                  .init(id: .claude, executable: URL(filePath: "/usr/bin/true"))]
         var saved = [UUID]()
         var removed = [UUID]()
@@ -169,7 +170,7 @@ import Testing
             case .codex: [valid]
             case .claude: [dir.appending(component: "missing")]
             case .hermes: [broken, valid]
-            case .agy: [broken]
+            case .grok: [broken]
             default: []
             }
         }
@@ -195,7 +196,7 @@ import Testing
           hermes) [ "$HERMES_HOME" = "$HOME" ] || exit 1
             read answer || exit 1
             echo "Saved '$3' to config, all tools enabled" ;;
-          agy|gemini) ;;
+          gemini|grok|qwen) ;;
           *) exit 1 ;;
         esac
         echo "$*" > "$HOME/installed"
@@ -363,7 +364,7 @@ import Testing
     }
 
     @Test func writesEachAppsOwnFormatAndKeepsEverythingElse() async throws {
-        #expect(Set(fileClients) == [.claudeDesktop, .cursor, .vscode, .windsurf, .kiro, .opencode])
+        #expect(Set(fileClients) == [.claudeDesktop, .agy, .cursor, .vscode, .windsurf, .kiro, .opencode, .lmstudio])
         let root = try scratch()
         defer { try? FileManager.default.removeItem(at: root) }
         for client in fileClients {
@@ -451,5 +452,116 @@ import Testing
         let gemini = try #require(MCPSetup.home(for: .gemini, fixture: root)).appending(path: ".gemini/settings.json")
         try write(["mcpServers": ["mm2t": ["command": "/usr/local/bin/my-mm2t"]]], to: gemini)
         #expect(!(await setup.install(MCPClient.Installation(id: .gemini, executable: URL(filePath: "/usr/bin/true")), fixture: root)))
+    }
+}
+
+/// Apps and CLIs that read one configuration are one entry with one grant.
+@Suite struct MCPSharedConfigurationTests {
+    private let chatGPT = MCPClient.Surface(name: "ChatGPT", kind: .app, url: URL(filePath: "/Applications/ChatGPT.app"))
+    private let codexCLI = MCPClient.Surface(name: "Codex CLI", kind: .cli, url: URL(filePath: "/usr/local/bin/codex"))
+
+    @Test func anAppSharingACLIsConfigurationIsListedAsTheAppWithTheCLIBesideIt() {
+        let both = MCPClient.Installation(id: .codex, executable: codexCLI.url, surfaces: [chatGPT, codexCLI])
+        #expect(both.kind == .app && both.title == "ChatGPT" && both.companions == ["Codex CLI"])
+        let cli = MCPClient.Installation(id: .codex, executable: codexCLI.url, surfaces: [codexCLI])
+        #expect(cli.kind == .cli && cli.title == "Codex CLI" && cli.companions.isEmpty && cli.app == nil)
+        let google = MCPClient.Installation(id: .agy, executable: URL(filePath: "/Applications/Antigravity.app"), surfaces: [
+            .init(name: "Antigravity", kind: .app, url: URL(filePath: "/Applications/Antigravity.app")),
+            .init(name: "Antigravity IDE", kind: .app, url: URL(filePath: "/Applications/Antigravity IDE.app")),
+            .init(name: "Antigravity CLI", kind: .cli, url: URL(filePath: "/usr/local/bin/agy"))])
+        #expect(google.title == "Antigravity / Antigravity IDE" && google.companions == ["Antigravity CLI"])
+    }
+
+    @Test func antigravityAndAgyShareOneFileAndADisabledEntryIsNotConnected() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(MCPClient.agy.configFile?.path == ".gemini/config/mcp_config.json")
+        #expect(!MCPClient.agy.usesCLI && MCPClient.agy.verifiesEntry)
+        let setup = MCPSetup(executable: URL(filePath: "/Applications/mm2t.app/Contents/MacOS/mm2t"), id: UUID(), fixture: root)
+        let home = try #require(MCPSetup.home(for: .agy, fixture: root))
+        let url = home.appending(path: ".gemini/config/mcp_config.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: url) // Antigravity leaves an empty file behind.
+        #expect(await setup.install(MCPClient.Installation(id: .agy, executable: URL(filePath: "/Applications/Gemini.app")), fixture: root))
+        let file = try #require(MCPClient.agy.configFile)
+        #expect(setup.matchesConfig(file, home: home))
+        var root2 = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var servers = try #require(root2["mcpServers"] as? [String: Any])
+        var entry = try #require(servers["mm2t"] as? [String: Any])
+        entry["disabled"] = true
+        servers["mm2t"] = entry
+        root2["mcpServers"] = servers
+        try JSONSerialization.data(withJSONObject: root2).write(to: url)
+        #expect(!setup.matchesConfig(file, home: home))
+    }
+
+    @Test func grokAndQwenUseTheirOwnAddCommands() {
+        let setup = MCPSetup(executable: URL(filePath: "/A/mm2t"), id: UUID())
+        #expect(MCPClient.grok.arguments(setup) == ["mcp", "add", "mm2t", "--", "/A/mm2t"] + setup.args)
+        #expect(MCPClient.qwen.arguments(setup) == ["mcp", "add", "--scope", "user", "mm2t", "/A/mm2t"] + setup.args)
+    }
+
+    @Test func anotherMm2tCopysBridgeForTheSameGrantIsConnectedButNotAnotherGrants() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let here = MCPSetup(executable: URL(filePath: "/Here/mm2t.app/Contents/MacOS/mm2t"), id: id, fixture: root)
+        let other = MCPSetup(executable: URL(filePath: "/Worktree/mm2t.app/Contents/MacOS/mm2t"), id: id, fixture: root)
+        let file = try #require(MCPClient.cursor.configFile)
+        let home = try #require(MCPSetup.home(for: .cursor, fixture: root))
+        #expect(await other.install(MCPClient.Installation(id: .cursor, executable: URL(filePath: "/Applications/Cursor.app")), fixture: root))
+        #expect(here.matchesConfig(file, home: home))
+        #expect(!here.launches("/usr/local/bin/mm2t", here.args))
+        let stranger = MCPSetup(executable: URL(filePath: "/Here/mm2t.app/Contents/MacOS/mm2t"), id: UUID(), fixture: root)
+        #expect(!stranger.matchesConfig(file, home: home))
+        #expect(!MCPSetup.isUnused(id, by: .cursor, fixture: root))
+        #expect(MCPSetup.isUnused(UUID(), by: .cursor, fixture: root))
+        // Without the assistant's own file there is nothing to prove the grant unused.
+        #expect(!MCPSetup.isUnused(UUID(), by: .windsurf, fixture: root))
+        #expect(!MCPSetup.isUnused(UUID(), by: .hermes, fixture: root))
+    }
+}
+
+/// The Gemini app takes servers only through its own form; mm2t reads its list to report the connection.
+@Suite struct MCPGeminiAppTests {
+    private func store(_ home: URL, rows: [(String, [String])]) throws {
+        let url = home.appending(path: "Library/Application Support/com.google.GeminiMacOS/Data/custom-local-mcp-servers.store")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
+        try #require(sqlite3_exec(db, "CREATE TABLE ZPERSISTENTCUSTOMLOCALMCPSERVER (Z_PK INTEGER PRIMARY KEY, ZCOMMAND VARCHAR, ZARGUMENTS BLOB)", nil, nil, nil) == SQLITE_OK)
+        for (command, args) in rows {
+            var statement: OpaquePointer?
+            sqlite3_prepare_v2(db, "INSERT INTO ZPERSISTENTCUSTOMLOCALMCPSERVER (ZCOMMAND, ZARGUMENTS) VALUES (?, ?)", -1, &statement, nil)
+            let data = try NSKeyedArchiver.archivedData(withRootObject: args as NSArray, requiringSecureCoding: true)
+            let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            sqlite3_bind_text(statement, 1, command, -1, transient)
+            _ = data.withUnsafeBytes { sqlite3_bind_blob(statement, 2, $0.baseAddress, Int32(data.count), transient) }
+            try #require(sqlite3_step(statement) == SQLITE_DONE)
+            sqlite3_finalize(statement)
+        }
+    }
+
+    @Test func connectedOnlyWhenGeminiListsThisGrantsBridge() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let setup = MCPSetup(executable: URL(filePath: "/Applications/mm2t.app/Contents/MacOS/mm2t"), id: id, fixture: root)
+        #expect(MCPClient.geminiApp.isManual && !MCPClient.geminiApp.usesCLI && MCPClient.geminiApp.configFile == nil)
+        #expect(MCPClient.geminiApp.manualSetup(setup, fixture: root) == ([setup.command] + setup.args).joined(separator: " "))
+        #expect(!(await setup.install(MCPClient.Installation(id: .geminiApp, executable: URL(filePath: "/Applications/Gemini.app")), fixture: root)))
+        // No list yet: nothing proves the grant unused, and nothing is connected.
+        #expect(await setup.check(client: .geminiApp, fixture: root) == .notConfigured)
+        #expect(!MCPSetup.isUnused(id, by: .geminiApp, fixture: root))
+        let home = try #require(MCPSetup.home(for: .geminiApp, fixture: root))
+        try store(home, rows: [("git_mcp_server", []), (setup.command, ["mm2t-mcp", UUID().uuidString.lowercased(), root.path])])
+        #expect(await setup.check(client: .geminiApp, fixture: root) == .notConfigured)
+        #expect(MCPSetup.isUnused(id, by: .geminiApp, fixture: root))
+        try FileManager.default.removeItem(at: home.appending(path: "Library"))
+        try store(home, rows: [("/Worktree/mm2t.app/Contents/MacOS/mm2t", setup.args)])
+        #expect(MCPSetup.geminiAppServers(home: home)?.first?.args == setup.args)
+        #expect(!MCPSetup.isUnused(id, by: .geminiApp, fixture: root))
+        #expect(await setup.check(client: .geminiApp, fixture: root) != .notConfigured)
     }
 }

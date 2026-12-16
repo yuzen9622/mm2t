@@ -102,6 +102,15 @@ private struct MCPIntegrations: View {
         return grants(for: detail)
     }
 
+    private func installation(_ client: MCPClient) -> MCPClient.Installation? {
+        installations.first { $0.id == client }
+    }
+
+    /// Grants keep the entry's stable name; the page shows what is installed.
+    private func title(_ client: MCPClient) -> String {
+        installation(client)?.title ?? client.rawValue
+    }
+
     private func grants(for client: MCPClient) -> [MCPConnections.Grant] {
         model.grants.filter { $0.name == client.rawValue }
     }
@@ -148,8 +157,30 @@ private struct MCPIntegrations: View {
                 // Without an entry to read, this Mac's own setup for the assistant is the connection.
                 if item.id.verifiesEntry { await verify(item.id, id: id) } else { checks[id] = .available([]) }
             }
+            guard !Task.isCancelled else { return }
+            await revokeUnused()
         }
         .onDisappear { operation?.cancel() }
+    }
+
+    /// One grant per connection: a full-access grant this Mac holds whose assistant has no entry
+    /// for it is revoked. Grants of other Macs, limited grants, failed checks and any grant still
+    /// named in the assistant's own file are left alone.
+    private func revokeUnused() async {
+        let fixture = self.fixture
+        let unused = model.grants.filter { grant in
+            guard grant.fullAccess, checks[grant.id] == .notConfigured, let client = MCPClient(rawValue: grant.name),
+                  (try? MCPBridge.load(id: grant.id, fixture: fixture))?.endpoint == model.endpoint else { return false }
+            return MCPSetup.isUnused(grant.id, by: client, fixture: fixture)
+        }
+        for grant in unused {
+            guard !Task.isCancelled, !working else { return }
+            await model.revoke(grant.id)
+            guard !model.failed else { return }
+            MCPBridge.remove(id: grant.id, fixture: fixture)
+            checks.removeValue(forKey: grant.id)
+            Self.celebrated.remove(grant.id)
+        }
     }
 
     private var management: some View {
@@ -185,7 +216,7 @@ private struct MCPIntegrations: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(verbatim: grant.name)
+                    Text(verbatim: MCPClient(rawValue: grant.name).map(title) ?? grant.name)
                         .font(Typo.bodyStrong)
 
                 }
@@ -244,10 +275,18 @@ private struct MCPIntegrations: View {
                 PillButton("Refresh") { scanning = true }
             }
         } else {
+            section(Text("Applications"), installations.filter { $0.kind == .app })
+            section(Text(verbatim: "CLI"), installations.filter { $0.kind == .cli })
+        }
+    }
+
+    @ViewBuilder private func section(_ heading: Text, _ items: [MCPClient.Installation]) -> some View {
+        if !items.isEmpty {
+            heading.font(Typo.bodyStrong).foregroundStyle(Palette.secondary).padding(.horizontal, 4).padding(.top, 4)
             VStack(spacing: 0) {
-                ForEach(installations) { item in
-                    if item.id != installations.first?.id { Divider().padding(.leading, 56).padding(.trailing, 16) }
-                    option(item.id)
+                ForEach(items) { item in
+                    if item.id != items.first?.id { Divider().padding(.leading, 56).padding(.trailing, 16) }
+                    option(item)
                 }
             }
             .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
@@ -266,12 +305,15 @@ private struct MCPIntegrations: View {
         }.disabled(busy)
     }
 
-    /// mm2t's own brand mark when it has one, otherwise the installed app's icon.
+    /// An app entry shows the installed app's own icon; a CLI shows mm2t's brand mark when it has one.
     @ViewBuilder private func logo(_ client: MCPClient, size: CGFloat) -> some View {
+        let app = installation(client)?.app
         Group {
-            if let brand = client.brand {
+            if let app, installation(client)?.kind == .app {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().interpolation(.high).scaledToFit()
+            } else if let brand = client.brand {
                 Image(brand).resizable().interpolation(.high).scaledToFit()
-            } else if let app = installations.first(where: { $0.id == client })?.executable, app.pathExtension == "app" {
+            } else if let app {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().interpolation(.high).scaledToFit()
             } else {
                 Image(systemName: "terminal").resizable().scaledToFit().padding(size * 0.15).foregroundStyle(Palette.secondary)
@@ -280,16 +322,18 @@ private struct MCPIntegrations: View {
         .frame(width: size, height: size).accessibilityHidden(true)
     }
 
-    private func option(_ client: MCPClient) -> some View {
-        Button {
+    private func option(_ item: MCPClient.Installation) -> some View {
+        let client = item.id
+        let subtitle = ([client.publisher] + item.companions).joined(separator: " · ")
+        return Button {
             reset()
             detail = client
         } label: {
             HStack(spacing: 12) {
                 logo(client, size: 28)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: client.rawValue).font(Typo.bodyStrong)
-                    Text(verbatim: client.publisher).font(Typo.caption).foregroundStyle(Palette.secondary)
+                    Text(verbatim: item.title).font(Typo.bodyStrong)
+                    Text(verbatim: subtitle).font(Typo.caption).foregroundStyle(Palette.secondary)
                 }
                 Spacer(minLength: 0)
                 status(primaryGrant(client))
@@ -337,7 +381,7 @@ private struct MCPIntegrations: View {
                     InteractiveMbot(status: bot, size: 92, base: base(state), cue: cue).frame(width: 68, height: 68)
                 }
                 VStack(spacing: 5) {
-                    Text(verbatim: client.rawValue).font(Typo.title)
+                    Text(verbatim: title(client)).font(Typo.title)
                     headline(client, state: state, grant: grant)
                         .font(Typo.body).foregroundStyle(state == .failed ? Palette.danger : Palette.secondary)
                         .contentTransition(.opacity)
@@ -346,7 +390,7 @@ private struct MCPIntegrations: View {
                 if state == .none || state == .failed || working { connectButton(client) }
             }
             .frame(maxWidth: .infinity).padding(.vertical, 26).card()
-            MCPTerminal(client: client, endpoint: model.endpoint, server: grant.map { _ in "mm2t" },
+            MCPTerminal(client: client, title: title(client), endpoint: model.endpoint, server: grant.map { _ in "mm2t" },
                         check: grant.flatMap { checks[$0.id] }, testing: grant.map { checking.contains($0.id) } == true)
             VStack(alignment: .leading, spacing: 14) {
                 instructions(client, configured: verified)
@@ -408,7 +452,9 @@ private struct MCPIntegrations: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(configured ? "Where to find the tools" : "Connection steps").font(Typo.bodyStrong)
             if !configured {
-                if client.usesCLI { step(1, "Click Connect or run the command below in Terminal.") }
+                if client.isManual {
+                    step(1, "Click Connect to copy the command and open Gemini.")
+                } else if client.usesCLI { step(1, "Click Connect or run the command below in Terminal.") }
                 else { step(1, "Click Connect, or add the configuration below to the config file shown above.") }
             }
             let next = configured ? 1 : 2
@@ -420,10 +466,16 @@ private struct MCPIntegrations: View {
                 step(next, "Open Claude Code and check mm2t in /mcp.")
             case .gemini:
                 step(next, "Start a new Gemini CLI session and enter /mcp. Look for mm2t.")
-            case .claudeDesktop, .cursor, .vscode, .windsurf, .kiro:
-                step(next, "Quit and reopen \(client.rawValue). mm2t appears in its MCP servers.")
-            case .agy, .hermes, .opencode:
-                step(next, "Restart the assistant and check its MCP tools for mm2t.")
+            case .geminiApp where !configured:
+                step(next, "In Gemini, open Connectors → Custom → Local MCP. Name it mm2t, paste the command, turn on Allow full file access and click Continue.")
+            case .geminiApp:
+                step(next, "Use mm2t in a Gemini task (⌘.). Chat mode has no MCP tools.")
+            default:
+                if installation(client)?.kind == .app {
+                    step(next, "Quit and reopen \(title(client)). mm2t appears in its MCP servers.")
+                } else {
+                    step(next, "Restart the assistant and check its MCP tools for mm2t.")
+                }
             }
             if client == .hermes {
                 Text("Choose Grok or DeepSeek in Hermes.").font(Typo.caption).foregroundStyle(Palette.secondary)
@@ -475,12 +527,12 @@ private struct MCPIntegrations: View {
                     Text(verbatim: lastCommand).font(.system(size: Typo.adjusted(12), design: .monospaced))
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(client.usesCLI ? "Copy to generate the command for this Mac." : "Copy to generate the configuration for this Mac.")
+                    Text(client.configFile == nil ? "Copy to generate the command for this Mac." : "Copy to generate the configuration for this Mac.")
                         .foregroundStyle(Palette.secondary)
                         .font(Typo.caption).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                IconButton(copied ? "Copied" : client.usesCLI ? "Copy command" : "Copy configuration", icon: copied ? "check" : "copy",
+                IconButton(copied ? "Copied" : client.configFile == nil ? "Copy command" : "Copy configuration", icon: copied ? "check" : "copy",
                            tint: copied ? Palette.success : Palette.secondary) {
                     configure(client, direct: false)
                 }.disabled(busy)
@@ -557,7 +609,30 @@ private struct MCPIntegrations: View {
                 try MCPBridge(endpoint: endpoint, token: token).save(id: id, fixture: fixture)
             }
             func remove(_ id: UUID) { MCPBridge.remove(id: id, fixture: fixture) }
-            if direct {
+            if direct, client.isManual {
+                // Gemini takes servers only through its own form: copy the command, open the app,
+                // then watch its list until the entry appears.
+                copied = await model.copyCommands(for: [client], executable: executable, fixture: fixture,
+                                                  isLocal: local, save: save, remove: remove) { text in
+                    let board = NSPasteboard.general
+                    board.clearContents()
+                    guard board.setString(text, forType: .string) else { return false }
+                    lastCommand = text
+                    return true
+                }
+                setupFailed = !copied
+                if copied, let app = installation(client)?.app { NSWorkspace.shared.open(app) }
+                working = false
+                guard copied, let id = localID(client) else { return }
+                for _ in 0..<120 where !Task.isCancelled {
+                    if await MCPSetup(executable: executable, id: id, fixture: fixture).check(client: client, fixture: fixture) != .notConfigured {
+                        await verify(client, id: id)
+                        return
+                    }
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                }
+                return
+            } else if direct {
                 let targets = installations.filter { $0.id == client }
                 let installed = await model.connect(targets, executable: executable, fixture: fixture,
                                                     isLocal: local, save: save, remove: remove)
@@ -585,6 +660,7 @@ private struct MCPIntegrations: View {
 
 private struct MCPTerminal: View {
     let client: MCPClient
+    let title: String
     let endpoint: URL
     let server: String?
     let check: MCPSetup.Check?
@@ -598,7 +674,7 @@ private struct MCPTerminal: View {
     private var route: String {
         let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(endpoint.host?.lowercased() ?? "")
         let destination = local ? String(localized: "Local service on this Mac") : String(localized: "Remote service")
-        return client.rawValue + " → mm2t → " + destination
+        return title + " → mm2t → " + destination
     }
 
     var body: some View {
@@ -611,7 +687,7 @@ private struct MCPTerminal: View {
                 Text(verbatim: "stdio").foregroundStyle(muted)
             }
             .overlay {
-                Label(client.rawValue, systemImage: "terminal")
+                Label(title, systemImage: "terminal")
                     .font(.system(size: Typo.adjusted(12), weight: .medium))
             }
             .padding(.horizontal, 16).frame(height: 38)
@@ -698,18 +774,22 @@ private extension MCPClient {
             }
             return "~/.claude.json"
         case .gemini: return "~/.gemini/settings.json"
-        case .agy, .hermes: return nil
+        case .qwen: return "~/.qwen/settings.json"
+        case .grok: return "~/.grok/config.toml"
+        case .hermes, .geminiApp: return nil
         default: return configFile.map { "~/" + $0.path }
         }
     }
 
     func inspectionCommand(_ server: String?) -> String {
         if let file = configFile { return "cat " + (profilePath ?? file.path).replacingOccurrences(of: " ", with: "\\ ") }
+        if self == .geminiApp { return "open -b com.google.GeminiMacOS" }
         switch self {
         case .codex: return "env -u CODEX_HOME codex mcp " + (server.map { "get " + $0 } ?? "list")
         case .claude: return "claude mcp " + (server.map { "get " + $0 } ?? "list")
         case .gemini: return "gemini mcp list"
-        case .agy: return "agy mcp list"
+        case .qwen: return "qwen mcp list"
+        case .grok: return "grok mcp list"
         default: return "hermes mcp list"
         }
     }
@@ -718,7 +798,10 @@ private extension MCPClient {
         switch self {
         case .codex: "OpenAI"
         case .claude, .claudeDesktop: "Anthropic"
-        case .gemini, .agy: "Google"
+        case .gemini, .geminiApp, .agy: "Google"
+        case .grok: "xAI"
+        case .qwen: "Alibaba"
+        case .lmstudio: "Element Labs"
         case .hermes: "Nous Research"
         case .cursor: "Anysphere"
         case .vscode: "Microsoft"
@@ -735,6 +818,10 @@ private extension MCPClient {
         case .claudeDesktop: "https://claude.ai/download"
         case .gemini: "https://github.com/google-gemini/gemini-cli"
         case .agy: "https://antigravity.google/"
+        case .geminiApp: "https://gemini.google.com/"
+        case .grok: "https://x.ai/"
+        case .qwen: "https://github.com/QwenLM/qwen-code"
+        case .lmstudio: "https://lmstudio.ai/"
         case .hermes: "https://hermes-agent.nousresearch.com/"
         case .cursor: "https://cursor.com/"
         case .vscode: "https://code.visualstudio.com/"
@@ -751,6 +838,10 @@ private extension MCPClient {
         case .claudeDesktop: "https://modelcontextprotocol.io/docs/develop/connect-local-servers"
         case .gemini: "https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md"
         case .agy: "https://antigravity.google/docs/mcp/"
+        case .geminiApp: "https://support.google.com/gemini/"
+        case .grok: "https://docs.grok.com/build/features/mcp-servers"
+        case .qwen: "https://github.com/QwenLM/qwen-code"
+        case .lmstudio: "https://lmstudio.ai/docs/app/mcp"
         case .hermes: "https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp"
         case .cursor: "https://cursor.com/docs/context/mcp"
         case .vscode: "https://code.visualstudio.com/docs/copilot/customization/mcp-servers"
@@ -765,10 +856,12 @@ private extension MCPClient {
         switch self {
         case .codex: "ModelCodex"
         case .claude, .claudeDesktop: "ModelClaude"
-        case .gemini: "ModelGemini"
+        case .gemini, .geminiApp: "ModelGemini"
         case .hermes: "ModelHermes"
         case .agy: "ModelAntigravity"
-        case .cursor, .vscode, .windsurf, .kiro, .opencode: nil
+        case .grok: "ModelGrok"
+        case .qwen: "ModelQwen"
+        case .cursor, .vscode, .windsurf, .kiro, .opencode, .lmstudio: nil
         }
     }
 }
