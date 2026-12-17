@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-18
+
+### Fixed
+
+- 修正 macOS Sonoma 在設定流程中登入 mm2t 方案後閃退的問題。設定流程中也能自訂並裁切帳號頭像。
+
 ## [1.8.2] - 2026-12-17
 
 ### Fixed
@@ -406,7 +412,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.8.2...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.8.3...HEAD
+[1.8.3]: https://github.com/yuzen9622/mm2t/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/yuzen9622/mm2t/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/yuzen9622/mm2t/compare/v1.7.0...v1.8.1
 [1.7.0]: https://github.com/yuzen9622/mm2t/compare/v1.6.0...v1.7.0
