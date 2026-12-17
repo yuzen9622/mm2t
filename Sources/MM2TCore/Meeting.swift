@@ -47,6 +47,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
     var deletedSpeakerSharedRanges: [Track: [TimeRange]]?
     /// Speakers removed by a merge, mapped to the speaker they were merged into.
     public internal(set) var mergedSpeakers: [SpeakerID: SpeakerID] = [:]
+    var sharedAudioRanges: [TimeRange]?
     public internal(set) var remoteSegments: [SpeakerSegment] = []
     /// The track `speakers` and `remoteSegments` describe. nil means the remote track; `.me` when
     /// nothing was heard on the remote track, so the room's voices on the mic were separated instead.
@@ -92,6 +93,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, room, metadata, audio, highlights, speakers, mergedSpeakers, remoteSegments, separatedTrack
+        case sharedAudioRanges
         case pendingPlaybackWords, micSegments, attribution, transcription, utterances, suggestions, translation
         case summaryMarkdown, perPersonMarkdown, outputs, status, deferredAIStep
         case backgroundSpeakers, backgroundUtterances, pendingBackgroundSpeakerIDs, deletedSpeakerRanges, deletedSpeakerSharedRanges
@@ -111,6 +113,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         deletedSpeakerRanges = try box.decodeIfPresent([Track: [TimeRange]].self, forKey: .deletedSpeakerRanges)
         deletedSpeakerSharedRanges = try box.decodeIfPresent([Track: [TimeRange]].self, forKey: .deletedSpeakerSharedRanges)
         mergedSpeakers = try box.decode([SpeakerID: SpeakerID].self, forKey: .mergedSpeakers)
+        sharedAudioRanges = try box.decodeIfPresent([TimeRange].self, forKey: .sharedAudioRanges)
         remoteSegments = try box.decode([SpeakerSegment].self, forKey: .remoteSegments)
         separatedTrack = try box.decodeIfPresent(Track.self, forKey: .separatedTrack)
         pendingPlaybackWords = try box.decodeIfPresent(Set<TimedWord>.self, forKey: .pendingPlaybackWords)
@@ -125,6 +128,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         outputs = try box.decode(LLMOutputs.self, forKey: .outputs)
         status = try box.decode(ProcessingStatus.self, forKey: .status)
         deferredAIStep = try box.decodeIfPresent(ProcessingStep.self, forKey: .deferredAIStep)
+        restoreSharedAudio()
         if let summary = outputs.summary {
             setGeneratedSummary(summary, updateTitle: metadata.title == summary.title)
         }
@@ -133,7 +137,16 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
 
     mutating func setGeneratedSummary(_ generated: Summary, updateTitle: Bool = true) {
         let summary = generated.removingSourceCitations(from: utterances)
-        outputs.summary = summary
+        if summary.actionItems.contains(where: { $0.owner.map(resolve) == .sharedAudio }) {
+            outputs.summary = Summary(headline: summary.headline, title: summary.title, terms: summary.terms,
+                                      formattedMarkdown: summary.formattedMarkdown, decisions: summary.decisions,
+                                      discussionPoints: summary.discussionPoints, actionItems: summary.actionItems.map { item in
+                guard item.owner.map(resolve) == .sharedAudio else { return item }
+                return .init(text: item.text, owner: nil, sources: item.sources, due: item.due)
+            })
+        } else {
+            outputs.summary = summary
+        }
         if updateTitle, !metadata.isTitleEdited, let title = summary.title { metadata.title = title }
     }
 
@@ -148,7 +161,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         speakers = speakers.enumerated().sorted {
             (starts[$0.element.id] ?? .infinity, $0.offset) < (starts[$1.element.id] ?? .infinity, $1.offset)
         }.map(\.element)
-        for index in speakers.indices { speakers[index].label = MeetingProcessingPipeline.label(index) }
+        for index in speakers.indices where !speakers[index].id.rawValue.hasPrefix("mbot-") { speakers[index].label = MeetingProcessingPipeline.label(index) }
         for index in backgroundSpeakers.indices {
             backgroundSpeakers[index].label = MeetingProcessingPipeline.label(speakers.count + index)
         }
@@ -181,6 +194,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
     private static func removeVoiceprints(from speaker: inout RemoteSpeaker, names: [PersonID: String]) {
         speaker.label = speaker.person.flatMap { names[$0] } ?? speaker.label
         speaker.embeddings = []
+        speaker.meetingPhoto = nil
         speaker.briefEmbeddings = nil
     }
 
@@ -190,6 +204,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         let merged = Dictionary(grouping: priors, by: { resolve($0.id) })
         func restore(_ speaker: inout RemoteSpeaker) {
             if let prior = priors.first(where: { $0.id == speaker.id }) {
+                speaker.meetingPhoto = prior.meetingPhoto
                 speaker.embeddings = prior.embeddings
                 speaker.briefEmbeddings = prior.briefEmbeddings
             }
@@ -288,6 +303,8 @@ public struct RemoteSpeaker: Codable, Hashable, Sendable, Identifiable {
     /// Vectors of a speaker with too little clean speech for `embeddings`. Never matched against
     /// voiceprints, but naming the speaker by hand teaches them. nil in meetings processed before.
     public internal(set) var briefEmbeddings: [Embedding]?
+    /// Small meeting-scoped portrait. Excluded from cloud documents and voiceprints.
+    public internal(set) var meetingPhoto: Data?
 
     mutating func absorbVoiceprints(from speaker: Self) {
         embeddings += speaker.embeddings.filter { !embeddings.contains($0) }

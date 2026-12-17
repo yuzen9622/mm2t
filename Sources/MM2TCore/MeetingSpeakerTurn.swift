@@ -1,0 +1,184 @@
+import Foundation
+
+extension SpeakerID {
+    /// A transcript source only. There must never be a RemoteSpeaker or voiceprint for it.
+    public static let sharedAudio = SpeakerID("screenShare")
+    public static var sharedAudioLabel: String {
+        InterfaceLanguage.localized("Screen share audio", table: nil, bundle: nil, comment: nil)
+    }
+
+    // The worker reserves this value in the existing 32-hex wire format.
+    // Older Meet imports have only the platform-generated presentation label.
+    package static let sharedAudioWireID = String(repeating: "0", count: 32)
+    package static func isPresentation(id: String?, label: String) -> Bool {
+        if id == sharedAudioWireID { return true }
+        let name = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ["的簡報", "的演示文稿", "'s presentation", "’s presentation", " (presentation)"].contains { name.hasSuffix($0) }
+    }
+}
+
+package struct MeetingSpeakerTurn: Decodable, Sendable {
+    package let speakerId: String
+    package let name: String
+    package let startMs: Int
+    package let endMs: Int
+    package let avatar: Data?
+
+    var source: SpeakerID {
+        SpeakerID.isPresentation(id: speakerId, label: name) ? .sharedAudio : SpeakerID("mbot-" + speakerId)
+    }
+
+    // Local ASR may return a complete sentence as one timed word. Restore turn
+    // boundaries before any summaries refer to the aligned utterance IDs.
+    static func split(_ utterances: [Utterance], using turns: [Self]) -> [Utterance] {
+        guard turns.count > 1 else { return utterances }
+        var result: [Utterance] = []
+        for line in utterances {
+            let candidates = turns.filter { Double($0.startMs) < line.range.end * 1000 && Double($0.endMs) > line.range.start * 1000 }
+            guard line.speaker != .me, !line.isOverlapping, line.words.count > 1,
+                  Set(candidates.map(\.source)).count > 1 else { result.append(line); continue }
+            // A word spanning multiple turns keeps its local speaker without hiding its neighbours.
+            let ids = line.words.map { singleSpeaker(candidates, during: $0.range)?.source }
+            guard Set(ids).count > 1 else { result.append(line); continue }
+            var start = 0
+            for end in 1...ids.count where end == ids.count || ids[end] != ids[start] {
+                let words = Array(line.words[start..<end])
+                let range = TimeRange(start: words[0].range.start, end: words.reduce(words[0].range.end) { max($0, $1.range.end) })
+                result.append(Utterance(id: line.id, speaker: line.speaker, range: range, isOverlapping: false,
+                                        text: Alignment.joined(words), words: words))
+                start = end
+            }
+        }
+        guard result.count != utterances.count else { return utterances }
+        return result.enumerated().map { index, line in
+            Utterance(id: UtteranceID("u\(index + 1)"), speaker: line.speaker, range: line.range,
+                      isOverlapping: line.isOverlapping, text: line.text, words: line.words)
+        }
+    }
+
+    package static func singleSpeaker(_ turns: [Self], during range: TimeRange, allowGap: Bool = true) -> Self? {
+        let start = range.start * 1000, end = range.end * 1000
+        var matches = turns.filter { Double($0.startMs) < end && Double($0.endMs) > start }
+        // Match the worker's Speakers.match clock tolerance only in a gap.
+        // Never let a nearby speaker displace or resolve an actual overlap.
+        if matches.isEmpty && allowGap {
+            matches = turns.filter { Double($0.startMs) <= end + 200 && Double($0.endMs) >= start - 350 }
+        }
+        guard Set(matches.map(\.source)).count == 1 else { return nil }
+        return matches.first { $0.avatar != nil } ?? matches.first
+    }
+}
+
+extension Meeting {
+    public var hasOnlySharedAudio: Bool {
+        !utterances.isEmpty && backgroundSpeakers.isEmpty && utterances.allSatisfy { resolve($0.speaker) == .sharedAudio }
+    }
+
+    // Normalize only platform-supplied identities, never a manually named local speaker.
+    mutating func restoreSharedAudio() {
+        let legacy = Set(speakers.filter {
+            $0.id.rawValue.hasPrefix("mbot-") && SpeakerID.isPresentation(id: String($0.id.rawValue.dropFirst(5)), label: $0.label)
+        }.map(\.id))
+        guard !legacy.isEmpty else { return }
+        for id in legacy { mergedSpeakers[id] = .sharedAudio }
+        for i in utterances.indices where legacy.contains(utterances[i].speaker) { utterances[i].speaker = .sharedAudio }
+        remoteSegments = remoteSegments.map { legacy.contains($0.speaker) ? SpeakerSegment(speaker: .sharedAudio, range: $0.range) : $0 }
+        speakers.removeAll { legacy.contains($0.id) }
+        suggestions.items.removeAll { legacy.contains($0.speaker) }
+        outputs.digests?.removeAll { legacy.contains($0.speaker) }
+        if sharedAudioRanges == nil { sharedAudioRanges = utterances.filter { $0.speaker == .sharedAudio }.map(\.range) }
+    }
+
+    var savedShareTurns: [MeetingSpeakerTurn] {
+        (sharedAudioRanges ?? []).map {
+            MeetingSpeakerTurn(speakerId: SpeakerID.sharedAudioWireID, name: "", startMs: Int(($0.start * 1000).rounded()),
+                               endMs: Int(($0.end * 1000).rounded()), avatar: nil)
+        }
+    }
+
+    mutating func useMeetingSpeakers(_ turns: [MeetingSpeakerTurn]) {
+        var assigned: [SpeakerID: MeetingSpeakerTurn] = [:]
+        for index in utterances.indices where utterances[index].speaker != .me {
+            let line = utterances[index]
+            guard let turn = MeetingSpeakerTurn.singleSpeaker(turns, during: line.range, allowGap: !line.isOverlapping) else { continue }
+            let id = turn.source
+            utterances[index].speaker = id
+            if assigned[id] == nil || turn.avatar != nil { assigned[id] = turn }
+        }
+        guard !assigned.isEmpty else { return }
+        let speaking = Set(utterances.map(\.speaker))
+        speakers.removeAll { !speaking.contains($0.id) }
+        suggestions.items.removeAll { !speaking.contains($0.speaker) }
+        for utterance in utterances {
+            guard utterance.speaker != .sharedAudio, let turn = assigned.removeValue(forKey: utterance.speaker) else { continue }
+            if let index = speakers.firstIndex(where: { $0.id == utterance.speaker }) {
+                if let avatar = turn.avatar { speakers[index].meetingPhoto = avatar }
+            } else {
+                speakers.append(RemoteSpeaker(id: utterance.speaker, label: turn.name, person: nil, embeddings: [], meetingPhoto: turn.avatar))
+            }
+        }
+        remoteSegments = utterances.filter { $0.speaker != .me }.map { SpeakerSegment(speaker: $0.speaker, range: $0.range) }
+    }
+}
+
+extension MeetingProcessingPipeline {
+    // A platform participant may span several diarizer clusters, or just part of
+    // one. Only compare the participant's own clean speech, never the mixed cluster.
+    func matchMeetingVoices(_ meeting: inout Meeting, audioURLs: [Track: URL] = [:]) async {
+        guard let embedder else { return }
+        let excluded = (meeting.sharedAudioRanges ?? []) + (meeting.attribution?.overlaps ?? [])
+        let people = Set(meeting.speakers.map(\.id))
+        let segments = meeting.utterances.flatMap { line -> [Diarization.Segment] in
+            guard people.contains(line.speaker), line.speaker != .sharedAudio, !line.isOverlapping else { return [] }
+            return VoiceprintMigration.subtracting(excluded, from: [line.range]).map {
+                .init(cluster: ClusterID(line.speaker.rawValue), range: $0)
+            }
+        }
+        guard !segments.isEmpty else { return }
+        let track = meeting.separatedTrack ?? .remote
+        let audio: URL
+        if let url = audioURLs[track] { audio = url }
+        else { audio = await library.audioURL(meeting, track: track) }
+        guard let voices = try? await embedder.embeddings(track: audio, segments: segments), !Task.isCancelled else { return }
+        var mine: Set<SpeakerID> = []
+        for i in meeting.speakers.indices {
+            let id = meeting.speakers[i].id
+            guard let samples = voices[ClusterID(id.rawValue)], !samples.isEmpty else { continue }
+            let vectors = samples.map { $0.heard(on: .call) }
+            meeting.speakers[i].embeddings = vectors
+            meeting.speakers[i].person = nil
+            meeting.suggestions.items.removeAll { $0.speaker == id }
+            let match = await voiceprints.matchParticipant(vectors, thresholds: thresholds)
+            switch match {
+            case .autoName(let person, _):
+                if await voiceprints.person(person)?.isUser == true { mine.insert(id) }
+                else { meeting.speakers[i].person = person }
+            case .suggest(let person, let score):
+                meeting.suggestions.items.append(.init(speaker: id, source: .voiceprint(person, similarity: score)))
+            case .none: break
+            }
+        }
+        guard !mine.isEmpty else { return }
+        for id in mine { meeting.mergedSpeakers[id] = .me }
+        meeting.speakers.removeAll { mine.contains($0.id) }
+        for i in meeting.utterances.indices where mine.contains(meeting.utterances[i].speaker) {
+            meeting.utterances[i].speaker = .me
+        }
+        meeting.remoteSegments = meeting.remoteSegments.map {
+            mine.contains($0.speaker) ? .init(speaker: .me, range: $0.range, requiresOverlap: $0.requiresOverlap) : $0
+        }
+    }
+}
+
+
+extension VoiceprintStore {
+    // A bot hears the owner on the remote track too. A competing automatic
+    // match is ambiguous; do not attach either identity in that case.
+    package func matchParticipant(_ vectors: [Embedding], thresholds: MatchThresholds) -> VoiceprintMatch {
+        let other = match(vectors, thresholds: thresholds)
+        guard let owner = user(), let score = similarityToUser(vectors), score >= thresholds.user else { return other }
+        if case .autoName = other { return .none }
+        if case .suggest(_, let similarity) = other, similarity >= score { return .none }
+        return .autoName(owner.id, similarity: score)
+    }
+}

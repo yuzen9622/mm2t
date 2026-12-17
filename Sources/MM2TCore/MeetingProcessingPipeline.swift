@@ -10,6 +10,8 @@ public enum SpeakerSeparationError: Error, Equatable {
 /// Every step persists its result before the next starts, so a retry resumes at the failed step.
 public struct MeetingProcessingPipeline: Sendable {
     private static let logger = Logger(subsystem: "dev.mm2t.app", category: "Processing")
+    // nil is a regular recording. An empty array is a bot call with no usable platform metadata.
+    package var meetingSpeakers: [MeetingSpeakerTurn]?
     public let library: MeetingLibrary
     public let voiceprints: VoiceprintStore
     public let diarizer: (any Diarizer)?
@@ -99,7 +101,7 @@ public struct MeetingProcessingPipeline: Sendable {
         meeting.transcription = Transcription(me: transcription.me.inTraditionalChinese, remote: transcription.remote.inTraditionalChinese)
         await diarize(&meeting, recorded: diarizations, echo: echo, audioURLs: audioURLs, micEnergy: micEnergy)
         await matchVoiceprints(&meeting)
-        align(&meeting)
+        await align(&meeting, audioURLs: audioURLs)
         return meeting
     }
 
@@ -137,7 +139,7 @@ public struct MeetingProcessingPipeline: Sendable {
         let separated = ContinuousClock.now
         await matchVoiceprints(&meeting)
         Self.logger.info("event=live_speakers_matched")
-        align(&meeting)
+        await align(&meeting)
         let aligned = ContinuousClock.now
         meeting.status = .pending(next: .inferNames)
         try await library.save(meeting)
@@ -145,10 +147,12 @@ public struct MeetingProcessingPipeline: Sendable {
     }
 
     public func withLLM(_ provider: any LLMProvider) -> MeetingProcessingPipeline {
-        MeetingProcessingPipeline(library: library, voiceprints: voiceprints, diarizer: diarizer, embedder: embedder,
+        var copy = MeetingProcessingPipeline(library: library, voiceprints: voiceprints, diarizer: diarizer, embedder: embedder,
             diarizationOrder: diarizationOrder, transcription: transcription, llm: provider, thresholds: thresholds,
             vocabulary: vocabulary, summaryInstructions: summaryInstructions, runsConcurrently: runsConcurrently, transcribesConcurrently: transcribesConcurrently,
             micCleaner: micCleaner, recordingRecognition: recordingRecognition, isSilentTrack: isSilentTrack)
+        copy.meetingSpeakers = meetingSpeakers
+        return copy
     }
 
     /// Runs from the meeting's resume step to the end. A step failure is recorded in
@@ -264,6 +268,7 @@ public struct MeetingProcessingPipeline: Sendable {
         }
         if first <= .digestPerPerson {
             meeting.outputs.digests = language == .traditionalChinese ? result.digests.map(\.inTraditionalChinese) : result.digests
+            meeting.outputs.digests?.removeAll { $0.speaker == .sharedAudio }
             if !preservingEdits { meeting.perPersonMarkdown = nil }
         }
         let summary = language == .traditionalChinese ? result.summary.inTraditionalChinese : result.summary
@@ -408,7 +413,7 @@ public struct MeetingProcessingPipeline: Sendable {
             await matchVoiceprints(&meeting)
 
         case .align:
-            align(&meeting)
+            await align(&meeting)
 
         case .inferNames:
             guard let llm else { return }
@@ -450,6 +455,7 @@ public struct MeetingProcessingPipeline: Sendable {
             transcript.glossary = names + vocabulary.filter { !names.contains($0) }
             let digests = try await llm.digestPerPerson(transcript)
             meeting.outputs.digests = language == .traditionalChinese ? digests.map(\.inTraditionalChinese) : digests
+            meeting.outputs.digests?.removeAll { $0.speaker == .sharedAudio }
 
         case .summarize:
             guard let llm else { return }
@@ -476,7 +482,7 @@ public struct MeetingProcessingPipeline: Sendable {
     @discardableResult
     public func reseparateSpeakers(_ id: MeetingID) async throws -> Meeting {
         var meeting = try await library.meeting(id)
-        guard await library.hasAudio(meeting) else { return meeting }
+        guard !meeting.hasOnlySharedAudio, await library.hasAudio(meeting) else { return meeting }
         guard meeting.status == .completed else { throw SpeakerSeparationError.meetingNotCompleted(meeting.status) }
         meeting.status = .pending(next: .diarize)
         try await library.save(meeting)
@@ -493,7 +499,7 @@ public struct MeetingProcessingPipeline: Sendable {
             if case .unseparated = meeting.attribution { meeting.attribution = separated.attribution }
         } else {
             await matchVoiceprints(&separated)
-            align(&separated)
+            await align(&separated)
             separated.suggestions.isStale = true
             let outputs = separated.outputs
             if outputs.cleaned != nil || outputs.digests != nil || outputs.summary != nil {
@@ -891,7 +897,7 @@ public struct MeetingProcessingPipeline: Sendable {
         meeting.suggestions = NameSuggestions(items: suggestions)
     }
 
-    private func align(_ meeting: inout Meeting) {
+    private func align(_ meeting: inout Meeting, audioURLs: [Track: URL] = [:]) async {
         guard let transcription = meeting.transcription else { preconditionFailure("align before transcribe") }
         let separatesMic = meeting.separatedTrack == .me
         let mic = separatesMic ? [] : Alignment.dropping(repeatsOf: transcription.remote.words, from: transcription.me.words)
@@ -902,6 +908,14 @@ public struct MeetingProcessingPipeline: Sendable {
             segments: meeting.remoteSegments,
             overlaps: meeting.attribution?.overlaps ?? [],
             micSegments: meeting.micSegments ?? [])
+        let turns = meetingSpeakers ?? meeting.savedShareTurns
+        if meetingSpeakers != nil && !turns.isEmpty {
+            let shares = turns.filter { $0.source == .sharedAudio }
+            meeting.sharedAudioRanges = shares.isEmpty ? nil : shares.map {
+                TimeRange(start: Double($0.startMs) / 1000, end: Double($0.endMs) / 1000)
+            }
+        }
+        meeting.utterances = MeetingSpeakerTurn.split(meeting.utterances, using: turns)
         let speaking = Set(meeting.utterances.map(\.speaker))
         let silent = Set(meeting.speakers.map(\.id) + [.me]).subtracting(speaking)
         meeting.remoteSegments.removeAll { silent.contains($0.speaker) }
@@ -915,6 +929,8 @@ public struct MeetingProcessingPipeline: Sendable {
         meeting.pendingPlaybackWords = nil
         meeting.pendingBackgroundSpeakerIDs = nil
         meeting.relabelSpeakers()
+        if !turns.isEmpty { meeting.useMeetingSpeakers(turns) }
+        if meetingSpeakers != nil { await matchMeetingVoices(&meeting, audioURLs: audioURLs) }
     }
 
     private func apply(_ heard: Diarization, decisions: [SpeakerGate.Destination], user: ClusterID? = nil,

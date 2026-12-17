@@ -3,6 +3,47 @@ import Testing
 @testable import MM2TCore
 
 @Suite struct TranscriptEditingTests {
+    @Test func sharedAudioKeepsTextButHasNoEditableSpeakerOrTranscript() async throws {
+        let world = try await World()
+        var meeting = try await world.processed()
+        let text = meeting.utterances.map(\.text)
+        for i in meeting.utterances.indices { meeting.utterances[i].speaker = SpeakerID("r1") }
+        meeting.useMeetingSpeakers([MeetingSpeakerTurn(speakerId: SpeakerID.sharedAudioWireID, name: "Host",
+                                                       startMs: 0, endMs: 999999, avatar: Data([1]))])
+        #expect(meeting.speakers.isEmpty)
+        #expect(meeting.utterances.map(\.text) == text)
+        #expect(meeting.utterances.allSatisfy { $0.speaker == .sharedAudio })
+        meeting.outputs.cleaned = CleanedTranscript(paragraphs: [
+            .init(speaker: .sharedAudio, text: text[0], sources: [meeting.utterances[0].id])
+        ])
+        try await world.library.save(meeting)
+        let editing = TranscriptEditing(library: world.library)
+        await #expect(throws: TranscriptEditError.readOnlySharedAudio) {
+            try await editing.edit(meeting.utterances[0].id, in: meeting.id, to: "X")
+        }
+        await #expect(throws: TranscriptEditError.readOnlySharedAudio) {
+            try await editing.editCleaned(paragraph: 0, in: meeting.id, to: "X")
+        }
+        await #expect(throws: SpeakerEditError.unknownSpeaker(.sharedAudio)) {
+            _ = try await world.editing.rename(.sharedAudio, in: meeting.id, to: .newPerson(name: "X"))
+        }
+    }
+
+    @Test func legacyMeetPresentationIsReadOnlyOnReopenAndRealParticipantsSurvive() async throws {
+        let world = try await World()
+        var meeting = try await world.processed()
+        let id = SpeakerID("mbot-123")
+        let originals = meeting.speakers.map(\.id)
+        meeting.speakers.append(RemoteSpeaker(id: id, label: "689 的簡報", person: nil, embeddings: []))
+        meeting.utterances[0].speaker = id
+        let saved = try JSONDecoder().decode(Meeting.self, from: JSONEncoder().encode(meeting))
+        #expect(saved.speakers.map(\.id) == originals)
+        #expect(saved.utterances[0].speaker == .sharedAudio)
+        #expect(saved.resolve(id) == .sharedAudio)
+        #expect(saved.savedShareTurns.count == 1)
+        #expect(!SpeakerID.isPresentation(id: "abc", label: "簡報講師"))
+    }
+
     @Test func aCorrectedUtteranceAndParagraphAreSaved() async throws {
         let world = try await World()
         let meeting = try await world.processed()

@@ -1,6 +1,7 @@
 import Foundation
 
 public enum TranscriptEditError: Error, Equatable {
+    case readOnlySharedAudio
     case unknownUtterance(UtteranceID)
     case unknownParagraph(Int)
     /// The pipeline saves its own copy of the meeting after each step, so an edit made meanwhile would be lost.
@@ -11,6 +12,7 @@ extension TranscriptEditError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .meetingIsProcessing: InterfaceLanguage.localized("This meeting hasn’t finished processing. Edit it after it finishes.", table: nil, bundle: nil, comment: nil)
+        case .readOnlySharedAudio: SpeakerID.sharedAudioLabel
         case .unknownUtterance, .unknownParagraph: nil
         }
     }
@@ -30,6 +32,7 @@ public struct TranscriptEditing: Sendable {
         guard let index = meeting.utterances.firstIndex(where: { $0.id == utterance }) else {
             throw TranscriptEditError.unknownUtterance(utterance)
         }
+        guard meeting.resolve(meeting.utterances[index].speaker) != .sharedAudio else { throw TranscriptEditError.readOnlySharedAudio }
         meeting.utterances[index].text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         try await library.save(meeting)
         return meeting
@@ -41,6 +44,7 @@ public struct TranscriptEditing: Sendable {
     @discardableResult
     public func addActionItem(_ text: String, owner: SpeakerID?, due: ActionDeadline?, in meetingID: MeetingID) async throws -> Meeting {
         var meeting = try await editable(meetingID)
+        if let owner, meeting.resolve(owner) == .sharedAudio { throw TranscriptEditError.readOnlySharedAudio }
         let item = Summary.ActionItem(text: text.trimmingCharacters(in: .whitespacesAndNewlines), owner: owner, sources: [], due: due)
         let summary = meeting.outputs.summary
         meeting.outputs.summary = Summary(headline: summary?.headline, title: summary?.title, terms: summary?.terms,
@@ -56,6 +60,7 @@ public struct TranscriptEditing: Sendable {
         guard var cleaned = meeting.outputs.cleaned, cleaned.paragraphs.indices.contains(index) else {
             throw TranscriptEditError.unknownParagraph(index)
         }
+        guard meeting.resolve(cleaned.paragraphs[index].speaker) != .sharedAudio else { throw TranscriptEditError.readOnlySharedAudio }
         cleaned.paragraphs[index].text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         meeting.outputs.cleaned = cleaned
         try await library.save(meeting)
@@ -154,7 +159,7 @@ extension Meeting {
     /// Visits every text in the same order each time, so `TranscriptEditing.revert` can pair them up.
     mutating func replaceTerms(with fix: (String) -> String, leaving: Set<MeetingDocumentKind>) {
         metadata.title = fix(metadata.title)
-        for index in utterances.indices { utterances[index].text = fix(utterances[index].text) }
+        for index in utterances.indices where resolve(utterances[index].speaker) != .sharedAudio { utterances[index].text = fix(utterances[index].text) }
         // Only inferred labels are transcript text. Linked people and voiceprint matches keep their identity.
         suggestions.items = suggestions.items.map { suggestion in
             guard case let .inferred(name, reason) = suggestion.source else { return suggestion }
@@ -162,7 +167,7 @@ extension Meeting {
         }
         if var cleaned = outputs.cleaned {
             let translated = currentTranslation
-            for index in cleaned.paragraphs.indices { cleaned.paragraphs[index].text = fix(cleaned.paragraphs[index].text) }
+            for index in cleaned.paragraphs.indices where resolve(cleaned.paragraphs[index].speaker) != .sharedAudio { cleaned.paragraphs[index].text = fix(cleaned.paragraphs[index].text) }
             outputs.cleaned = cleaned
             // A Latin term the translation kept verbatim is misheard there too; keep the translation current.
             if let translated {
