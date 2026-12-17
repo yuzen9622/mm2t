@@ -65,6 +65,18 @@ struct HostedCaptionsTests {
         #expect(saved.withLock { $0 } == ["assigned-to-batch"])
     }
 
+    @Test(arguments: [true, false])
+    func automaticCaptionHintsFollowTraditionalChineseInterface(traditional: Bool) async throws {
+        let socket = Socket()
+        let hosted = makeProvider(paidServer(), traditional: traditional) { _ in socket }
+        let session = try await hosted.open(.init(languageCode: nil, hints: [], sampleRate: 16_000))
+        let config = try Self.config(socket.frames[0])
+        #expect(config["language_hints"] as? [String] == (traditional ? ["zh", "en"] : []))
+        #expect(config["language_hints_strict"] as? Bool != true)
+        await session.close()
+        await hosted.stop(retainingLeaseFor: nil)
+    }
+
     @Test func timedSonioxResponsePreservesSpeakerAndAudioClockAcrossTheFinalBoundary() async throws {
         let socket = Socket()
         let hosted = makeProvider(paidServer()) { _ in socket }

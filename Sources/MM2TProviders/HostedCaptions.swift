@@ -162,8 +162,10 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
         }
         // The ticket's expiry is the deadline to authenticate, not the lifetime of the open socket.
         guard ticket.expiresAt > Date(), ticket.maxSessionSeconds > 0 else { throw SonioxConnection.Interrupted() }
+        // A soft prior helps on a noisy, short opening. Keep multilingual detection enabled.
+        let languages = request.languageCode.map { [$0] } ?? (traditionalChinese ? ["zh", "en"] : [])
         let configuration = Configuration(api_key: ticket.apiKey, model: ticket.model,
-                                          sample_rate: request.sampleRate, language_hints: request.languageCode.map { [$0] } ?? [])
+                                          sample_rate: request.sampleRate, language_hints: languages)
         let frame = String(decoding: try JSONEncoder().encode(configuration), as: UTF8.self)
         let transport = socket(ticket.websocketUrl)
         do {
