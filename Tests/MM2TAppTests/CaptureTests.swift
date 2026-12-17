@@ -238,6 +238,34 @@ import Testing
         #expect(configuration.systemAudio == .automatic(ignoring: ["us.zoom.xos"]) && configuration.title == "錄音")
     }
 
+    @Test func mbotRecordingUsesLocalPipelineAndNeverUploadsAgain() async throws {
+        let world = try World()
+        world.app.settings.settings.localSpeechModel = .whisperCPU
+        world.catalog.offlineDownloaded[OfflineModel(.whisperCPU)]?.set(true)
+        let id = UUID()
+        let data = Data(#"{"attendanceId":"\#(id.uuidString)","platform":"meet","meetingUrl":"https://example.test","botName":"Mbot","status":"left","capture":"recording","postMode":"local"}"#.utf8)
+        let item = try JSONDecoder().decode(MbotAttendances.Attendance.self, from: data)
+        var downloads = 0
+        for _ in 0..<2 {
+            try await world.app.processMbot(item, accountURL: URL(string: "https://example.test")!, valid: { true }, speakers: {
+                try JSONDecoder().decode([MeetingSpeakerTurn].self, from: Data(#"[{"speakerId":"p","name":"小林","avatar":"/9j/","startMs":0,"endMs":8000}]"#.utf8))
+            }, download: { file in
+                downloads += 1
+                let writer = try WAVWriter(url: file, sampleRate: 16000)
+                writer.appendPCM([Int16](repeating: 8000, count: 80000))
+                try writer.close()
+            })
+        }
+        #expect(downloads == 1)
+        #expect(!world.catalog.onDeviceSTT.calls.get.isEmpty)
+        #expect(!world.catalog.keysUsed.get.contains(where: { $0.hasPrefix("hosted-stt:") }))
+        let meeting = try await world.library.meeting(MeetingID(id))
+        #expect(meeting.transcription != nil)
+        let speaker = try #require(meeting.speakers.first { $0.label == "小林" })
+        #expect(SpeakerAppearanceDirectory([]).appearance(for: speaker.id, in: meeting).meetingPhoto == Data([255, 216, 255]))
+        #expect(meeting.cloudDocument(names: [:]).speakers.allSatisfy { $0.meetingPhoto == nil })
+    }
+
     @Test func importingAudioCreatesAMeetingAndQueuesItWithoutChangingRecordingMode() async throws {
         let world = try World()
         world.app.settings.settings.recordingMode = .inPerson

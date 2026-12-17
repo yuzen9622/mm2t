@@ -435,6 +435,32 @@ public actor CollabService {
     }
 
     /// Mbot and Mac-command endpoints: any status comes back to the caller, like sync.
+    package func downloadMbotRecording(_ id: String, owner: String, to destination: URL) async throws {
+        let token = try await accessToken()
+        guard signedInUser?.id == owner else { throw CollabError.notSignedIn }
+        var request = URLRequest(url: url(["mbot", "attendances", id, "recording"]), timeoutInterval: 600)
+        request.setValue("Bearer " + token.revealed, forHTTPHeaderField: "Authorization")
+        let (file, response) = try await session.download(for: request)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard signedInUser?.id == owner else { throw CollabError.notSignedIn }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.mimeType == "audio/wav" else {
+            throw URLError(.badServerResponse)
+        }
+        try FileManager.default.moveItem(at: file, to: destination)
+    }
+
+    package func mbotSocket(owner: String, channel: String = "stream", voices: Bool = false) async throws -> URLSessionWebSocketTask {
+        let token = try await accessToken()
+        guard owner == signedInUser?.id else { throw CollabError.notSignedIn }
+        var parts = URLComponents(url: url(["mbot", channel]), resolvingAgainstBaseURL: true)
+        parts?.scheme = baseURL.scheme == "https" ? "wss" : "ws"
+        if voices { parts?.queryItems = [URLQueryItem(name: "voices", value: "1")] }
+        guard let endpoint = parts?.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: endpoint)
+        request.setValue("Bearer " + token.revealed, forHTTPHeaderField: "Authorization")
+        return session.webSocketTask(with: request)
+    }
+
     package func mbotRequest(_ method: String, path: [String], query: [URLQueryItem],
                              body: Data?, owner: String) async throws -> (Data, Int) {
         try await authorized(Request(path: path, method: method, body: body,

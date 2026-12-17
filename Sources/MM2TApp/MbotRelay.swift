@@ -2,6 +2,14 @@ import Foundation
 import MM2TCore
 import MM2TProviders
 
+extension AppSettings {
+    func mbotSpeech(plan: String?) -> [String: String] {
+        let paid = ["standard", "pro"].contains(plan ?? "")
+        let live = captionService == .automatic && paid ? "mm2t" : "local"
+        return ["live": liveCaptions ? live : "off", "post": transcriptionService == .mm2t ? "mm2t" : "local"]
+    }
+}
+
 /// The backend calls the relay and the Mbot sheet make, signed in as the account owner.
 package protocol MbotHTTP: Sendable {
     func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int)
@@ -121,7 +129,11 @@ package struct MacRefusal: Error, Equatable {
     }
 
     /// Runs while an account is signed in; signing out stops it.
+    var localSpeech: MbotLocalSpeech?
+    var recordings: MbotImports?
     package func accountChanged() {
+        localSpeech?.connect(owner: owner())
+        recordings?.connect(owner: owner())
         if owner() == nil { loop?.cancel(); loop = nil; return }
         guard loop == nil else { return }
         loop = Task { [weak self] in
@@ -132,7 +144,7 @@ package struct MacRefusal: Error, Equatable {
         }
     }
 
-    package func stop() { loop?.cancel(); loop = nil }
+    package func stop() { recordings?.connect(owner: nil); localSpeech?.connect(owner: nil); loop?.cancel(); loop = nil }
 
     /// Results already worked out, by command. A command the backend hands out again (its report was lost) is
     /// reported again, never run twice.
@@ -140,6 +152,8 @@ package struct MacRefusal: Error, Equatable {
     private var outcomeOrder: [String] = []
     /// Reports the backend has not confirmed yet; they are sent again before the next claim.
     private var unreported: [String] = []
+    var speechSettings: (() -> [String: String])?
+    private var syncedSpeech: [String: String]?
 
     /// One round: resend unconfirmed reports, claim the waiting commands and report each result.
     /// Network errors wait for the next round.
@@ -148,9 +162,14 @@ package struct MacRefusal: Error, Equatable {
         if account != owner {
             // Another account signed in: what this Mac ran for the previous one is not this account's to report.
             account = owner
+            syncedSpeech = nil
             outcomes = [:]; outcomeOrder = []; unreported = []
             save()
         }
+        if let selection = speechSettings?(), selection != syncedSpeech,
+           let data = try? JSONEncoder().encode(selection),
+           let (_, status) = try? await http.mbotRequest("PUT", path: ["mbot", "speech"], query: [], body: data, owner: owner),
+           status == 200, self.owner() == owner { syncedSpeech = selection }
         for id in unreported { await report(id, owner: owner) }
         guard let (data, status) = try? await http.mbotRequest("GET", path: ["mac", "commands"],
                                                                 query: [URLQueryItem(name: "device", value: device)], body: nil, owner: owner),
@@ -419,7 +438,23 @@ extension AppController {
                 return result
             },
             folder: { folders.folder(of: $0) })
-        return MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers, store: store)
+        let relay = MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers, store: store)
+        let macKey = "mbot.recordingMac"
+        let mac = store.string(forKey: macKey) ?? UUID().uuidString
+        store.set(mac, forKey: macKey)
+        relay.recordings = MbotImports(http: account.service, mac: mac, available: { account.user?.id },
+            changes: { MbotAttendances(http: account.service, owner: { account.user?.id }).changes(endedOnly: true) },
+            process: { [weak self] item, owner in
+                guard let self else { throw CancellationError() }
+                try await self.processMbot(item, owner: owner)
+            })
+        relay.localSpeech = MbotLocalSpeech(service: account.service, identities: mbotIdentities, setup: pipelineSetup) { [pipelineSetup] in
+            var prefs = settings.settings
+            prefs.captionService = .local
+            return pipelineSetup.buildCaptions(prefs, hostedCaptionsAllowed: false)
+        }
+        relay.speechSettings = { settings.settings.mbotSpeech(plan: account.plan?.name) }
+        return relay
     }
 }
 
@@ -427,6 +462,7 @@ extension AppController {
 @MainActor @Observable public final class MbotAttendances {
     public struct Attendance: Decodable, Identifiable, Equatable, Sendable {
         public let attendanceId: String
+        public let postMode: String?
         public let platform: String
         public let meetingUrl: String
         public let botName: String
@@ -449,6 +485,25 @@ extension AppController {
     }
 
     public struct Entry: Decodable, Identifiable, Sendable {
+        public let speakerId: String?
+        public let avatar: Data?
+        public let startMs: Int?
+        public let endMs: Int?
+        public var isSharedAudio: Bool { kind == "caption" && SpeakerID.isPresentation(id: speakerId, label: sender) }
+        public var sourceName: String { isSharedAudio ? SpeakerID.sharedAudioLabel : sender }
+        public var displayText: String { kind == "caption" ? TraditionalChinese.convert(text) : text }
+        public var groupingKey: String { isSharedAudio ? SpeakerID.sharedAudioWireID : speakerId ?? sender }
+        // The first bubble owns the whole group's badge. A later caption may
+        // supply its photo, but a display name is never an identity.
+        public static func portraits(in entries: [Self]) -> [String: Data] {
+            var photos: [String: Data] = [:]
+            for entry in entries where entry.kind == "caption" && !entry.isSharedAudio {
+                if let id = entry.speakerId, !id.isEmpty, let avatar = entry.avatar, !avatar.isEmpty, avatar.count <= 12000 {
+                    photos[id] = avatar
+                }
+            }
+            return photos
+        }
         public let seq: Int
         public let kind: String
         public let sender: String
@@ -486,11 +541,54 @@ extension AppController {
     @ObservationIgnored private let http: any MbotHTTP
     @ObservationIgnored private let owner: () -> String?
 
-    package init(http: any MbotHTTP, owner: @escaping () -> String?) {
+    @ObservationIgnored private let selection: (() -> [String: String])?
+    package init(http: any MbotHTTP, owner: @escaping () -> String?, selection: (() -> [String: String])? = nil) {
+        self.selection = selection
         self.http = http
         self.owner = owner
     }
 
+    /// One buffered change is enough. Each refresh reads all entries after the last cursor.
+    public func changes(endedOnly: Bool = false) -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            continuation.yield(())
+            guard let service = http as? CollabService, let current = owner() else { continuation.finish(); return }
+            let task = Task {
+                defer { continuation.finish() }
+                var delay = 1
+                while !Task.isCancelled, owner() == current {
+                    do {
+                        let socket = try await service.mbotSocket(owner: current)
+                        defer { socket.cancel(with: .goingAway, reason: nil) }
+                        socket.resume()
+                        try await withTaskCancellationHandler {
+                            while !Task.isCancelled, owner() == current {
+                                let message = try await socket.receive()
+                                if endedOnly, case .string(let json) = message, json != "{}" {
+                                    struct Signal: Decodable { let ended: Bool? }
+                                    if (try? JSONDecoder().decode(Signal.self, from: Data(json.utf8)))?.ended != true { continue }
+                                }
+                                guard owner() == current else { return }
+                                delay = 1
+                                continuation.yield(())
+                            }
+                        } onCancel: { socket.cancel(with: .goingAway, reason: nil) }
+                    } catch {
+                        try? await Task.sleep(for: .seconds(delay))
+                        delay = min(delay * 2, 30)
+                    }
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func attendanceSnapshot() async -> [Attendance]? {
+        let page: Page? = await call("GET", ["mbot", "attendances"], nil)
+        return page?.attendances
+    }
+
+    private var refreshQueued = false
     public func refresh() async {
         guard let current = owner() else {
             items = []
@@ -498,11 +596,18 @@ extension AppController {
             pending = nil
             return
         }
-        guard !refreshing, !busy else { return }
+        guard !refreshing else { refreshQueued = true; return }
+        guard !busy else { return }
         refreshing = true
-        defer { refreshing = false }
-        guard let page: Page = await call("GET", ["mbot", "attendances"], nil), owner() == current else { return }
-        items = page.attendances
+        defer {
+            refreshing = false
+            if refreshQueued {
+                refreshQueued = false
+                Task { await refresh() }
+            }
+        }
+        guard let snapshot = await attendanceSnapshot(), owner() == current else { return }
+        items = snapshot
         guard let tasks: Tasks = await call("GET", ["mbot", "tasks"], nil), owner() == current else { return }
         followUps = tasks.tasks
         refreshError = nil
@@ -521,6 +626,7 @@ extension AppController {
         }
         var dispatch = Dispatch(meetingUrl: link, instructions: text.isEmpty ? nil : text, afterMeeting: job.isEmpty ? nil : job,
                                 joinAt: joinAt.map { ISO8601DateFormatter().string(from: $0) })
+        dispatch.speech = selection?()
         let id = requestID ?? pending.flatMap { $0.dispatch == dispatch ? $0.id : nil } ?? UUID().uuidString
         pending = (dispatch, id)
         dispatch.requestId = id
@@ -551,8 +657,12 @@ extension AppController {
         }
     }
 
+    func requestLeave(_ id: String) async -> Attendance? {
+        await call("POST", ["mbot", "attendances", id, "leave"], Data("{}".utf8))
+    }
+
     public func leave(_ id: String) async {
-        let _: Attendance? = await call("POST", ["mbot", "attendances", id, "leave"], Data("{}".utf8))
+        guard await requestLeave(id) != nil else { return }
         await refresh()
     }
 
@@ -623,6 +733,19 @@ extension AppController {
         await refresh()
     }
 
+    public func transcribe(_ item: Attendance, in app: AppController) async {
+        guard let owner = owner(), !busy else { return }
+        busy = true
+        defer { busy = false }
+        do { try await app.processMbot(item, owner: owner); actionError = nil }
+        catch { actionError = String(localized: "Couldn’t transcribe the Mbot recording. Check your speech model and connection.") }
+    }
+
+    public func confirmNotice(_ id: String) async {
+        let _: Attendance? = await call("POST", ["mbot", "attendances", id, "confirm-notice"], Data("{}".utf8))
+        await refresh()
+    }
+
     public func setCapture(_ id: String, paused: Bool) async {
         let body = try? JSONEncoder().encode(["capture": paused ? "paused" : "recording"])
         let _: Attendance? = await call("POST", ["mbot", "attendances", id, "capture"], body)
@@ -670,6 +793,7 @@ extension AppController {
         let instructions: String?
         let afterMeeting: String?
         let joinAt: String?
+        var speech: [String: String]?
         var requestId: String?
     }
     private struct Failure: Decodable { let error: String }
@@ -679,6 +803,7 @@ extension AppController {
     /// Nil when this build has no mm2t account service.
     public func makeMbotAttendances() -> MbotAttendances? {
         guard let account = collabAccount else { return nil }
-        return MbotAttendances(http: account.service, owner: { account.user?.id })
+        return MbotAttendances(http: account.service, owner: { account.user?.id },
+                               selection: { [settings] in settings.settings.mbotSpeech(plan: account.plan?.name) })
     }
 }

@@ -35,6 +35,38 @@ import Testing
         return (service, owner)
     }
 
+    @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_IMPORT_TEST"] == "1"))
+    func mbotCatchUpThroughLiveAPI() async throws {
+        let (service, owner) = try await signIn()
+        let model = MbotAttendances(http: service, owner: { owner })
+        var signals = model.changes().makeAsyncIterator()
+        _ = await signals.next()
+        _ = await signals.next()
+        let app = try World()
+        app.app.settings.settings.localSpeechModel = .whisperCPU
+        app.catalog.offlineDownloaded[OfflineModel(.whisperCPU)]?.set(true)
+        var ids: [MeetingID] = []
+        let imports = MbotImports(http: service, mac: UUID().uuidString, available: { owner }, changes: { model.changes() }) { item, owner in
+            try await app.app.processMbot(item, accountURL: Self.api!, valid: { true }, speakers: {
+                let (data, _) = try await service.mbotRequest("GET", path: ["mbot", "attendances", item.id, "speakers"], query: [], body: nil, owner: owner)
+                return try JSONDecoder().decode([MeetingSpeakerTurn].self, from: data)
+            }, download: { try await service.downloadMbotRecording(item.id, owner: owner, to: $0) })
+            ids.append(MeetingID(try #require(UUID(uuidString: item.id))))
+        }
+        #expect(await imports.drain(owner) == nil)
+        #expect(await imports.drain(owner) == nil)
+        #expect(ids.count == 1)
+        let meeting = try await app.library.meeting(try #require(ids.first))
+        #expect(meeting.transcription != nil)
+        #expect(meeting.speakers.contains { $0.label == "主持人" })
+        #expect(!app.catalog.onDeviceSTT.calls.get.isEmpty)
+        #expect(await model.dispatch(url: "https://meet.google.com/abc-defg-hij", instructions: "", joinAt: Date().addingTimeInterval(900)))
+        _ = await signals.next()
+        await model.refresh()
+        let future = try #require(model.items.first(where: { $0.status == "scheduled" }))
+        await model.leave(future.id)
+    }
+
     @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_AUDIO_ID"] != nil))
     func savesARecordedMeetingFromTheLiveBackend() async throws {
         let (service, owner) = try await signIn()

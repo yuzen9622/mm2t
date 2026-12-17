@@ -92,7 +92,7 @@ public final class AppController {
     public private(set) var voiceprintUpdate: VoiceprintUpdate?
     public private(set) var recoveryFailures: [URL: String] = [:]
 
-    @ObservationIgnored private let pipelineSetup: PipelineSetup
+    @ObservationIgnored let pipelineSetup: PipelineSetup
     @ObservationIgnored private let migrateVoiceprints: @Sendable (_ progress: @escaping @Sendable (Int, Int) async -> Void) async -> Void
     private nonisolated static let logger = Logger(subsystem: "dev.mm2t.app", category: "Voiceprints")
     private nonisolated static let captionLogger = Logger(subsystem: "dev.mm2t.app", category: "Captions")
@@ -104,6 +104,7 @@ public final class AppController {
     @ObservationIgnored private let recordingTitle: String
     /// Runs agents' commands for this Mac while an account is signed in.
     @ObservationIgnored private let relayDefaults: UserDefaults
+    public let mbotIdentities = MbotIdentities()
     @ObservationIgnored private var mbotRelay: MbotRelay?
     /// Set while the shortcut field in Settings is listening, so pressing the current shortcut
     /// there to replace it does not also start or stop a recording.
@@ -189,7 +190,7 @@ public final class AppController {
         collabAccount = account
         mbotPlanner = MbotPlanner(sources: calendars, defaults: defaults, owner: { account?.user?.id }, now: now) {
             guard let account else { return nil }
-            return MbotAttendances(http: account.service, owner: { account.user?.id })
+            return MbotAttendances(http: account.service, owner: { account.user?.id }, selection: { settings.settings.mbotSpeech(plan: account.plan?.name) })
         }
         let accountURL = collabConfiguration?.apiURL
         let pipelineSetup = PipelineSetup(library: library, voiceprints: voiceprints, credentials: credentials, catalog: catalog,
@@ -623,6 +624,8 @@ public final class AppController {
     public func closeSetup() {
         onboarding.close()
     }
+
+    var importingMbot = Set<MeetingID>()
 
     public func importRecording(_ source: URL) async throws -> MeetingID {
         try await importRecording(source, id: MeetingID())

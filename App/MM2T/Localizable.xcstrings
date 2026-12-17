@@ -3,6 +3,7 @@
   "strings" : {
     "Only screen share audio was detected. There are no speakers to edit." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"這場會議只有螢幕分享音訊，沒有可編輯的說話者。"}}}},
     "Screen share audio" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"螢幕分享音訊"}}}},
+    "Couldn’t transcribe the Mbot recording. Check your speech model and connection." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"無法轉錄 Mbot 錄音，請檢查語音模型與網路連線。"}}}},
     "Click Connect to copy the command and open Gemini." : {
       "localizations" : {
         "zh-Hant" : {

@@ -4,6 +4,99 @@ import Foundation
 import Testing
 
 @MainActor @Suite struct MbotRelayTests {
+    @Test func lateCaptionPhotoIsScopedToTheParticipantAndAttendance() throws {
+        let rows = #"""
+        [
+          {"seq":1,"kind":"caption","sender":"Guest","speakerId":"a","text":"A","at":""},
+          {"seq":2,"kind":"caption","sender":"Guest","speakerId":"b","text":"B","at":""},
+          {"seq":3,"kind":"caption","sender":"Guest","speakerId":"a","text":"C","at":"","avatar":"AQ=="},
+          {"seq":4,"kind":"caption","sender":"Guest的簡報","speakerId":"c","text":"D","at":"","avatar":"Ag=="},
+          {"seq":5,"kind":"chat","sender":"Guest","speakerId":"a","text":"E","at":"","avatar":"Aw=="}
+        ]
+        """#
+        let entries = try JSONDecoder().decode([MbotAttendances.Entry].self, from: Data(rows.utf8))
+        #expect(MbotAttendances.Entry.portraits(in: entries) == ["a": Data([1])])
+        #expect(MbotAttendances.Entry.portraits(in: [entries[0]]).isEmpty)
+    }
+
+    @Test func liveProfilesStayInsideOneAttendanceAndNeverApplyToSharedAudio() async throws {
+        let identities = MbotIdentities()
+        let world = try World()
+        try await world.app.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0])])
+        let user = try #require(await world.app.voiceprints.user())
+        identities.remember(user, meeting: "ABC", speaker: "one")
+        identities.remember(user, meeting: "ABC", speaker: SpeakerID.sharedAudioWireID)
+        #expect(identities.profile(meeting: "abc", speaker: "one")?.appearance.isUser == true)
+        #expect(identities.profile(meeting: "abc", speaker: "two") == nil)
+        #expect(identities.profile(meeting: "def", speaker: "one") == nil)
+        #expect(identities.profile(meeting: "abc", speaker: SpeakerID.sharedAudioWireID) == nil)
+        identities.clear()
+        #expect(identities.profile(meeting: "abc", speaker: "one") == nil)
+    }
+
+    @Test func liveCaptionsUseTraditionalChineseWithoutRewritingChatOrNames() throws {
+        for kind in ["caption", "chat", "reply"] {
+            let json = #"{"seq":1,"kind":"\#(kind)","sender":"张三","text":"开会后看屏幕，Oscar 689","at":""}"#
+            let entry = try JSONDecoder().decode(MbotAttendances.Entry.self, from: Data(json.utf8))
+            #expect(entry.displayText == (kind == "caption" ? "開會後看屏幕，Oscar 689" : entry.text))
+            #expect(entry.sourceName == "张三")
+        }
+    }
+
+    @Test func sharedAudioIsReadableButAbsentFromPeopleAndVoiceEditing() async throws {
+        let world = try World()
+        var meeting = try await world.recordedMeeting()
+        let turn = MeetingSpeakerTurn(speakerId: SpeakerID.sharedAudioWireID, name: "689", startMs: 0,
+                                      endMs: 999999, avatar: Data([1]))
+        #expect(!meeting.utterances.isEmpty)
+        for i in meeting.utterances.indices { meeting.utterances[i].speaker = SpeakerID("remote") }
+        meeting.useMeetingSpeakers([turn])
+        meeting.outputs.cleaned = nil
+        meeting.outputs.digests = []
+        try await world.library.save(meeting)
+        let detail = world.detail(meeting.id)
+        await detail.load()
+        let presentation = try #require(detail.presentation)
+        #expect(detail.speakers.isEmpty)
+        #expect(!detail.canReseparate)
+        #expect(MeetingListModel.participants(meeting, presentation, directory: .init([])).isEmpty)
+        let sync = CloudSyncView(meeting, done: [], names: [:], me: "Me")
+        #expect(sync.speakers.isEmpty)
+        #expect(sync.transcript.map(\.text) == meeting.utterances.map(\.text))
+        #expect(sync.transcript.allSatisfy { $0.speaker == SpeakerID.sharedAudio.rawValue })
+    }
+
+    @Test func sharedAudioIdentityIsOnlyAppliedToCaptions() {
+        func entry(_ kind: String) -> MbotAttendances.Entry {
+            .init(speakerId: nil, avatar: nil, startMs: nil, endMs: nil, seq: 1, kind: kind,
+                  sender: "689 的簡報", text: "Hello", at: "")
+        }
+        #expect(entry("caption").sourceName == SpeakerID.sharedAudioLabel)
+        #expect(entry("chat").sourceName == "689 的簡報")
+    }
+
+    @Test func mbotSpeechSnapshotRespectsPlanAndLocalSelection() {
+        var prefs = AppSettings()
+        prefs.liveCaptions = true
+        prefs.captionService = .automatic
+        prefs.transcriptionService = .local
+        #expect(prefs.mbotSpeech(plan: "standard") == ["live": "mm2t", "post": "local"])
+        #expect(prefs.mbotSpeech(plan: "free")["live"] == "local")
+        prefs.captionService = .local
+        prefs.transcriptionService = .mm2t
+        #expect(prefs.mbotSpeech(plan: "pro") == ["live": "local", "post": "mm2t"])
+        prefs.liveCaptions = false
+        #expect(prefs.mbotSpeech(plan: "pro")["live"] == "off")
+    }
+
+    @Test func keepsParticipantIdentityAndDecodesAnInlinePhoto() throws {
+        let data = Data(#"{"seq":1,"kind":"caption","sender":"A","text":"test","at":"2026-12-14T09:42:57Z","speakerId":"participant-1","avatar":"/9j/","startMs":50,"endMs":100}"#.utf8)
+        let entry = try JSONDecoder().decode(MbotAttendances.Entry.self, from: data)
+        #expect(entry.groupingKey == "participant-1")
+        #expect(entry.avatar == Data([255, 216, 255]))
+        #expect(entry.endMs == 100)
+    }
+
     @Test func readsTheFullEventTimestampIncludingItsTimeZone() throws {
         let data = Data(#"{"seq":7,"kind":"chat","sender":"A","text":"Mbot","at":"2026-12-14T09:42:57.942Z"}"#.utf8)
         let entry = try JSONDecoder().decode(MbotAttendances.Entry.self, from: data)
