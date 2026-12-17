@@ -224,20 +224,33 @@ public actor LiveRecordingProcessor {
         }
         let people = await pipeline.voiceprints.allPersons()
         let user = people.first { $0.isUser == true }
-        var pending: [String: (turn: LiveCaptions.Turn, vector: Embedding)] = [:]
+        let enrollment = user.map {
+            CaptionEnrollment(user: $0, others: people.filter { $0.isUser != true }.flatMap(\.embeddings),
+                              thresholds: pipeline.thresholds)
+        }
+        var samples: [Int: CaptionEnrollment.Sample] = [:]
+        var anonymous: [Int: CaptionVoice] = [:]
+        var unclaimed: [Int: Embedding] = [:]
+        let seconds = Double(available) / 16_000
         for turn in turns {
             try Task.checkCancellation()
             if let cached = turnOwners[turn.id],
                cached.sourceKey != turn.source || cached.range.overlap(with: turn.range) <= 0 {
                 turnOwners[turn.id] = nil
             }
-            if turnOwners[turn.id] == nil {
+            if let owner = turnOwners[turn.id] {
+                if owner.speaker == .me, let sample = shortSamples[turn.id], let vector = sample.vector,
+                   sample.track == .me, evidence[.me]?.isClean(sample.range) == true {
+                    samples[turn.id] = enrollment?.sample(vector, range: sample.range, cluster: nil)
+                }
+            } else {
                 let recorded = Double(available) / 16_000 - turn.range.start
                 let duration = min(turn.range.duration, recorded)
                 guard turn.range.start >= 0, duration > 0,
                       duration >= 2 || (turn.settled && duration >= turn.range.duration - 0.05) else { continue }
-                let target = duration >= 5 ? 5.0 : duration >= 3 ? 3.0 : 2.0
-                let range = TimeRange(start: turn.range.start, end: turn.range.start + min(duration, target))
+                // Recheck the complete short phrase, including the fraction after two seconds.
+                let length = turn.settled || duration < 3 ? min(duration, 5) : duration >= 5 ? 5.0 : 3.0
+                let range = TimeRange(start: turn.range.start, end: turn.range.start + length)
                 let track: Track
                 switch mode {
                 case .inPerson: track = .me
@@ -246,32 +259,50 @@ public actor LiveRecordingProcessor {
                     let frames = Int(range.start * 16_000)..<Int(range.end * 16_000)
                     track = try QuietCut.isSilent(WAVFormat.read(remote, frames: frames).samples) ? .me : .remote
                 }
-                guard let history = evidence[track], let cluster = history.dominant(in: turn.range) else { continue }
-                let sample = try await shortSample(for: turn, range: range, track: track,
-                                                   audio: track == .me ? mic : remote, pipeline: pipeline)
+                guard let history = evidence[track] else { continue }
+                let cluster = history.dominant(in: turn.range)
                 let clean = history.isClean(range)
-                if let identity = await resolve(sample, cluster: cluster, pipeline: pipeline,
-                                                user: track == .me ? user : nil, clean: clean) {
-                    turnOwners[turn.id] = CaptionVoice(range: turn.range, speaker: identity.speaker,
-                                                      appearance: identity.appearance, sourceKey: turn.source, captionID: turn.id)
-                } else if clean, track == .me, turn.settled, duration < 2, let vector = sample.vector,
-                          let user, cluster.voice.speaker == nil {
-                    // A clipped syllable can fall below the diarizer's one-second
-                    // embedding minimum. Pool two distinct, clean caption windows
-                    // only when both independently support the same enrollment.
-                    let key = cluster.voice.sourceKey
-                    if let prior = pending[key], prior.turn.range.end <= turn.range.start,
-                       Self.matchesUser(prior.vector, vector, user: user, people: people, thresholds: pipeline.thresholds) {
-                        for phrase in [prior.turn, turn] {
-                            turnOwners[phrase.id] = CaptionVoice(range: phrase.range, speaker: .me, appearance: .init(user),
-                                                                 sourceKey: phrase.source, captionID: phrase.id)
-                        }
-                        pending[key] = nil
-                    } else {
-                        pending[key] = (turn, vector)
+                // A local speaker change inside a caption is not necessarily overlap.
+                // Preserve its short-window evidence, but never pick an arbitrary cluster.
+                let audible = history.hasSpeech(in: range)
+                let labeled = turn.source.hasPrefix("stream-") && turn.settled && duration >= 1
+                guard cluster != nil || (track == .me && clean && (audible || labeled)) else { continue }
+                let window = track == .me && user != nil ? history.sampleRange(range, available: seconds) : range
+                let sample = try await shortSample(for: turn, range: window, track: track,
+                                                   audio: track == .me ? mic : remote, pipeline: pipeline)
+                if clean, track == .me, let vector = sample.vector {
+                    if audible {
+                        samples[turn.id] = enrollment?.sample(vector, range: window, cluster: cluster?.voice.sourceKey)
+                    }
+                    if labeled, enrollment?.excludesEnrollment(vector) == true {
+                        unclaimed[turn.id] = vector
                     }
                 }
+                guard let cluster, let identity = await resolve(sample, cluster: cluster, pipeline: pipeline,
+                    user: track == .me ? user : nil, clean: clean) else { continue }
+                let voice = CaptionVoice(range: turn.range, speaker: identity.speaker,
+                                         appearance: identity.appearance, sourceKey: turn.source, captionID: turn.id)
+                if case .unnamed = identity.speaker, samples[turn.id] != nil {
+                    anonymous[turn.id] = voice
+                } else {
+                    turnOwners[turn.id] = voice
+                    if identity.speaker != .me { samples[turn.id] = nil }
+                }
             }
+        }
+        if let enrollment {
+            for turn in turns where turnOwners[turn.id] == nil {
+                guard let sample = samples[turn.id] else { continue }
+                if enrollment.corroborated(sample, among: samples) {
+                    turnOwners[turn.id] = CaptionVoice(range: turn.range, speaker: .me, appearance: .init(enrollment.user),
+                                                      sourceKey: turn.source, captionID: turn.id)
+                } else if seconds - turn.range.end >= 5 {
+                    turnOwners[turn.id] = anonymous[turn.id]
+                }
+            }
+        }
+        if unclaimed.count >= 2, let history = evidence[.me] {
+            recoverQuietTurns(turns, candidates: unclaimed, history: history)
         }
         let result = turns.compactMap { turn -> CaptionVoice? in
             guard let owner = turnOwners[turn.id] else { return nil }
@@ -288,6 +319,39 @@ public actor LiveRecordingProcessor {
         return result
     }
 
+    // If local VAD missed a quiet response, require both a recurring provider
+    // label and independent acoustic contrast with the other voices in between.
+    // Only an existing, unambiguous local cluster can supply an anonymous ID.
+    private func recoverQuietTurns(_ turns: [LiveCaptions.Turn], candidates: [Int: Embedding], history: CaptionClusters) {
+        var last: [String: Int] = [:]
+        for (index, turn) in turns.enumerated() where turn.settled {
+            defer { last[turn.source] = index }
+            guard let earlier = last[turn.source], index > earlier + 1,
+                  let current = candidates[turn.id], turnOwners[turn.id] == nil else { continue }
+            let prior = turns[earlier]
+            guard let first = candidates[prior.id], turnOwners[prior.id] == nil,
+                  turn.range.end - prior.range.start <= 8 else { continue }
+            let pair = [prior, turn]
+            let matches = pair.compactMap { history.dominant(in: $0.range) }
+            guard matches.count == 1, let cluster = matches.first,
+                  cluster.voice.speaker == nil || cluster.voice.speaker == .unnamed(cluster.voice.sourceKey),
+                  pair.contains(where: { !history.hasSpeech(in: $0.range) }) else { continue }
+            let contrast = turns[(earlier + 1)..<index]
+            let similarity = first.cosineSimilarity(to: current)
+            guard similarity > 0, contrast.allSatisfy({ other in
+                guard other.settled, other.range.start >= prior.range.end, other.range.end <= turn.range.start,
+                      let sample = shortSamples[other.id], sample.track == .me, let vector = sample.vector,
+                      history.isClean(sample.range) else { return false }
+                return similarity > max(first.cosineSimilarity(to: vector), current.cosineSimilarity(to: vector))
+            }) else { continue }
+            let key = cluster.voice.sourceKey
+            for phrase in pair {
+                turnOwners[phrase.id] = CaptionVoice(range: phrase.range, speaker: .unnamed(key), appearance: .init(key: key),
+                                                     sourceKey: phrase.source, captionID: phrase.id)
+            }
+        }
+    }
+
     private func shortSample(for turn: LiveCaptions.Turn, range: TimeRange, track: Track, audio: URL,
                              pipeline: MeetingProcessingPipeline) async throws -> ShortSample {
         if let sample = shortSamples[turn.id], sample.source == turn.source,
@@ -302,22 +366,6 @@ public actor LiveRecordingProcessor {
         let sample = ShortSample(source: turn.source, track: track, range: range, vector: vector)
         shortSamples[turn.id] = sample
         return sample
-    }
-
-    private static func matchesUser(_ first: Embedding, _ second: Embedding, user: Person,
-                                    people: [Person], thresholds: MatchThresholds) -> Bool {
-        guard first.modelID == second.modelID, first.values.count == second.values.count else { return false }
-        // Cosine against the mean of two unit vectors, without retaining a new voiceprint.
-        let norm = sqrt(max(0, 2 + 2 * first.cosineSimilarity(to: second)))
-        guard norm > 0 else { return false }
-        let others = people.filter { $0.isUser != true }.flatMap(\.embeddings)
-        let otherFirst = others.map { $0.cosineSimilarity(to: first) }.max() ?? 0
-        let otherSecond = others.map { $0.cosineSimilarity(to: second) }.max() ?? 0
-        return user.embeddings.contains { reference in
-            let a = reference.cosineSimilarity(to: first)
-            let b = reference.cosineSimilarity(to: second)
-            return a > otherFirst && b > otherSecond && min(a, b) >= thresholds.suggest && (a + b) / norm >= thresholds.user
-        }
     }
 
     private func resolve(_ sample: ShortSample, cluster: CaptionClusters.Match,
@@ -349,7 +397,7 @@ public actor LiveRecordingProcessor {
            anchor.cosineSimilarity(to: vector) >= pipeline.thresholds.user {
             return CaptionVoice(range: sample.range, speaker: .me, appearance: .init(user))
         }
-        guard case .unnamed = long.speaker, cluster.speech >= SpeakerGate.minForegroundSpeech else { return nil }
+        guard case .unnamed = long.speaker, cluster.speech + 1.0 / 16_000 >= SpeakerGate.minForegroundSpeech else { return nil }
         if let user {
             // A weak first phrase is not evidence of a new person. Allow additional
             // clean speech before publishing a competing anonymous identity.

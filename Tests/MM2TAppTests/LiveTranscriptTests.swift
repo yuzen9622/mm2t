@@ -293,6 +293,77 @@ private final class Lines: @unchecked Sendable {
         #expect(await pipeline.voiceprints.user()?.embeddings == [Embedding([1, 0, 0])])
     }
 
+    @Test func missingCloudSpeakerStillGetsItsOwnAcousticTurn() async throws {
+        let captions = LiveCaptions()
+        captions.set(.live)
+        captions.receive(.timed(final: [
+            .init(text: "甲", range: .init(start: 0, end: 2), speaker: nil),
+            .init(text: "乙", range: .init(start: 2.1, end: 4.1), speaker: "A")
+        ], partial: []))
+        let session = TwoVoiceSession(turns: [.me: [("S1", 0, 2), ("S2", 2.1, 4.1)]])
+        let (processor, mic, remote) = try await processor(session: session)
+        let voices = try await processor.captionVoices(mic: mic, remote: remote, mode: .online, turns: captions.timedTurns)
+        let transcript = LiveTranscript()
+        transcript.begin()
+        transcript.previewVoices(try #require(voices))
+        let rows = transcript.conversationBubbles(from: captions, recognizing: true)
+        #expect(rows.compactMap(\.speakerNumber) == [1, 2])
+    }
+
+    @Test func nearbySpeechCanCorroborateClippedAndSplitTurnsWithoutClaimingBackground() async throws {
+        struct Clips: RecordingVoiceprintFactory {
+            let dimensions = 4
+            func makeRecordingEmbedder() -> any SpeakerEmbedder { self }
+            func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
+                let segment = try #require(segments.first)
+                guard segment.range.duration >= 1 else { return [:] }
+                let start = segment.range.start
+                let vector: [Float] = start < 1 ? [0, 0, 0, 1] :
+                    start < 4 ? [0.52, 0.854, 0, 0] : [0.58, 0.16, 0.799, 0]
+                return [segment.cluster: [Embedding(vector)]]
+            }
+        }
+        let session = TwoVoiceSession(turns: [.me: [("S1", 0, 1.2), ("S1", 2.4, 3.1), ("S1", 5, 6.2),
+                                                   ("S2", 6.2, 7.4), ("S1", 8, 12)]],
+                                      brief: [ClusterID("S1"): [Embedding([0, 0, 0, 1])]])
+        let (processor, mic, remote) = try await processor(session: session, embedder: Clips())
+        let pipeline = try #require(await processor.pipeline)
+        try await pipeline.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0, 0, 0])])
+        let turns = [(0.0, 1.2), (2.4, 3.1), (5.0, 7.4)].enumerated().map { i, range in
+            LiveCaptions.Turn(id: i, source: "stream-1-1", range: .init(start: range.0, end: range.1), settled: true)
+        }
+        let voices = try await processor.captionVoices(mic: mic, remote: remote, mode: .online, turns: turns)
+        #expect(voices?.map(\.speaker) == [.unnamed("caption-me-S1"), .me, .me])
+        #expect(await pipeline.voiceprints.user()?.embeddings.count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func quietResponseRequiresAcousticContrastEvenWhenCloudLabelRepeats(sameVoice: Bool) async throws {
+        struct Clips: RecordingVoiceprintFactory {
+            let sameVoice: Bool
+            let dimensions = 3
+            func makeRecordingEmbedder() -> any SpeakerEmbedder { self }
+            func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
+                let segment = try #require(segments.first)
+                let start = segment.range.start
+                let vector: [Float] = start < 1 ? [0, 1, 0] : start < 3 ? [1, 0, 0] :
+                    (sameVoice ? [0, 0.8, 0.6] : [0, 0, 1])
+                return [segment.cluster: [Embedding(vector)]]
+            }
+        }
+        let session = TwoVoiceSession(turns: [.me: [("quiet", 0, 1.2), ("host", 1.5, 2.7)]], brief: [:])
+        let (processor, mic, remote) = try await processor(session: session, embedder: Clips(sameVoice: sameVoice))
+        let pipeline = try #require(await processor.pipeline)
+        try await pipeline.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([1, 0, 0])])
+        let turns = [0.0, 1.5, 3].enumerated().map { i, start in
+            LiveCaptions.Turn(id: i, source: "stream-1-\(i % 2)", range: .init(start: start, end: start + 1.2), settled: true)
+        }
+        let result = try await processor.captionVoices(mic: mic, remote: remote, mode: .online, turns: turns)
+        let speakers = try #require(result).map(\.speaker)
+        let quiet = LiveTranscriptLine.Speaker.unnamed("caption-me-quiet")
+        #expect(speakers == (sameVoice ? [quiet, .me, quiet] : [.me]))
+    }
+
     @Test func ambiguousTimedAudioDoesNotAllocateAnotherSpeaker() async throws {
         let session = TwoVoiceSession(turns: [.me: [("S1", 0, 3), ("S2", 0, 3)]])
         let (processor, mic, remote) = try await processor(session: session)

@@ -133,7 +133,8 @@ public final class LiveCaptions {
         case .timed(let final, let partial):
             func aligned(_ span: CaptionSpan) -> CaptionSpan {
                 CaptionSpan(text: span.text, range: .init(start: offset + span.range.start, end: offset + span.range.end),
-                            speaker: span.speaker.map { "stream-\(session)-\($0)" })
+                            // Missing provider labels still have a usable audio interval.
+                            speaker: span.speaker.map { "stream-\(session)-\($0)" } ?? "unlabeled-\(session)")
             }
             for span in final { append(span.text, at: time, span: aligned(span)) }
             receive(.partial(partial.map(\.text).joined()))
