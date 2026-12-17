@@ -104,13 +104,14 @@ public final class LiveCaptions {
         var settled: Bool
     }
 
-    // Revisions of a partial, and finals cut out of it, share the first
-    // caption ID until the speaker changes or there is a real pause.
+    // Keep fragments of a short partial together, but resample after a
+    // complete phrase even if the provider reuses its speaker label.
     var timedTurns: [Turn] {
         var turns: [Turn] = []
         func add(_ span: CaptionSpan, id: Int, settled: Bool) {
             guard let source = span.speaker, span.range.duration > 0 else { return }
-            if let last = turns.last, last.source == source, span.range.start - last.range.end < 1.5 {
+            if let last = turns.last, last.source == source,
+               (0..<0.25).contains(span.range.start - last.range.end), last.range.duration <= 1 {
                 turns[turns.count - 1].range = .init(start: last.range.start, end: max(last.range.end, span.range.end))
                 turns[turns.count - 1].settled = settled
             } else {

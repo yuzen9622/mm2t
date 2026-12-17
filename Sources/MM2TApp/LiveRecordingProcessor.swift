@@ -175,167 +175,189 @@ public actor LiveRecordingProcessor {
         }
         guard let end = try tracks.map({ try WAVFormat.frameCount($0.1) }).min(),
               end - captionFrames >= 8_000 else { return nil }
-        if !turns.isEmpty {
-            let result = try await timedVoices(turns, mic: mic, remote: remote, mode: mode, pipeline: pipeline, available: end)
-            captionFrames = end
-            return result
-        }
-        var voices: [CaptionVoice] = []
+        var previews: [Track: Diarization] = [:]
         for (track, url) in tracks {
             try Task.checkCancellation()
-            let heard = try await session.captionPreview(track: track, audio: url, through: end)
-            voices += await pipeline.captionVoices(in: heard, track: track)
+            previews[track] = try await session.captionPreview(track: track, audio: url, through: end)
+        }
+        let result: [CaptionVoice]
+        if turns.isEmpty {
+            var voices: [CaptionVoice] = []
+            for (track, heard) in previews {
+                voices += await pipeline.captionVoices(in: heard, track: track)
+            }
+            result = voices.sorted { $0.range.end < $1.range.end }
+        } else {
+            result = try await timedVoices(turns, mic: mic, remote: remote, mode: mode, pipeline: pipeline,
+                                           available: end, previews: previews)
         }
         captionFrames = end
-        return voices.sorted { $0.range.end < $1.range.end }
+        return result
     }
 
-    private struct VoiceSample {
+    private struct ShortSample {
         let source: String
-        let vector: Embedding
-        let owner: CaptionVoice
+        let track: Track
+        let range: TimeRange
+        let vector: Embedding?
     }
-    private var samples: [VoiceSample] = []
+    // Only a direct enrollment match can anchor a later turn of the same
+    // acoustic cluster. A session match cannot train another match.
+    private var userAnchors: [String: Embedding] = [:]
+    private var shortSamples: [Int: ShortSample] = [:]
     private var turnOwners: [Int: CaptionVoice] = [:]
-    // A short negative match is provisional. Revisit the same microphone
-    // turn as more speech arrives, never a different track or a named voice.
-    private var recheckAt: [Int: Double] = [:]
     private var turnEmbedders: [Track: any SpeakerEmbedder] = [:]
     private var singleTrack: Track?
     private var settledTurns: [CaptionVoice] = []
 
-    // Cloud labels can combine distinct voices. Compare a short, fixed audio
-    // span per turn, independent of when the provider finalizes the text.
+    // The provider locates the words. Only the acoustic session owns speaker IDs.
+    // A brief miss stays pending and is revisited as the cluster accumulates speech.
     private func timedVoices(_ turns: [LiveCaptions.Turn], mic: URL, remote: URL, mode: RecordingMode,
-                             pipeline: MeetingProcessingPipeline, available: Int) async throws -> [CaptionVoice] {
-        let oldest = turns.first?.id ?? 0
-        turnOwners = turnOwners.filter { $0.key >= oldest }
-        recheckAt = recheckAt.filter { $0.key >= oldest }
-        var result: [CaptionVoice] = []
+                             pipeline: MeetingProcessingPipeline, available: Int,
+                             previews: [Track: Diarization]) async throws -> [CaptionVoice] {
+        let active = Set(turns.map(\.id))
+        turnOwners = turnOwners.filter { active.contains($0.key) }
+        shortSamples = shortSamples.filter { active.contains($0.key) }
+        var evidence: [Track: CaptionClusters] = [:]
+        for (track, heard) in previews {
+            evidence[track] = CaptionClusters(heard, voices: await pipeline.captionVoices(in: heard, track: track))
+        }
+        let people = await pipeline.voiceprints.allPersons()
+        let user = people.first { $0.isUser == true }
+        var pending: [String: (turn: LiveCaptions.Turn, vector: Embedding)] = [:]
         for turn in turns {
             try Task.checkCancellation()
             if let cached = turnOwners[turn.id],
                cached.sourceKey != turn.source || cached.range.overlap(with: turn.range) <= 0 {
                 turnOwners[turn.id] = nil
-                recheckAt[turn.id] = nil
             }
-            let target = recheckAt[turn.id] ?? 2
-            let start = turn.range.start
-            let recorded = Double(available) / 16_000 - start
-            let duration = turn.range.duration
-            // Bound the wait even when a provider stalls on its last partial.
-            // Rechecks only examine speech covered by the current turn.
-            let bounded = turn.settled || turn.id != turns.last?.id
-            let length = min(target, recorded, bounded || target > 2 ? duration : target)
-            let ready = length >= target || (bounded && length >= duration - 0.05) ||
-                (target == 3 && recorded >= 3.5)
-            if (turnOwners[turn.id] == nil || recheckAt[turn.id] != nil) && ready && length > 0 {
-                let end = start + length
-                let range = TimeRange(start: start, end: end)
+            if turnOwners[turn.id] == nil {
+                let recorded = Double(available) / 16_000 - turn.range.start
+                let duration = min(turn.range.duration, recorded)
+                guard turn.range.start >= 0, duration > 0,
+                      duration >= 2 || (turn.settled && duration >= turn.range.duration - 0.05) else { continue }
+                let target = duration >= 5 ? 5.0 : duration >= 3 ? 3.0 : 2.0
+                let range = TimeRange(start: turn.range.start, end: turn.range.start + min(duration, target))
                 let track: Track
                 switch mode {
-                case _ where target > 2: track = .me
                 case .inPerson: track = .me
                 case .systemOnly: track = .remote
                 case .online:
-                    let frames = Int(start * 16_000)..<Int(end * 16_000)
+                    let frames = Int(range.start * 16_000)..<Int(range.end * 16_000)
                     track = try QuietCut.isSilent(WAVFormat.read(remote, frames: frames).samples) ? .me : .remote
                 }
-                let cluster = ClusterID(turn.source)
-                let audio = track == .me ? mic : remote
-                // Each embedding cache belongs to one append-only recording track.
-                if turnEmbedders[track] == nil {
-                    turnEmbedders[track] = (pipeline.embedder as? any RecordingVoiceprintFactory)?.makeRecordingEmbedder()
-                }
-                let vectors = try await turnEmbedders[track]?.voiceprints(track: audio, segments: [.init(cluster: cluster, range: range)], includingBrief: true)
-                let vector = vectors?.brief[cluster]?.first ?? vectors?.kept[cluster]?.first
-                let score = track == .me ? await pipeline.voiceprints.similarityToUser(vector.map { [$0] } ?? []) : nil
-                let direct = (score ?? -.infinity) >= pipeline.thresholds.user
-                // Only a direct enrollment match can seed this recording. A
-                // session match cannot teach the next turn or change the store.
-                let reference: CaptionVoice?
-                if !direct, let vector, let score, score >= pipeline.thresholds.suggest,
-                   let nearest = samples.max(by: { $0.vector.cosineSimilarity(to: vector) < $1.vector.cosineSimilarity(to: vector) }),
-                   nearest.owner.speaker == .me, nearest.vector.cosineSimilarity(to: vector) >= pipeline.thresholds.user,
-                   case .none = await pipeline.voiceprints.match([vector], thresholds: pipeline.thresholds) {
-                    reference = nearest.owner
-                } else {
-                    reference = nil
-                }
-                let matched = direct || reference != nil
-                let retry = score != nil && !matched && target < 5 && (!bounded || duration > length + 0.05)
-                recheckAt[turn.id] = retry ? (target == 2 ? 3 : 5) : nil
-                // Wait for another second only on a plausible self match.
-                // A negative retry never replaces an existing speaker.
-                if retry && target == 2 && (score ?? 0) >= pipeline.thresholds.suggest { continue }
-                if matched || turnOwners[turn.id] == nil {
-                    let owner: CaptionVoice
-                    if let reference {
-                        owner = reference
+                guard let history = evidence[track], let cluster = history.dominant(in: turn.range) else { continue }
+                let sample = try await shortSample(for: turn, range: range, track: track,
+                                                   audio: track == .me ? mic : remote, pipeline: pipeline)
+                let clean = history.isClean(range)
+                if let identity = await resolve(sample, cluster: cluster, pipeline: pipeline,
+                                                user: track == .me ? user : nil, clean: clean) {
+                    turnOwners[turn.id] = CaptionVoice(range: turn.range, speaker: identity.speaker,
+                                                      appearance: identity.appearance, sourceKey: turn.source, captionID: turn.id)
+                } else if clean, track == .me, turn.settled, duration < 2, let vector = sample.vector,
+                          let user, cluster.voice.speaker == nil {
+                    // A clipped syllable can fall below the diarizer's one-second
+                    // embedding minimum. Pool two distinct, clean caption windows
+                    // only when both independently support the same enrollment.
+                    let key = cluster.voice.sourceKey
+                    if let prior = pending[key], prior.turn.range.end <= turn.range.start,
+                       Self.matchesUser(prior.vector, vector, user: user, people: people, thresholds: pipeline.thresholds) {
+                        for phrase in [prior.turn, turn] {
+                            turnOwners[phrase.id] = CaptionVoice(range: phrase.range, speaker: .me, appearance: .init(user),
+                                                                 sourceKey: phrase.source, captionID: phrase.id)
+                        }
+                        pending[key] = nil
                     } else {
-                        owner = await identify(turn, vector: vector, pipeline: pipeline, matchedUser: direct)
+                        pending[key] = (turn, vector)
                     }
-                    if matched, let old = turnOwners[turn.id] {
-                        samples.removeAll { $0.owner.range == old.range && $0.owner.appearance == old.appearance && old.range.start == start }
-                    }
-                    turnOwners[turn.id] = CaptionVoice(range: turn.range, speaker: owner.speaker,
-                                                      appearance: owner.appearance, sourceKey: turn.source)
-                    if case .me = owner.speaker { recheckAt[turn.id] = nil }
-                    if case .person = owner.speaker { recheckAt[turn.id] = nil }
                 }
             }
-            if let owner = turnOwners[turn.id] {
-                result.append(CaptionVoice(range: turn.range, speaker: owner.speaker, appearance: owner.appearance,
-                                           sourceKey: turn.source))
-            }
+        }
+        let result = turns.compactMap { turn -> CaptionVoice? in
+            guard let owner = turnOwners[turn.id] else { return nil }
+            return CaptionVoice(range: turn.range, speaker: owner.speaker, appearance: owner.appearance,
+                                sourceKey: turn.source, captionID: turn.id)
         }
         if mode != .online {
             singleTrack = mode == .inPerson ? .me : .remote
             settledTurns = turns.compactMap { turn in
-                guard turn.settled, let owner = turnOwners[turn.id],
-                      samples.contains(where: { $0.owner.appearance == owner.appearance }) else { return nil }
+                guard turn.settled, let owner = turnOwners[turn.id], shortSamples[turn.id]?.vector != nil else { return nil }
                 return CaptionVoice(range: turn.range, speaker: owner.speaker, appearance: owner.appearance)
             }
         }
         return result
     }
 
-    private func identify(_ turn: LiveCaptions.Turn, vector: Embedding?,
-                          pipeline: MeetingProcessingPipeline, matchedUser: Bool) async -> CaptionVoice {
-        if let vector, matchedUser {
-            let portrait = await pipeline.voiceprints.user().map(SpeakerAppearance.init)
-            let owner = CaptionVoice(range: turn.range, speaker: .me, appearance: portrait ?? .me)
-            if !samples.contains(where: { $0.owner.speaker == .me && $0.source == turn.source }) {
-                samples.append(.init(source: turn.source, vector: vector, owner: owner))
-            }
-            return owner
+    private func shortSample(for turn: LiveCaptions.Turn, range: TimeRange, track: Track, audio: URL,
+                             pipeline: MeetingProcessingPipeline) async throws -> ShortSample {
+        if let sample = shortSamples[turn.id], sample.source == turn.source,
+           sample.track == track, sample.range == range { return sample }
+        if turnEmbedders[track] == nil {
+            turnEmbedders[track] = (pipeline.embedder as? any RecordingVoiceprintFactory)?.makeRecordingEmbedder()
         }
-        if let vector {
-            if case .autoName(let id, _) = await pipeline.voiceprints.match([vector], thresholds: pipeline.thresholds),
-               let person = await pipeline.voiceprints.person(id) {
-                let owner = CaptionVoice(range: turn.range, speaker: .person(person.name),
-                                         appearance: SpeakerAppearance(person))
-                if !samples.contains(where: { $0.owner.appearance == owner.appearance && $0.source == turn.source }) {
-                    samples.append(.init(source: turn.source, vector: vector, owner: owner))
-                }
-                return owner
-            }
-            let closest = samples.map { ($0, $0.vector.cosineSimilarity(to: vector)) }.max { $0.1 < $1.1 }
-            if let (sample, score) = closest, score >= pipeline.thresholds.autoName,
-               sample.owner.speaker != .me { return sample.owner }
-        } else {
-            // A provider label can represent several different people. Never
-            // carry a name across a short reply if that label was ambiguous.
-            let candidates = samples.filter { $0.source == turn.source }
-            if let previous = candidates.last, candidates.allSatisfy({ $0.owner.appearance == previous.owner.appearance }),
-               previous.owner.speaker != .me {
-                return previous.owner
-            }
+        let id = ClusterID(turn.source)
+        let vectors = try await turnEmbedders[track]?.voiceprints(track: audio,
+            segments: [.init(cluster: id, range: range)], includingBrief: true)
+        let vector = vectors?.brief[id]?.first ?? vectors?.kept[id]?.first
+        let sample = ShortSample(source: turn.source, track: track, range: range, vector: vector)
+        shortSamples[turn.id] = sample
+        return sample
+    }
+
+    private static func matchesUser(_ first: Embedding, _ second: Embedding, user: Person,
+                                    people: [Person], thresholds: MatchThresholds) -> Bool {
+        guard first.modelID == second.modelID, first.values.count == second.values.count else { return false }
+        // Cosine against the mean of two unit vectors, without retaining a new voiceprint.
+        let norm = sqrt(max(0, 2 + 2 * first.cosineSimilarity(to: second)))
+        guard norm > 0 else { return false }
+        let others = people.filter { $0.isUser != true }.flatMap(\.embeddings)
+        let otherFirst = others.map { $0.cosineSimilarity(to: first) }.max() ?? 0
+        let otherSecond = others.map { $0.cosineSimilarity(to: second) }.max() ?? 0
+        return user.embeddings.contains { reference in
+            let a = reference.cosineSimilarity(to: first)
+            let b = reference.cosineSimilarity(to: second)
+            return a > otherFirst && b > otherSecond && min(a, b) >= thresholds.suggest && (a + b) / norm >= thresholds.user
         }
-        let key = samples.contains(where: { $0.source == turn.source }) ? "\(turn.source)-\(turn.id)" : turn.source
-        let owner = CaptionVoice(range: turn.range, speaker: .unnamed(key), appearance: .init(key: key))
-        if let vector { samples.append(.init(source: turn.source, vector: vector, owner: owner)) }
-        return owner
+    }
+
+    private func resolve(_ sample: ShortSample, cluster: CaptionClusters.Match,
+                         pipeline: MeetingProcessingPipeline, user: Person?, clean: Bool) async -> CaptionVoice? {
+        let short = sample.vector.map { [$0] } ?? []
+        let score = user == nil ? nil : await pipeline.voiceprints.similarityToUser(short)
+        let direct = (score ?? -.infinity) >= pipeline.thresholds.user
+        let long = cluster.voice
+        let known = await pipeline.voiceprints.match(short, thresholds: pipeline.thresholds)
+        if case .autoName(let id, _) = known,
+           let person = await pipeline.voiceprints.person(id) {
+            guard !direct, long.speaker != .me else { return nil }
+            if case .person = long.speaker, long.appearance.key != id.description { return nil }
+            return CaptionVoice(range: sample.range, speaker: .person(person.name), appearance: .init(person))
+        }
+        if direct, let user, let vector = sample.vector {
+            if case .person = long.speaker { return nil }
+            if clean { userAnchors[long.sourceKey] = vector }
+            return CaptionVoice(range: sample.range, speaker: .me, appearance: .init(user))
+        }
+        if long.speaker == .me {
+            // A very different voice can be an interjection in an otherwise stable cluster.
+            if let score, score < pipeline.thresholds.suggest { return nil }
+            return long
+        }
+        if case .person = long.speaker { return long }
+        if let user, let vector = sample.vector, let score, score >= pipeline.thresholds.suggest,
+           case .none = known, let anchor = userAnchors[long.sourceKey],
+           anchor.cosineSimilarity(to: vector) >= pipeline.thresholds.user {
+            return CaptionVoice(range: sample.range, speaker: .me, appearance: .init(user))
+        }
+        guard case .unnamed = long.speaker, cluster.speech >= SpeakerGate.minForegroundSpeech else { return nil }
+        if let user {
+            // A weak first phrase is not evidence of a new person. Allow additional
+            // clean speech before publishing a competing anonymous identity.
+            guard let aggregate = cluster.vector else { return nil }
+            let plausible = user.embeddings.contains { $0.cosineSimilarity(to: aggregate) >= pipeline.thresholds.suggest }
+            if (plausible || (score ?? 0) >= pipeline.thresholds.suggest) && cluster.speech < 5 { return nil }
+        }
+        return long
     }
 
     func setTranscriptSink(_ sink: CoveredTranscriptSink?) { transcriptSink = sink }
