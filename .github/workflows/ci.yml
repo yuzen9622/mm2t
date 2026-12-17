@@ -43,6 +43,8 @@ jobs:
             -project App/MM2T.xcodeproj -scheme mm2t -configuration Debug \
             -derivedDataPath .build/xcode-release \
             CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= SWIFT_EMIT_LOC_STRINGS=YES
+      - name: Check Core Audio imports for macOS 14.2
+        run: bash .github/scripts/check_tap_imports.sh .build/xcode-release/Build/Products/Debug/mm2t.app
       - name: Every UI string has a zh-Hant translation
         run: |
           python3 App/Tools/strings.py .build/xcode-release
@@ -55,3 +57,4 @@ jobs:
             -derivedDataPath .build/xcode-release \
             -archivePath .build/mm2t.xcarchive \
             CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=
+          bash .github/scripts/check_tap_imports.sh .build/mm2t.xcarchive/Products/Applications/mm2t.app
