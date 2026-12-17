@@ -108,11 +108,16 @@ final class ProcessTap {
     }
 
     static func description(_ scope: TapScope, outputUID: String? = nil, uuid: UUID) -> CATapDescription {
-        let description: CATapDescription = switch (scope, outputUID) {
-        case (.only(let processes), nil): CATapDescription(monoMixdownOfProcesses: processes)
-        case (.allExcept(let processes), nil): CATapDescription(monoGlobalTapButExcludeProcesses: processes)
-        case (.only(let processes), .some(let uid)): CATapDescription(processes: processes, deviceUID: uid, stream: 0)
-        case (.allExcept(let processes), .some(let uid)): CATapDescription(excludingProcesses: processes, deviceUID: uid, stream: 0)
+        let description: CATapDescription
+        switch (scope, outputUID) {
+        case (.only(let processes), nil):
+            description = CATapDescription(monoMixdownOfProcesses: processes)
+        case (.allExcept(let processes), nil):
+            description = CATapDescription(monoGlobalTapButExcludeProcesses: processes)
+        case (_, .some(let uid)):
+            // Sonoma lacks the Swift excludingProcesses initializer. Importing it aborts launch.
+            description = CATapDescription(processes: scope.processes, deviceUID: uid, stream: 0)
+            if case .allExcept = scope { description.isExclusive = true }
         }
         // Record all routes by default. Only device diagnostics opt into a single stream.
         description.uuid = uuid

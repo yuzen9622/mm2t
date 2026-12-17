@@ -259,6 +259,9 @@ jobs:
           fi
           echo "APP=$app" >> "$GITHUB_ENV"
 
+      - name: Check Core Audio imports for macOS 14.2
+        run: bash .github/scripts/check_tap_imports.sh "$APP"
+
       - name: Notarize and staple the app
         if: steps.mode.outputs.signed == 'true'
         env:

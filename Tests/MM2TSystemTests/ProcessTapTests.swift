@@ -114,10 +114,11 @@ import Testing
 
     @Test func deviceDiagnosticsCanStillSelectOneOutputStream() {
         let uuid = UUID()
-        for scope in [TapScope.allExcept([11]), .only([21, 22]), .only([21, 23])] {
+        for scope in [TapScope.allExcept([]), .allExcept([11]), .allExcept([11, 12]), .only([21, 22]), .only([21, 23])] {
             let description = ProcessTap.description(scope, outputUID: "headphones", uuid: uuid)
             #expect(description.deviceUID == "headphones")
             #expect(description.stream == 0)
+            #expect(!description.isMixdown && !description.isMono)
             #expect(description.uuid == uuid)
             #expect(description.processes == scope.processes)
             #expect(description.isPrivate)
