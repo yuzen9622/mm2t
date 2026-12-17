@@ -66,9 +66,11 @@ public enum SystemSignalReader {
         }
         guard let pid, let browser = SBApplication(processIdentifier: pid) else { return nil }
         browser.timeout = 60
-        let window = (browser.value(forKey: "windows") as? SBElementArray)?.firstObject as? SBObject
-        let tab = window?.value(forKey: "activeTab") as? SBObject
-        return (tab?.value(forKey: "URL") as? String).flatMap(URL.init(string:))
+        // A process can return a plain SBApplication without Chromium's KVC
+        // accessors. Use its dictionary codes (cwin, acTa, URL ) directly.
+        guard let window = browser.elementArray(withCode: 0x6377696E).firstObject as? SBObject else { return nil }
+        let tab = window.property(withCode: 0x61635461)
+        return (tab.property(withCode: 0x55524C20).get() as? String).flatMap(URL.init(string:))
     }
 
     /// True for a browser started by test or bot automation, from its launch arguments.
