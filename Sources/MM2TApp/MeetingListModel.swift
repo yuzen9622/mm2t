@@ -100,7 +100,7 @@ public final class MeetingListModel {
         var seen: [SpeakerID] = []
         for utterance in meeting.utterances {
             let id = meeting.resolve(utterance.speaker)
-            if !seen.contains(id) { seen.append(id) }
+            if id != .sharedAudio, !seen.contains(id) { seen.append(id) }
         }
         let linked = meeting.speakers.reduce(into: [SpeakerID: PersonID]()) { $0[$1.id] = $1.person }
         return (seen.filter { $0 == .me } + seen.filter { $0 != .me }).map {

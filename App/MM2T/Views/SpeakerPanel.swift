@@ -17,6 +17,10 @@ struct SpeakerPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if model.meeting?.hasOnlySharedAudio == true {
+                Label("Only screen share audio was detected. There are no speakers to edit.", systemImage: "rectangle.on.rectangle")
+                    .font(Typo.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(model.speakers) { speaker in
                 SpeakerRowView(speaker: speaker, appearance: model.appearance(for: speaker.id), others: model.speakers.filter { $0.id != speaker.id && !$0.isMe },
                                canClaim: model.canClaimAsMe(speaker.id),

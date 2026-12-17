@@ -31,6 +31,8 @@ struct LiveBubble: View {
     let speaker: LiveTranscriptLine.Speaker?
     let unidentified: Bool
     let speakerNumber: Int?
+    var photo: Data? = nil
+    var sharedAudio = false
     var appearance: SpeakerAppearance? = nil
     let text: String
     let translation: String?
@@ -62,7 +64,13 @@ struct LiveBubble: View {
 
     var body: some View {
         TranscriptBubble(mine: mine, width: width, joinsAbove: joinsAbove, joinsBelow: joinsBelow) {
-            if speaker != nil {
+            if sharedAudio {
+                Image(systemName: "rectangle.on.rectangle").foregroundStyle(Palette.secondary)
+                    .frame(width: 28, height: 28).accessibilityHidden(true)
+            } else if let photo, photo.count <= 12000, let image = NSImage(data: photo) {
+                Image(nsImage: image).resizable().scaledToFill().frame(width: 28, height: 28)
+                    .clipShape(Circle()).accessibilityHidden(true)
+            } else if speaker != nil {
                 badge
             } else {
                 Image(systemName: "waveform").font(.system(size: 17, weight: .light))

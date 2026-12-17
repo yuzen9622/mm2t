@@ -1,6 +1,8 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Only screen share audio was detected. There are no speakers to edit." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"這場會議只有螢幕分享音訊，沒有可編輯的說話者。"}}}},
+    "Screen share audio" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"螢幕分享音訊"}}}},
     "Click Connect to copy the command and open Gemini." : {
       "localizations" : {
         "zh-Hant" : {

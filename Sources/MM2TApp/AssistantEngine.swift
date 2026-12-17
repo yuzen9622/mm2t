@@ -392,7 +392,7 @@ struct AssistantContext {
                   speaker: utterance.map { name($0.speaker) }, time: utterance?.range.start)
         }
         var sources = [source(id)]
-        let participants = Set(meeting.utterances.map { name($0.speaker) }).sorted().joined(separator: ", ")
+        let participants = Set(meeting.utterances.filter { meeting.resolve($0.speaker) != .sharedAudio }.map { name($0.speaker) }).sorted().joined(separator: ", ")
         var text = "[\(id)] \(render(meeting.metadata.title)) | \(AssistantEngine.day(meeting.metadata.startedAt)) | \(participants)\n"
         if let summary = meeting.outputs.summary {
             if let headline = summary.headline { text += render(headline) + "\n" }

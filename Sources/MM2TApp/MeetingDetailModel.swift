@@ -172,7 +172,10 @@ public final class MeetingDetailModel {
         }
     }
 
-    public var canReseparate: Bool { hasAudio && meeting?.transcription != nil && meeting?.status == .completed && canEditSpeakers }
+    public var canReseparate: Bool {
+        guard let meeting, !meeting.hasOnlySharedAudio else { return false }
+        return hasAudio && meeting.transcription != nil && meeting.status == .completed && canEditSpeakers
+    }
 
     /// Re-separation rebuilds speakers, dropping names the user assigned and merges they made.
     public var reseparationDiscardsEdits: Bool {

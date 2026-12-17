@@ -141,7 +141,7 @@ public struct MeetingPresentation: Sendable {
 
     public var digests: [DigestSection]? {
         meeting.outputs.digests.map { digests in
-            digests.map { digest in
+            digests.filter { meeting.resolve($0.speaker) != .sharedAudio }.map { digest in
                 DigestSection(id: digest.speaker, speakerName: speakerName(digest.speaker),
                               points: rows(digest.points, section: "digest-\(digest.speaker.rawValue)"))
             }
@@ -154,7 +154,8 @@ public struct MeetingPresentation: Sendable {
                 decisions: rows(summary.decisions, section: "decision"),
                 discussionPoints: rows(summary.discussionPoints, section: "discussion"),
                 actionItems: summary.actionItems.enumerated().map { index, item in
-                    SourcedRow(id: "action-\(index)", speakerName: item.owner.map(speakerName), speakerID: item.owner,
+                    let owner = item.owner.flatMap { meeting.resolve($0) == .sharedAudio ? nil : $0 }
+                    return SourcedRow(id: "action-\(index)", speakerName: owner.map(speakerName), speakerID: owner,
                                text: substitute(item.text), jump: jump(item.sources),
                                due: item.due)
                 })

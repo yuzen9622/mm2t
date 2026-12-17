@@ -47,6 +47,7 @@ struct CloudSyncView: Encodable {
             + (meeting.outputs.digests?.map(\.speaker) ?? [])
         var seen = Set<String>()
         speakers = ids.compactMap { id in
+            guard !meeting.hasOnlySharedAudio, meeting.resolve(id) != .sharedAudio else { return nil }
             let key = speaker(id)
             return seen.insert(key).inserted ? Speaker(id: key, name: name(id)) : nil
         }
@@ -54,12 +55,12 @@ struct CloudSyncView: Encodable {
             SummaryView(headline: summary.headline.map(text), decisions: summary.decisions.map { text($0.text) },
                         discussionPoints: summary.discussionPoints.map { text($0.text) },
                         actionItems: summary.actionItems.enumerated().map { index, item in
-                Action(text: text(item.text), owner: item.owner.map(name), due: item.due.map(Self.isoDay), done: done.contains(index))
+                Action(text: text(item.text), owner: item.owner.flatMap { meeting.resolve($0) == .sharedAudio ? nil : name($0) }, due: item.due.map(Self.isoDay), done: done.contains(index))
             })
         }
         summaryMarkdown = (meeting.summaryMarkdown ?? meeting.outputs.summary?.formattedMarkdown).map(text)
         perPersonMarkdown = meeting.perPersonMarkdown.map(text)
-        digests = (meeting.outputs.digests ?? []).map {
+        digests = (meeting.outputs.digests ?? []).filter { meeting.resolve($0.speaker) != .sharedAudio }.map {
             Digest(speaker: speaker($0.speaker), points: $0.points.map { text($0.text) })
         }
         cleaned = (meeting.outputs.cleaned?.paragraphs ?? []).map { Paragraph(speaker: speaker($0.speaker), text: text($0.text)) }

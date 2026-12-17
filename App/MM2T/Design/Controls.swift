@@ -360,7 +360,10 @@ struct Avatar: View {
         let tint = Color(hue: identity.hue, saturation: 0.34, brightness: 0.96)
         ZStack {
             Circle().fill(tint)
-            if let photo = account?.avatar(for: identity) {
+            if let data = identity.meetingPhoto, data.count <= 12000, let image = NSImage(data: data) {
+                Image(nsImage: image).resizable().scaledToFill()
+                    .frame(width: size, height: size).clipShape(Circle())
+            } else if let photo = account?.avatar(for: identity) {
                 Image(nsImage: photo).resizable().scaledToFill()
                     .frame(width: size, height: size).clipShape(Circle())
             } else if identity.isUser, identity.portraitID == nil, account?.user != nil {
