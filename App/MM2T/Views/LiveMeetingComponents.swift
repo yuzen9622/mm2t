@@ -14,15 +14,9 @@ struct LiveBubbleList: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 let above = index > 0 && row.sameSpeaker(as: rows[index - 1]) && row.isUnidentified(at: now) == rows[index - 1].isUnidentified(at: now)
                 let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1]) && row.isUnidentified(at: now) == rows[index + 1].isUnidentified(at: now)
-                if row.speaker == nil {
-                    PendingCaption(row: row, unidentified: row.isUnidentified(at: now))
-                        .padding(.top, index == 0 ? 0 : 12)
-                } else {
-                    LiveBubble(speaker: row.speaker, unidentified: false, speakerNumber: row.speakerNumber,
-                               appearance: row.appearance, text: row.text, translation: row.translation,
-                               width: width, joinsAbove: above, joinsBelow: below)
-                        .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
-                }
+                LiveBubble(speaker: row.speaker, unidentified: row.isUnidentified(at: now), speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
+                           translation: row.translation, width: width, joinsAbove: above, joinsBelow: below)
+                    .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
             }
         }
         .task(id: deadline) {
@@ -30,31 +24,6 @@ struct LiveBubbleList: View {
             do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) } catch { return }
             now = .now
         }
-    }
-}
-
-/// Reserve the chronological slot without putting an unconfirmed caption
-/// on either participant's side of the conversation.
-private struct PendingCaption: View {
-    let row: LiveTranscript.Bubble
-    let unidentified: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(spacing: 5) {
-            Label(unidentified ? String(localized: "Unidentified speaker") : String(localized: "Recognizing…"),
-                  systemImage: "waveform")
-                .font(Typo.captionStrong)
-                .modifier(RecognitionPulse(active: !unidentified && !reduceMotion))
-            Text(verbatim: row.text).font(Typo.body).foregroundStyle(Palette.text)
-            if let translation = row.translation { Text(verbatim: translation).font(Typo.body) }
-        }
-        .multilineTextAlignment(.center)
-        .foregroundStyle(Palette.secondary)
-        .textSelection(.enabled)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
     }
 }
 
