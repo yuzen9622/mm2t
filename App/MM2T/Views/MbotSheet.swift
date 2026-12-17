@@ -142,11 +142,10 @@ struct MbotMeetingsSection: View {
         }
         .onChange(of: app.dashboard.calendarSources) { Task { await planner.refresh() } }
         .task {
-            while !Task.isCancelled {
+            for await _ in model.changes() {
                 app.setup.refreshPermissions()
                 now = Date()
                 await model.refresh()
-                try? await Task.sleep(for: .seconds(4))
             }
         }
     }
@@ -229,12 +228,20 @@ struct MbotMeetingsSection: View {
             }
             .buttonStyle(.plain)
             .disabled(item.status == "scheduled")
-            if item.status == "in_call" {
+            if item.reason == "announcement_pending" {
+                PillButton("I notified everyone about recording and transcription") {
+                    Task { await model.confirmNotice(item.attendanceId) }
+                }
+            }
+            if item.status == "in_call", !planner.leaving.contains(item.id) {
                 PillButton(item.capture == "paused" ? "Resume" : "Pause") {
                     Task { await model.setCapture(item.attendanceId, paused: item.capture != "paused") }
                 }
             }
             if item.status == "left" {
+                PillButton(item.postMode == "mm2t" ? "Transcribe with mm2t" : "Transcribe on this Mac") {
+                    Task { await model.transcribe(item, in: app) }
+                }.disabled(model.busy)
                 PillButton("Save audio") {
                     let panel = NSSavePanel()
                     panel.allowedContentTypes = [UTType(filenameExtension: "webm") ?? UTType(importedAs: "org.webmproject.webm")]
@@ -244,8 +251,15 @@ struct MbotMeetingsSection: View {
                     Task { await model.saveAudio(item.id, to: url) }
                 }.disabled(model.busy)
             }
-            if item.live {
-                PillButton(item.status == "scheduled" ? "Cancel" : "Leave") { Task { await model.leave(item.attendanceId) } }
+            if let error = planner.leaveErrors[item.id] {
+                Text(verbatim: error).font(Typo.caption).foregroundStyle(Palette.danger)
+            }
+            if item.status == "scheduled" {
+                PillButton("Cancel") { Task { await model.leave(item.id) } }
+            } else if planner.leaving.contains(item.id) {
+                Text("Leaving…").font(Typo.caption)
+            } else if item.live {
+                PillButton("Leave") { Task { await planner.leave(item.id) } }
             }
         }
     }
@@ -298,7 +312,7 @@ struct MbotMeetingsSection: View {
         switch item.status {
         case "scheduled": String(localized: "Scheduled")
         case "joining": String(localized: "Joining")
-        case "waiting_admission": String(localized: "Waiting to be admitted")
+        case "waiting_admission": item.reason == "announcement_pending" ? String(localized: "Chat notice failed · Not recording") : String(localized: "Waiting to be admitted")
         case "in_call": item.capture == "paused" ? String(localized: "In the meeting · Capture paused") : String(localized: "In the meeting · Capturing")
         case "rejected": String(localized: "Not admitted")
         case "cancelled": String(localized: "Cancelled")
@@ -309,6 +323,7 @@ struct MbotMeetingsSection: View {
             case "meet_account_unverified": String(localized: "Could not verify the Mbot account on Meet.")
             case "meet_blocked_guest", "meet_join_denied": String(localized: "Google Meet declined the join request.")
             case "zoom_blocked_guest", "zoom_authorization_required": String(localized: "Zoom requires authorization for Mbot to join.")
+            case "teams_meeting_not_found": String(localized: "Teams couldn’t find the meeting. Check the original invitation link.")
             case "admission_timeout": String(localized: "Admission timed out")
             case "announcement_failed": String(localized: "Could not announce recording. Mbot left.")
             default: String(localized: "Couldn't join")
@@ -369,13 +384,12 @@ struct MbotInteractions: View {
         .task(id: expanded ? retry : -1) {
             guard expanded else { return }
             failed = false
-            while !Task.isCancelled {
+            for await _ in model.changes() {
                 let next = await model.interactions(for: attendance.id)
                 guard !Task.isCancelled else { return }
                 guard let next else { failed = true; return }
                 record = next
                 guard model.items.first(where: { $0.id == attendance.id })?.live == true else { return }
-                try? await Task.sleep(for: .seconds(4))
             }
         }
     }

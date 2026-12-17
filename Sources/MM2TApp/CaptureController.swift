@@ -162,6 +162,7 @@ public final class CaptureController {
     @ObservationIgnored private var closingCollaboration: Task<Void, Never>?
     @ObservationIgnored private var captionStream: CaptionStream?
     @ObservationIgnored private var captionTask: Task<Void, Never>?
+    @ObservationIgnored var suppressPrompt: (DetectedMeeting) -> Bool = { _ in false }
     @ObservationIgnored private var detected: DetectedMeeting?
     /// Declined calls by bundle ID, kept out of detection so they neither prompt again nor hide
     /// another meeting. `releasedAt` is when the app last let go of the mic; nil while it holds it.
@@ -225,6 +226,12 @@ public final class CaptureController {
                 declined[bundleID]?.releasedAt = time
             }
         }
+        // Admission can arrive after the prompt, even with the browser in the background.
+        // Don't decline the entire browser: another meeting may start there immediately.
+        if case .prompting(let meeting) = state, suppressPrompt(meeting) {
+            detected = nil
+            state = .idle
+        }
         let (next, events) = MeetingDetector.evaluate(signals, current: detected, declined: Set(declined.keys), rules: rules())
         detected = next
         for event in events {
@@ -237,6 +244,10 @@ public final class CaptureController {
 
     private func detect(_ meeting: DetectedMeeting) {
         guard state == .idle else { return }
+        if suppressPrompt(meeting) {
+            detected = nil
+            return
+        }
         state = .prompting(meeting)
     }
 

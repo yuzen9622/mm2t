@@ -5,13 +5,29 @@ import Testing
 
 @MainActor @Suite struct MbotPlannerTests {
     private actor Backend: MbotHTTP {
+        let admission: Gate<Void>?
+        init(admission: Gate<Void>? = nil) { self.admission = admission }
         var requests: [Data] = []
+        var leaves: [String] = []
+        var failLeave = false
+        func rejectLeave(_ reject: Bool) { failLeave = reject }
         var status: String?
         func set(_ status: String) { self.status = status }
         func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int) {
-            let item = #"{"attendanceId":"test","platform":"meet","meetingUrl":"https://meet.google.com/abc-defg-hij","botName":"Mbot","status":"\#(status ?? "scheduled")","capture":"recording","joinAt":"2026-12-14T02:00:00.000Z"}"#
+            await admission?.wait()
+            let state = status == "multiple" ? "in_call" : status ?? "scheduled"
+            let item = #"{"attendanceId":"test","platform":"meet","meetingUrl":"https://meet.google.com/abc-defg-hij","botName":"Mbot","status":"\#(state)","capture":"recording","joinAt":"2026-12-14T02:00:00.000Z"}"#
+            if path.last == "leave" {
+                leaves.append(owner + ":" + path[2])
+                if failLeave { throw URLError(.notConnectedToInternet) }
+            }
             if method == "POST", let body { requests.append(body); return (Data(item.utf8), 201) }
             if path.last == "tasks" { return (Data(#"{"tasks":[]}"#.utf8), 200) }
+            if status == "multiple" {
+                let paused = item.replacingOccurrences(of: "recording", with: "paused")
+                let other = item.replacingOccurrences(of: "test", with: "other").replacingOccurrences(of: "abc-defg-hij", with: "xyz-abcd-uvw")
+                return (Data(#"{"attendances":[\#(paused),\#(other)]}"#.utf8), 200)
+            }
             return (Data(#"{"attendances":[\#(status == nil ? "" : item)]}"#.utf8), 200)
         }
     }
@@ -24,10 +40,12 @@ import Testing
                       link: URL(string: url), source: .google, accepted: accepted)
     }
 
-    private func run(_ events: [CalendarEvent], test: (MbotPlanner, Backend, Box<Date>, FakeCalendar, Box<String?>) async throws -> Void) async rethrows {
+    private func run(_ events: [CalendarEvent], initialStatus: String? = nil, admission: Gate<Void>? = nil,
+                     test: (MbotPlanner, Backend, Box<Date>, FakeCalendar, Box<String?>) async throws -> Void) async rethrows {
         let id = "MbotPlannerTests." + UUID().uuidString
         let store = UserDefaults(suiteName: id)!
-        let backend = Backend()
+        let backend = Backend(admission: admission)
+        if let initialStatus { await backend.set(initialStatus) }
         let user = Box<String?>("first")
         let date = Box(start.addingTimeInterval(-30))
         let calendar = FakeCalendar(.google, .connected, events: events)
@@ -38,6 +56,121 @@ import Testing
         planner.accountChanged()
         await planner.refresh()
         try await test(planner, backend, date, calendar, user)
+    }
+
+    @Test func admittedMbotSuppressesTheSameBrowserPrompt() async throws {
+        try await run([], initialStatus: "in_call") { planner, api, _, _, _ in
+            let world = try World()
+            world.capture.suppressPrompt = planner.isAttending
+            let chrome = "com.google.Chrome"
+            let call = SystemSignals(micBundleIDs: [chrome], frontmostBundleID: chrome, browserURL: URL(string: meet + "?authuser=1"))
+            try #require(await eventually { planner.inCall(preferred: nil) != nil })
+            for _ in 0..<3 {
+                planner.observe(call)
+                await world.capture.handle(call)
+                #expect(world.capture.state == .idle)
+            }
+            let other = SystemSignals(micBundleIDs: [chrome], frontmostBundleID: chrome,
+                                      browserURL: URL(string: "https://meet.google.com/qwe-asdf-zxc"))
+            planner.observe(other)
+            await world.capture.handle(other)
+            #expect(world.capture.state == .prompting(.init(platform: .googleMeet, client: .browser, bundleID: chrome)))
+            #expect(world.recorder.sessions.get.isEmpty)
+            #expect(await api.requests.isEmpty)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func lateAdmissionClosesOnlyThePromptAndPreservesLocalRecording(recordLocally: Bool) async throws {
+        let admission = Gate<Void>()
+        try await run([], initialStatus: "multiple", admission: admission) { planner, api, _, _, _ in
+            let world = try World()
+            world.capture.suppressPrompt = planner.isAttending
+            let chrome = "com.google.Chrome"
+            let call = SystemSignals(micBundleIDs: [chrome], frontmostBundleID: chrome, browserURL: URL(string: meet))
+            planner.observe(call)
+            await world.capture.handle(call)
+            let detected = DetectedMeeting(platform: .googleMeet, client: .browser, bundleID: chrome)
+            #expect(world.capture.state == .prompting(detected))
+            #expect(planner.promptLink(for: detected)?.absoluteString == meet)
+            if recordLocally { await world.capture.startPrompted() }
+            let background = SystemSignals(micBundleIDs: [chrome], frontmostBundleID: "dev.mm2t.app")
+            planner.observe(background)
+            await admission.open(())
+            try #require(await eventually { planner.inCall(preferred: "test")?.capture == "paused" })
+            await world.capture.handle(background)
+            if recordLocally {
+                #expect(world.capture.state.isCapturing)
+                await world.capture.stop()
+            } else {
+                #expect(world.capture.state == .idle)
+                #expect(world.recorder.sessions.get.isEmpty)
+            }
+            #expect(await api.requests.isEmpty)
+        }
+    }
+
+    @Test func ownerLeavingMatchedCallStopsOnlyTheirAttendanceAfterBackgrounding() async throws {
+        try await run([], initialStatus: "multiple") { planner, api, _, _, _ in
+            let chrome = "com.google.Chrome"
+            planner.observe(.init(micBundleIDs: [chrome], frontmostBundleID: chrome, browserURL: URL(string: meet + "?authuser=1")))
+            #expect(await eventually { planner.inCall(preferred: nil)?.id == "other" })
+            #expect(planner.inCall(preferred: "test")?.capture == "paused")
+            planner.observe(.init(micBundleIDs: [chrome], frontmostBundleID: "dev.mm2t.app"))
+            #expect(await api.requests.isEmpty)
+            planner.observe(.init(micBundleIDs: []))
+            planner.observe(.init(micBundleIDs: []))
+            for _ in 0..<50 {
+                if await !api.requests.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(await api.leaves == ["first:test"])
+            #expect(planner.leaving == ["test"])
+            #expect(await !planner.leave("test"))
+            #expect(await api.leaves.count == 1)
+        }
+    }
+
+    @Test(arguments: ["scheduled", "waiting_admission", "joining", "left"])
+    func onlyAdmittedCallsReplaceTheRecordButton(_ status: String) async {
+        await run([], initialStatus: status) { planner, _, _, _, _ in
+            #expect(await eventually { planner.attending != nil })
+            #expect(planner.inCall(preferred: "test") == nil)
+            let chrome = "com.google.Chrome"
+            planner.observe(.init(micBundleIDs: [chrome], frontmostBundleID: chrome, browserURL: URL(string: meet)))
+            #expect(!planner.isAttending(.init(platform: .googleMeet, client: .browser, bundleID: chrome)))
+        }
+    }
+
+    @Test func unrelatedBrowserReleaseAndChangingOwnerNeverHangUpTheOriginalCall() async {
+        await run([], initialStatus: "in_call") { planner, api, _, _, user in
+            #expect(await eventually { planner.attending?.count == 1 })
+            let chrome = "com.google.Chrome"
+            planner.observe(.init(micBundleIDs: [chrome], frontmostBundleID: chrome, browserURL: URL(string: "https://meet.google.com/xyz-abcd-uvw")))
+            planner.observe(.init(micBundleIDs: []))
+            await Task.yield()
+            #expect(planner.leaving.isEmpty)
+            planner.observe(.init(micBundleIDs: [chrome], frontmostBundleID: chrome, browserURL: URL(string: meet)))
+            user.set(nil)
+            planner.accountChanged()
+            planner.observe(.init(micBundleIDs: []))
+            await Task.yield()
+            #expect(planner.inCall(preferred: nil) == nil)
+            #expect(await api.leaves.isEmpty)
+        }
+    }
+
+    @Test func rejectedLeaveCanBeRetriedAndAcceptanceDoesNotWaitForTerminalStatus() async {
+        await run([], initialStatus: "in_call") { planner, api, _, _, _ in
+            #expect(await eventually { planner.attending?.count == 1 })
+            await api.rejectLeave(true)
+            #expect(await !planner.leave("test"))
+            #expect(planner.leaving.isEmpty && planner.leaveErrors["test"] != nil)
+            await api.rejectLeave(false)
+            #expect(await planner.leave("test"))
+            #expect(planner.leaving == ["test"] && planner.leaveErrors.isEmpty)
+            #expect(await api.leaves == ["first:test", "first:test"])
+        }
     }
 
     @Test func discoversOnlyLiveAndUpcomingSupportedMeetingsWithoutDispatching() async {

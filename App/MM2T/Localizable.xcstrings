@@ -4,6 +4,11 @@
     "Only screen share audio was detected. There are no speakers to edit." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"這場會議只有螢幕分享音訊，沒有可編輯的說話者。"}}}},
     "Screen share audio" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"螢幕分享音訊"}}}},
     "Couldn’t transcribe the Mbot recording. Check your speech model and connection." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"無法轉錄 Mbot 錄音，請檢查語音模型與網路連線。"}}}},
+    "Transcribe with mm2t" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"用 mm2t 雲端轉錄"}}}},
+    "Transcribe on this Mac" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"在這台 Mac 轉錄"}}}},
+    "I notified everyone about recording and transcription" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"我已告知全員將錄音與轉錄"}}}},
+    "Teams couldn’t find the meeting. Check the original invitation link." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"Teams 找不到會議，請確認原始邀請連結。"}}}},
+    "Chat notice failed · Not recording" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"聊天告知失敗，尚未收音"}}}},
     "Click Connect to copy the command and open Gemini." : {
       "localizations" : {
         "zh-Hant" : {
@@ -8545,6 +8550,16 @@
         }
       }
     },
+    "Leaving…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在離開會議…"
+          }
+        }
+      }
+    },
     "Leave" : {
       "localizations" : {
         "zh-Hant" : {
@@ -8581,16 +8596,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請貼上 Google Meet 或 Microsoft Teams 的會議連結。"
-          }
-        }
-      }
-    },
-    "Room" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會議空間"
           }
         }
       }
@@ -8775,32 +8780,12 @@
         }
       }
     },
-    "Platform captions" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "平台字幕"
-          }
-        }
-      }
-    },
     "Save audio" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "儲存原音"
-          }
-        }
-      }
-    },
-    "Chat and captions" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聊天與字幕"
           }
         }
       }

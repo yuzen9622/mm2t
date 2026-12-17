@@ -72,6 +72,85 @@ import Observation
         self.makeModel = makeModel
     }
 
+    // The account owns this stream even when the main window or live page is closed.
+    public private(set) var attending: [MbotAttendances.Attendance]?
+    public private(set) var leaving = Set<String>()
+    public private(set) var leaveErrors: [String: String] = [:]
+    @ObservationIgnored private var attendanceWatch: Task<Void, Never>?
+    @ObservationIgnored private var ownerCalls: [String: String] = [:]
+
+    public func inCall(preferred: String?) -> MbotAttendances.Attendance? {
+        let calls = attending?.filter { $0.status == "in_call" } ?? []
+        return calls.first { $0.id == preferred } ?? calls.first { $0.capture == "recording" } ?? calls.first
+    }
+
+    private func watchAttendances() {
+        attendanceWatch?.cancel()
+        attending = nil
+        ownerCalls = [:]
+        leaving = []
+        leaveErrors = [:]
+        guard let user = ownerID, let model = makeModel() else { return }
+        attendanceWatch = Task { [weak self] in
+            for await _ in model.changes() {
+                var delay = 1
+                var snapshot: [MbotAttendances.Attendance]?
+                while !Task.isCancelled, self?.owner() == user {
+                    snapshot = await model.attendanceSnapshot()
+                    if snapshot != nil { break }
+                    try? await Task.sleep(for: .seconds(delay))
+                    delay = min(delay * 2, 30)
+                }
+                guard let items = snapshot, let self, !Task.isCancelled,
+                      self.ownerID == user, self.owner() == user else { return }
+                let active = items.filter { $0.live && $0.status != "scheduled" }
+                let ids = Set(active.map(\.id))
+                self.ownerCalls = self.ownerCalls.filter { ids.contains($0.key) }
+                self.leaving.formIntersection(ids)
+                self.leaveErrors = self.leaveErrors.filter { ids.contains($0.key) }
+                if self.attending != active { self.attending = active }
+                self.matchOwnerCall()
+            }
+        }
+    }
+
+    private var browserAttendances: [MbotAttendances.Attendance] {
+        guard let browser, ownerID == owner() else { return [] }
+        return attending?.filter { URL(string: $0.meetingUrl).flatMap(Self.key) == browser.key } ?? []
+    }
+
+    private func matchOwnerCall() {
+        guard let browserID else { return }
+        for item in browserAttendances { ownerCalls[item.id] = browserID }
+    }
+
+    /// A successful POST can precede the terminal status. Don't hold the page open
+    /// for a second list fetch or for the unrelated follow-up tasks request.
+    @discardableResult
+    public func leave(_ id: String, automatic: Bool = false) async -> Bool {
+        guard let user = ownerID, owner() == user, let model = makeModel(),
+              leaving.insert(id).inserted else { return false }
+        leaveErrors[id] = nil
+        for attempt in 0..<(automatic ? 3 : 1) {
+            if attempt > 0 {
+                try? await Task.sleep(for: .seconds(attempt))
+                guard !Task.isCancelled, user == ownerID, user == owner(), leaving.contains(id) else { return false }
+            }
+            let result = await model.requestLeave(id)
+            guard user == ownerID, user == owner() else { return false }
+            if let result {
+                if !result.live {
+                    leaving.remove(id)
+                    attending?.removeAll { $0.id == id }
+                }
+                return true
+            }
+        }
+        leaving.remove(id)
+        leaveErrors[id] = model.error
+        return false
+    }
+
     public func observe(_ signals: SystemSignals) {
         guard ownerID != nil, ownerID == owner() else {
             browser = nil
@@ -80,6 +159,15 @@ import Observation
             return
         }
         microphoneBrowsers = signals.micBundleIDs.intersection(MeetingDetector.browsers)
+        // SignalAssembler has already allowed for device switches. Changing tabs,
+        // losing focus or seeing somebody else's Mbot never ends a call.
+        for (id, bundle) in ownerCalls where !microphoneBrowsers.contains(bundle) {
+            ownerCalls[id] = nil
+            Task { [weak self, ownerID] in
+                guard let self, self.ownerID == ownerID, self.attending?.contains(where: { $0.id == id }) == true else { return }
+                await self.leave(id, automatic: true)
+            }
+        }
         if let browserID, !signals.micBundleIDs.contains(browserID) {
             browser = nil
             self.browserID = nil
@@ -111,6 +199,7 @@ import Observation
         if microphoneBrowsers.contains(bundle) {
             browserID = bundle
             if browser != meeting { browser = meeting }
+            matchOwnerCall()
             openTab = nil
         } else {
             if openTab != meeting { openTab = meeting }
@@ -123,6 +212,10 @@ import Observation
         guard detected.client == .browser, detected.bundleID == browserID, let browser,
               detected.platform == (browser.key.hasPrefix("meet:") ? .googleMeet : .teams) else { return nil }
         return browser.url
+    }
+
+    func isAttending(_ detected: DetectedMeeting) -> Bool {
+        promptLink(for: detected) != nil && browserAttendances.contains { $0.status == "in_call" }
     }
 
     public func choices(at date: Date, excluding active: Set<String>) -> [Meeting] {
@@ -151,6 +244,7 @@ import Observation
         browserID = nil
         openTab = nil
         openTabAt = nil
+        watchAttendances()
         connected = []
         failed = false
         automaticError = nil

@@ -28,7 +28,7 @@ final class MbotLiveFeed {
 
     /// The meeting as plain lines, for the assistant to read.
     var transcript: String {
-        entries.map { "\($0.sender): \($0.text)" }.joined(separator: "\n")
+        entries.map { "\($0.sourceName): \($0.text)" }.joined(separator: "\n")
     }
 
     var started: Date? { entries.first?.date }
@@ -108,8 +108,15 @@ struct MbotLivePage: View {
                         }
                         conversation
                         if let model, let attendance, attendance.live {
-                            MbotLiveBar(app: app, model: model, attendance: attendance, started: feed.started)
-                                .padding(.horizontal, 16).padding(.top, 10)
+                            if let error = app.mbotPlanner.leaveErrors[attendanceId] ?? model.error {
+                                Text(verbatim: error).font(Typo.caption).foregroundStyle(Palette.danger)
+                            }
+                            MbotLiveBar(app: app, model: model, attendance: attendance, started: feed.started) {
+                                Task {
+                                    if await app.mbotPlanner.leave(attendanceId), MainNavigation.shared.mbotLive == attendanceId { collapse() }
+                                }
+                            }
+                            .padding(.horizontal, 16).padding(.top, 10)
                         }
                     }
                     if !compact, chat != nil {
@@ -127,15 +134,18 @@ struct MbotLivePage: View {
             guard let model = app.makeMbotAttendances() else { return }
             self.model = model
             chat = app.makeMbotAssistant { [feed] in feed.transcript }
-            while !Task.isCancelled {
+            for await _ in model.changes() {
                 await model.refresh()
                 if let attendance = model.items.first(where: { $0.id == attendanceId }), attendance.status != "scheduled" {
+                    if attendance.status == "left", MainNavigation.shared.mbotLive == attendanceId {
+                        collapse()
+                        return
+                    }
                     await feed.update(from: model)
                     await feed.updateCalls(from: model)
                     chat?.showMeeting(feed.chatTurns(bot: attendance.botName))
                     if !attendance.live { return }
                 }
-                try? await Task.sleep(for: .seconds(2))
             }
         }
     }
@@ -184,7 +194,7 @@ struct MbotLivePage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 FadingScrollView(ground: Palette.window) {
-                    MbotBubbleList(entries: feed.captions, botName: attendance?.botName, me: app.collabAccount?.user?.name, width: geometry.size.width)
+                    MbotBubbleList(entries: feed.captions, meeting: attendanceId, identities: app.mbotIdentities, width: geometry.size.width)
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .frame(minHeight: geometry.size.height, alignment: .topLeading)
                         .background(FollowScrollObserver(follow: $follow))
@@ -220,28 +230,26 @@ struct MbotLivePage: View {
 /// account owner's own lines sit on the right, as in a recording.
 private struct MbotBubbleList: View {
     let entries: [MbotAttendances.Entry]
-    let botName: String?
-    let me: String?
+    let meeting: String
+    let identities: MbotIdentities
     let width: CGFloat
 
-    private func sender(_ entry: MbotAttendances.Entry) -> String { entry.sender }
-
     var body: some View {
+        let photos = MbotAttendances.Entry.portraits(in: entries)
         VStack(spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                let name = sender(entry)
-                let above = index > 0 && sender(entries[index - 1]) == name
-                let below = index + 1 < entries.count && sender(entries[index + 1]) == name
-                Group {
-                    if let me, !me.isEmpty, name == me {
-                        LiveBubble(speaker: .me, unidentified: false, speakerNumber: nil, appearance: .me, text: entry.text,
-                                   translation: nil, width: width, joinsAbove: above, joinsBelow: below)
-                    } else {
-                        LiveBubble(speaker: .person(name), unidentified: false, speakerNumber: nil, text: entry.text,
-                                   translation: nil, width: width, joinsAbove: above, joinsBelow: below)
-                    }
-                }
-                .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
+                let profile = entry.isSharedAudio ? nil : identities.profile(meeting: meeting, speaker: entry.speakerId)
+                let name = profile?.name ?? entry.sourceName
+                let photo = entry.avatar ?? entry.speakerId.flatMap { photos[$0] }
+                let above = index > 0 && entries[index - 1].groupingKey == entry.groupingKey
+                let below = index + 1 < entries.count && entries[index + 1].groupingKey == entry.groupingKey
+                // Keep the same LiveBubble alive so its mine animation sees the change.
+                let mine = profile?.appearance.isUser == true
+                LiveBubble(speaker: mine ? .me : .person(name), unidentified: false, speakerNumber: nil,
+                           photo: entry.isSharedAudio || profile != nil ? nil : photo, sharedAudio: entry.isSharedAudio,
+                           appearance: profile?.appearance, text: entry.displayText, translation: nil,
+                           width: width, joinsAbove: above, joinsBelow: below)
+                    .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
             }
         }
     }
@@ -253,6 +261,7 @@ private struct MbotLiveBar: View {
     let model: MbotAttendances
     let attendance: MbotAttendances.Attendance
     let started: Date?
+    let leave: () -> Void
 
     private var paused: Bool { attendance.capture == "paused" }
     private var inCall: Bool { attendance.status == "in_call" }
@@ -269,18 +278,24 @@ private struct MbotLiveBar: View {
                 }
             }
             Spacer(minLength: 12)
-            if inCall {
-                PillButton(paused ? "Resume" : "Pause", icon: paused ? "player-play" : "player-pause") {
-                    Task { await model.setCapture(attendance.attendanceId, paused: !paused) }
+            if attendance.reason == "announcement_pending" {
+                Text("Chat notice failed · Not recording")
+                PillButton("I notified everyone about recording and transcription") {
+                    Task { await model.confirmNotice(attendance.attendanceId) }
                 }
             }
-            if attendance.live {
-                IconButton("Leave", icon: "logout", tint: Palette.danger) {
-                    Task { await model.leave(attendance.attendanceId) }
+            if app.mbotPlanner.leaving.contains(attendance.id) {
+                ProgressView().controlSize(.small)
+                Text("Leaving…")
+            } else {
+                if inCall {
+                    PillButton(paused ? "Resume" : "Pause", icon: paused ? "player-play" : "player-pause") {
+                        Task { await model.setCapture(attendance.attendanceId, paused: !paused) }
+                    }.disabled(model.busy)
                 }
+                IconButton("Leave", icon: "logout", tint: Palette.danger, action: leave)
             }
         }
-        .disabled(model.busy)
         .font(Typo.captionStrong).foregroundStyle(Palette.text)
         .padding(.leading, 14).padding(.trailing, 6)
         .frame(minHeight: 50)
@@ -293,17 +308,17 @@ struct MbotJoinWatcher: ViewModifier {
     let app: AppController
 
     func body(content: Content) -> some View {
-        content.task(id: app.collabAccount?.user?.id) {
-            guard app.collabAccount?.user != nil, let model = app.makeMbotAttendances() else { return }
-            var inCall: Set<String>?
-            while !Task.isCancelled {
-                await model.refresh()
-                let now = Set(model.items.filter { $0.status == "in_call" }.map(\.id))
-                if let inCall, let entered = now.subtracting(inCall).first {
-                    MainNavigation.shared.mbotLive = entered
-                }
-                if model.error == nil { inCall = now }
-                try? await Task.sleep(for: .seconds(4))
+        content.onChange(of: app.mbotPlanner.attending) { previous, current in
+            let navigation = MainNavigation.shared
+            guard let current else { navigation.mbotLive = nil; return }
+            guard let previous else { return }
+            let existing = Set(previous.filter { $0.status == "in_call" }.map(\.id))
+            if let selected = navigation.mbotLive, previous.contains(where: { $0.id == selected }),
+               !current.contains(where: { $0.id == selected }) {
+                navigation.mbotLive = nil
+            }
+            if let entered = current.first(where: { $0.status == "in_call" && !existing.contains($0.id) && !app.mbotPlanner.leaving.contains($0.id) }) {
+                navigation.mbotLive = entered.id
             }
         }
     }

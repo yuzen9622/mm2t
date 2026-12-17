@@ -331,6 +331,7 @@ public final class AppController {
                     }
                 }, whileValid: { await live.isConfigurationCurrent() })
             })
+        capture.suppressPrompt = mbotPlanner.isAttending
         setup = SetupModel(
             permissions: permissions, installer: installer, offlineInstallers: offlineInstallers,
             translationInstaller: translationInstaller,

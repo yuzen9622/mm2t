@@ -351,7 +351,7 @@ struct MainWindow: View {
                     if collapsed {
                         IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { setSidebarCollapsed(false) }
                         if !showsLive {
-                            CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
+                            CompactRecordButton(capture: app.capture, mbot: mbotRecording, mode: app.settings.settings.recordingMode,
                                                 action: recordOrOpenLive)
                                 .transition(.opacity)
                         }
@@ -455,9 +455,17 @@ struct MainWindow: View {
         else { MainNavigation.shared.sidebarCollapsed = collapsed }
     }
 
+    private var mbotRecording: MbotAttendances.Attendance? {
+        guard app.capture.state.target == nil else { return nil }
+        return app.mbotPlanner.inCall(preferred: MainNavigation.shared.mbotLive)
+    }
+
     private func recordOrOpenLive() {
         if app.capture.state.isCapturing {
             MainNavigation.shared.liveOpen = true
+        } else if let mbotRecording {
+            MainNavigation.shared.liveOpen = false
+            MainNavigation.shared.mbotLive = mbotRecording.id
         } else if app.capture.state == .idle {
             MainNavigation.shared.liveOpen = true
             Task { await app.capture.startNow(title: String(localized: "Recording")) }
@@ -490,7 +498,7 @@ struct MainWindow: View {
             .padding(.horizontal, 6)
             .padding(.bottom, 18)
 
-            RecordButton(capture: app.capture, mode: Binding(
+            RecordButton(capture: app.capture, mbot: mbotRecording, mode: Binding(
                 get: { app.settings.settings.recordingMode },
                 set: { app.settings.settings.recordingMode = $0 }), importing: importingRecording, upload: { choosingRecording = true }, action: recordOrOpenLive)
                 .padding(.bottom, 18)
@@ -1077,6 +1085,10 @@ private extension RecordingMode {
     }
 }
 
+private extension MbotAttendances.Attendance {
+    var recordingLabel: LocalizedStringKey { capture == "paused" ? "Paused" : "Recording in progress" }
+}
+
 /// Starts a recording or opens the current live page.
 private struct RecordButton: View {
     private enum Choice: Hashable {
@@ -1085,6 +1097,7 @@ private struct RecordButton: View {
     }
 
     let capture: CaptureController
+    let mbot: MbotAttendances.Attendance?
     @Binding var mode: RecordingMode
     let importing: Bool
     let upload: () -> Void
@@ -1092,7 +1105,7 @@ private struct RecordButton: View {
     @State private var hovering = false
 
     var body: some View {
-        let idle = capture.state == .idle
+        let idle = capture.state == .idle && mbot == nil
         HStack(spacing: 0) {
             Button(action: action) {
                 HStack(spacing: 8) {
@@ -1101,7 +1114,7 @@ private struct RecordButton: View {
                     } else {
                         Circle().fill(.white).frame(width: 7, height: 7)
                     }
-                    Text(idle ? "Start Recording" : "Recording").font(Typo.bodyStrong)
+                    Text(mbot?.recordingLabel ?? (idle ? "Start Recording" : "Recording")).font(Typo.bodyStrong)
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(.white)
@@ -1110,7 +1123,7 @@ private struct RecordButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(SegmentPress(hovering: hovering && idle))
-            .disabled(!idle && !capture.state.isCapturing)
+            .disabled(!idle && mbot == nil && !capture.state.isCapturing)
             .onHover { hovering = $0 }
             .motion(Motion.touch, value: hovering)
 
@@ -1171,12 +1184,13 @@ extension EnvironmentValues {
 /// The record button reduced to an icon, for the window's top row while the sidebar is hidden.
 private struct CompactRecordButton: View {
     let capture: CaptureController
+    let mbot: MbotAttendances.Attendance?
     let mode: RecordingMode
     let action: () -> Void
 
     var body: some View {
-        let recording = capture.state.isCapturing
-        IconButton(recording ? "Recording" : "Start Recording (\(mode.title))", icon: mode.icon,
+        let recording = capture.state.isCapturing || mbot != nil
+        IconButton(mbot?.recordingLabel ?? (recording ? "Recording" : "Start Recording (\(mode.title))"), icon: mode.icon,
                    isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
     }
