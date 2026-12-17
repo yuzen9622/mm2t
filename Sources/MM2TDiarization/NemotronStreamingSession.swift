@@ -79,6 +79,14 @@ actor NemotronStreamingSession: CaptionDiarizationSession {
         guard audio.sampleCount >= samples else { throw StreamingDiarizationError.incompleteAudio(track) }
         let state = captions[track, default: TrackState(models: models)]
         captions[track] = state
+        // Match the recorder's one-second flush boundaries even after a cold
+        // model load. Feeding a backlog as one padded chunk changes the voice
+        // history for the entire meeting. advancePreview retains sub-frame tails.
+        let rate = 16_000
+        let nextSecond = (state.samples + rate - 1) / rate + 1
+        for end in stride(from: nextSecond * rate, to: samples, by: rate) {
+            try state.advancePreview(audio: audio, through: end)
+        }
         try state.advancePreview(audio: audio, through: samples)
         let turns = state.turns
         let result = try await embedder.incrementalVoiceprints(audio: audio, segments: turns, cache: state.cache)
