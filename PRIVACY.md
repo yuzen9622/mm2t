@@ -69,6 +69,8 @@ ElevenLabs 如何保存與使用這些資料，依 [ElevenLabs 隱私權政策](
 
 會後轉錄和即時字幕可分別選擇供應商。選用上述服務時，音訊、語言設定及詞彙提示會直接傳送到所選服務。Grok 與 Soniox 即時接收音訊串流。Azure Speech（含 MAI-Transcribe 2.0、2.5）在發話停頓或達到分段長度時接收音訊片段。使用 Soniox 會後轉錄時，App 會上傳音檔並建立轉錄工作，取得結果或遇到錯誤後會要求 Soniox 刪除該工作與音檔。各項用量由所選供應商計費。
 
+使用 mm2t 雲端即時字幕時，App 會在連線時將指定的語言代碼送給 Soniox。若選擇自動偵測語言，繁體中文介面會送出中文（`zh`）和英文（`en`）作為辨識提示，其他介面語言則不提供提示。
+
 ### OpenAI、Claude、Grok、DeepSeek 與 Qwen
 
 選為摘要與助理的供應商後，下節所列 LLM 任務需要的文字會直接傳送到所選服務。Claude 使用 Anthropic API，Qwen 使用 Alibaba Cloud Model Studio，新設定會連線至新加坡區域，既有工作空間沿用原端點。金鑰保存在 Mac 鑰匙圈，Grok 語音與文字服務共用同一把 xAI 金鑰。
