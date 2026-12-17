@@ -10,6 +10,7 @@ public struct HostedTranscription: TranscriptionProvider {
     /// `…/v1/hosted/stt`.
     public static let recordingPieceSeconds = 30
     public static let offlinePieceSeconds = 110
+    package var mbotAttendance: String? = nil
     let baseURL: URL
     let authorization: HostedAuthorization
     let languageCode: String?
@@ -254,6 +255,9 @@ public struct HostedTranscription: TranscriptionProvider {
     private func post(_ url: URL) async throws -> HTTPResponse {
         try await authorization.send(session) { token in
             var request = URLRequest(url: url, timeoutInterval: 30)
+            if url == sessionsURL, let mbotAttendance {
+                request.setValue(mbotAttendance, forHTTPHeaderField: "X-MM2T-Mbot")
+            }
             request.httpMethod = "POST"
             request.setValue("Bearer \(token.revealed)", forHTTPHeaderField: "Authorization")
             return request

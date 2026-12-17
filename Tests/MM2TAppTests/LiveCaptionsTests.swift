@@ -146,6 +146,20 @@ import Testing
         #expect(request.hints == ["王小明"])
         #expect(request.sampleRate == 16_000)
         #expect(request.previousText == nil)
+        #expect(request.recordingOffsetMs == 0)
+    }
+
+    @Test func resumedCaptionsUseRecordingTimeAndExcludePausedSamples() async throws {
+        let harness = await Harness()
+        #expect(await eventually { harness.captions.status == .live })
+        await harness.stream.feed([Float](repeating: 0.1, count: 20_000))
+        await harness.stream.pause()
+        await harness.stream.feed([Float](repeating: 0.1, count: 16_000))
+        await harness.stream.resume()
+        #expect(await eventually { harness.provider.requests.get.count == 2 })
+        #expect(harness.provider.requests.get.last?.recordingOffsetMs == 1_250)
+        await harness.stream.stop()
+        harness.audio.finish()
     }
 
     private struct ColdModel: StreamingTranscriptionProvider {

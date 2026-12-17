@@ -34,13 +34,16 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
         let http: URLSession
         let leases: HostedLeases
 
-        func post(_ path: String...) async throws -> HTTPResponse {
+        func post(_ path: String..., recordingOffsetMs: Int? = nil) async throws -> HTTPResponse {
             let endpoint = path.reduce(url) { $0.appending(component: $1) }
             let response: HTTPResponse
             do {
                 response = try await authorization.send(http) { token in
                     var request = URLRequest(url: endpoint, timeoutInterval: 10)
                     request.httpMethod = "POST"
+                    if let recordingOffsetMs {
+                        request.setValue(String(recordingOffsetMs), forHTTPHeaderField: "X-MM2T-Caption-Offset-Ms")
+                    }
                     request.setValue("Bearer \(token.revealed)", forHTTPHeaderField: "Authorization")
                     return request
                 }
@@ -150,7 +153,8 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
         guard expiresAt > Date() else {
             throw StreamingTranscriptionAvailability.ineligible
         }
-        let ticket = try Self.decode(Ticket.self, from: api.body(await api.post(leaseID, "captions")))
+        let ticket = try Self.decode(Ticket.self, from: api.body(await api.post(
+            leaseID, "captions", recordingOffsetMs: request.recordingOffsetMs)))
         try Task.checkCancellation()
         guard !stopped else { throw CancellationError() }
         guard ticket.websocketUrl == Self.endpoint else {

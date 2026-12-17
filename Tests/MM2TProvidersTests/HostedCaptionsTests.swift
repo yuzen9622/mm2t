@@ -90,7 +90,9 @@ struct HostedCaptionsTests {
             return socket
         }
         let chain = StreamingTranscriptionChain([.init(.mm2t, hosted), .init(.local, Local())])
-        let session = try await chain.open(.init(languageCode: language, hints: [], sampleRate: 16_000))
+        let session = try await chain.open(.init(languageCode: language, hints: [], sampleRate: 16_000, recordingOffsetMs: 115_125))
+        #expect(server.requests.filter { $0.url.path.hasSuffix("/captions") }
+            .map { $0.headers["X-MM2T-Caption-Offset-Ms"] } == ["115125"])
         try await session.send([0, 1, -1])
         socket.reply(#"{"tokens":[{"text":"学习","is_final":true},{"text":"简","is_final":false}]}"#)
         socket.reply(#"{"tokens":[{"text":"简体","is_final":false}]}"#)

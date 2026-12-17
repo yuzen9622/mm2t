@@ -34,12 +34,15 @@ public struct StreamingTranscriptionRequest: Hashable, Sendable {
     public var sampleRate: Int
     /// The end of what was said before a reconnect, for services that take earlier text as context.
     public var previousText: String?
+    /// Position of the first buffered sample on the recording timeline, excluding pauses.
+    public var recordingOffsetMs: Int?
 
-    public init(languageCode: String?, hints: [String], sampleRate: Int, previousText: String? = nil) {
+    public init(languageCode: String?, hints: [String], sampleRate: Int, previousText: String? = nil, recordingOffsetMs: Int? = nil) {
         self.languageCode = languageCode
         self.hints = hints
         self.sampleRate = sampleRate
         self.previousText = previousText
+        self.recordingOffsetMs = recordingOffsetMs
     }
 }
 

@@ -79,6 +79,10 @@ struct PlanUsage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             UsageBar.transcription(plan: plan)
+            if plan.name == "standard" || plan.name == "pro" {
+                Text("mm2t cloud captions and transcription share minutes. Overlapping audio counts once. Local processing uses no minutes.")
+                    .font(Typo.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let limit = plan.asksLimit {
                 UsageBar(title: "Questions this month", value: String(localized: "\(plan.asksUsed) / \(limit)"),
                          fraction: UsageBar.fraction(used: plan.asksUsed, limit: limit))
@@ -126,7 +130,7 @@ struct UsageBar: View {
     }
 
     static func transcription(plan: CollabPlan) -> Self {
-        Self(title: "Transcription this month", value: String(localized: "\(plan.usedMinutes) / \(plan.minutesLimit) min"),
+        Self(title: "Cloud audio this month", value: String(localized: "\(plan.usedMinutes) / \(plan.minutesLimit) min"),
              fraction: fraction(used: plan.usedMinutes, limit: plan.minutesLimit))
     }
 

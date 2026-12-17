@@ -7739,12 +7739,22 @@
         }
       }
     },
-    "Transcription this month" : {
+    "mm2t cloud captions and transcription share minutes. Overlapping audio counts once. Local processing uses no minutes." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本月轉錄"
+            "value" : "mm2t 雲端即時字幕與轉錄共用分鐘數，同一場錄音的重疊時段只計一次。本機處理不扣額度。"
+          }
+        }
+      }
+    },
+    "Cloud audio this month" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月雲端語音用量"
           }
         }
       }
