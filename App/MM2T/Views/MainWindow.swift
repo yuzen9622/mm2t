@@ -163,7 +163,11 @@ struct MainWindow: View {
             // While the frame changes, the ground shows alone: nothing of the app is drawn squashed.
             Palette.window
             if stage == .setup || (stage == .toSetup && arriving) {
+                // Setup shows the account's avatar actions once signed in, which need the crop layer
+                // (macOS 14 traps on the missing presenter as soon as they are drawn).
                 OnboardingView(app: app)
+                    .modifier(AvatarCropLayer())
+                    .environment(app.collabAccount)
                     .transition(arrival)
             }
             if stage == .app || (stage == .toApp && arriving) {
