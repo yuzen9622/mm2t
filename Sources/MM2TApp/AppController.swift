@@ -474,6 +474,10 @@ public final class AppController {
 
     /// Imports recordings a crash left behind, then starts watching for meetings.
     public func launch(watchMeetings: Bool = true, registerHotkeys: Bool = true) async {
+        if settings.settings.liveCaptions, settings.settings.hasCompletedOnboarding,
+           let diarizer = pipelineSetup.catalog.localSpeakerModels()?.diarizer as? NemotronDiarizer {
+            Task(priority: .utility) { await diarizer.prepareStreaming() }
+        }
         await cloudSync?.start()
         collabAccount?.observeSignIn()
         if let account = collabAccount, mbotRelay == nil {
