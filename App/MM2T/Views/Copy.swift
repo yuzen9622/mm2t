@@ -17,7 +17,8 @@ enum Copy {
         discussionPoints: String(localized: "Discussion points"),
         actionItems: String(localized: "Action items"),
         owner: { String(localized: "owner: \($0)") },
-        microphone: String(localized: "Microphone"), remoteAudio: String(localized: "Remote audio"))
+        microphone: String(localized: "Microphone"), remoteAudio: String(localized: "Remote audio"),
+        unassignedOwner: String(localized: "Awaiting confirmation"))
 
     static func view(for view: TranscriptView) -> String {
         switch view {

@@ -15,12 +15,14 @@ public struct PresentationLabels: Sendable {
     public var discussionPoints: String
     public var actionItems: String
     public var owner: @Sendable (String) -> String
+    public var unassignedOwner: String
 
     public init(
         me: String, viewTitle: @escaping @Sendable (TranscriptView) -> String, overlapping: String,
         notGenerated: String, stale: String, decisions: String, discussionPoints: String,
         actionItems: String, owner: @escaping @Sendable (String) -> String,
-        microphone: String = "Microphone", remoteAudio: String = "Remote audio"
+        microphone: String = "Microphone", remoteAudio: String = "Remote audio",
+        unassignedOwner: String = "Awaiting confirmation"
     ) {
         self.me = me
         self.microphone = microphone
@@ -33,6 +35,7 @@ public struct PresentationLabels: Sendable {
         self.discussionPoints = discussionPoints
         self.actionItems = actionItems
         self.owner = owner
+        self.unassignedOwner = unassignedOwner
     }
 }
 
@@ -207,11 +210,12 @@ public struct MeetingPresentation: Sendable {
         var out = ExportText(format: .markdown)
         out.heading(1, labels.viewTitle(kind.view))
         out.line(meeting.metadata.title)
-        func section(_ title: String, _ rows: [SourcedRow]) {
+        func section(_ title: String, _ rows: [SourcedRow], showOwner: Bool = false) {
             guard !rows.isEmpty else { return }
             out.heading(2, title)
             for row in rows {
                 var details = row.speakerName.map { [labels.owner($0)] } ?? []
+                if showOwner && row.speakerName == nil { details.append(labels.owner(labels.unassignedOwner)) }
                 if let due = row.due {
                     details.append(due.date.formatted(Date.FormatStyle(date: .abbreviated,
                         time: due.hasTime ? .shortened : .omitted, timeZone: TimeZone(identifier: due.timeZoneIdentifier) ?? .current)))
@@ -226,7 +230,7 @@ public struct MeetingPresentation: Sendable {
                 if let summaryHeadline { out.line(summaryHeadline) }
                 section(labels.decisions, summary.decisions)
                 section(labels.discussionPoints, summary.discussionPoints)
-                section(labels.actionItems, actionItems ?? summary.actionItems)
+                section(labels.actionItems, actionItems ?? summary.actionItems, showOwner: true)
             }
         case .perPerson:
             for digest in digests ?? [] { section(digest.speakerName, digest.points) }

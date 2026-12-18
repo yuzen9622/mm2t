@@ -580,7 +580,7 @@ private struct HomeTodoRow: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(Pressable())
             Button(action: open) {
-                Text(verbatim: [todo.owner, todo.meetingTitle].compactMap { $0 }.joined(separator: " · "))
+                Text(verbatim: [todo.owner ?? Copy.presentationLabels.unassignedOwner, todo.meetingTitle].joined(separator: " · "))
                     .font(Typo.caption).foregroundStyle(hovering ? Palette.orange : Palette.secondary).lineLimit(1)
             }.buttonStyle(.plain).onHover { hovering = $0 }.padding(.leading, 28)
         }
