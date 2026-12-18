@@ -187,6 +187,19 @@ public struct MeetingPresentation: Sendable {
 
     // MARK: Export
 
+    private var summaryHeadline: String? {
+        guard let summary = meeting.outputs.summary, let raw = summary.headline else { return nil }
+        let text = substitute(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text != meeting.metadata.title.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        // The task list owns visibility and completion marks. A generated preview can
+        // otherwise bring back a deleted task or repeat a completed task as still open.
+        for item in summary.actionItems {
+            let task = substitute(item.text).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !task.isEmpty && text.contains(task) { return nil }
+        }
+        return text
+    }
+
     /// The same editable source feeds the document page, Markdown download and Word layout.
     public func documentMarkdown(_ kind: MeetingDocumentKind, actionItems: [SourcedRow]? = nil, completed: Set<String> = []) -> String {
         if let edited = meeting.editedMarkdown(kind) { return edited }
@@ -210,6 +223,7 @@ public struct MeetingPresentation: Sendable {
         switch kind {
         case .summary:
             if let summary {
+                if let summaryHeadline { out.line(summaryHeadline) }
                 section(labels.decisions, summary.decisions)
                 section(labels.discussionPoints, summary.discussionPoints)
                 section(labels.actionItems, actionItems ?? summary.actionItems)
@@ -256,6 +270,7 @@ public struct MeetingPresentation: Sendable {
         case .summary:
             guard let summary else { return out.finished(labels.notGenerated) }
             if meeting.outputs.isStale { out.line(labels.stale) }
+            if let summaryHeadline { out.line(summaryHeadline) }
             for (title, items) in [(labels.decisions, summary.decisions), (labels.discussionPoints, summary.discussionPoints)] {
                 out.heading(2, title)
                 for item in items { out.bullet(item.text) }
