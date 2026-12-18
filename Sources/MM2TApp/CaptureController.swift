@@ -594,6 +594,12 @@ public final class CaptureController {
 
     /// Finishes both tracks, moves them into the library and hands the meeting to processing.
     public func stop() async {
+        await stop(waitForProcessing: true)
+    }
+
+    /// A remote stop is acknowledged after saving and enqueueing. The relay must stay
+    /// available for status requests while other recordings are still being processed.
+    func stop(waitForProcessing: Bool) async {
         guard state.isCapturing, let target = state.target, let session, let recordingID else { return }
         let started = ContinuousClock.now
         countdown?.task.cancel()
@@ -631,6 +637,7 @@ public final class CaptureController {
         let job = enqueueRecording(id, live)
         lastSavedMeeting = id
         state = .idle
+        guard waitForProcessing else { return }
         await closingCollaboration?.value
         await job?.value
         let elapsed = started.duration(to: .now).components

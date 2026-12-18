@@ -388,8 +388,36 @@ extension AppController {
     func makeMbotRelay(account: CollabAccount, title: String, store: UserDefaults) -> MbotRelay {
         let capture = capture, library = library, voiceprints = voiceprints, settings = settings, folders = folders
         let queue = queue, todos = todoStatus
+        func failureCode(_ failure: CaptureFailure) -> String {
+            switch failure {
+            case .microphoneDenied, .recorder(.microphoneAccessDenied), .recorder(.microphoneAccessNotDetermined):
+                "microphone_permission_required"
+            case .recorder(.systemAudioCaptureUnavailable): "system_audio_unavailable"
+            case .insufficientSpace: "insufficient_space"
+            case .saveFailed: "save_failed"
+            case .recorder: "recording_failed"
+            }
+        }
         func state() -> MacResult {
-            ["recording": .bool(capture.state.isCapturing), "state": .string(String(describing: capture.state))]
+            // Recording control alone does not grant access to meeting titles, app names or file paths.
+            let phase: String = switch capture.state {
+            case .idle: "idle"
+            case .prompting: "prompting"
+            case .awaitingMicrophone: "awaiting_microphone"
+            case .starting: "starting"
+            case .recording: "recording"
+            case .paused: "paused"
+            case .endingSoon: "ending_soon"
+            case .stopping: "stopping"
+            case .failed: "failed"
+            }
+            var result: MacResult = ["recording": .bool(capture.state.isCapturing), "state": .string(phase)]
+            if case .failed(let error) = capture.state { result["error"] = .string(failureCode(error)) }
+            if capture.state.isCapturing {
+                result["elapsedSeconds"] = .seconds(capture.meters.elapsed)
+                result["throughSeconds"] = .seconds(capture.transcript.lines.map(\.end).max() ?? 0)
+            }
+            return result
         }
         let handlers = MacCommandHandlers(
             localRead: { command in
@@ -452,12 +480,13 @@ extension AppController {
             recordingStart: { requested in
                 if capture.state.isCapturing { return state().merging(["alreadyRecording": .bool(true)]) { $1 } }
                 await capture.startNow(title: requested?.isEmpty == false ? requested! : title)
-                if case .failed = capture.state { throw MacRefusal("recording_failed") }
+                if case .failed(let failure) = capture.state { throw MacRefusal(failureCode(failure)) }
                 return state()
             },
             recordingStop: {
                 guard capture.state.isCapturing else { return state().merging(["wasRecording": .bool(false)]) { $1 } }
-                await capture.stop()
+                await capture.stop(waitForProcessing: false)
+                if case .failed(let failure) = capture.state { throw MacRefusal(failureCode(failure)) }
                 return state()
             },
             recordingStatus: { state() },
