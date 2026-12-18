@@ -22,6 +22,7 @@ extension CollabService: CloudSyncHTTP {}
         var version: Int?
         var editedAt: Date?
         var syncedHash: String?
+        var readyHash: String?
         var downloadedHash: String?
         var candidate: Candidate?
         var remoteFolder: UUID?
@@ -543,6 +544,20 @@ extension CollabService: CloudSyncHTTP {}
         try save()
     }
 
+    private func notifyReady(_ key: String, owner: String) async throws {
+        guard let service = http as? any MbotHTTP, let current = state.meetings[key],
+              current.state == .synced, let hash = current.syncedHash, current.readyHash != hash else { return }
+        let body = try JSONEncoder().encode(["revision": hash])
+        let result = try await service.mbotRequest("POST", path: ["mac", "meetings", key, "transcript-ready"],
+                                                   query: [], body: body, owner: owner)
+        try validate(owner)
+        try check(result)
+        if state.meetings[key]?.syncedHash == hash {
+            state.meetings[key]?.readyHash = hash
+            try save()
+        }
+    }
+
     private func push(_ id: MeetingID, folder: UUID, owner: String, names: [PersonID: String]) async throws {
         let local = try await library.indexRecord(id)
         try validate(owner)
@@ -558,6 +573,7 @@ extension CollabService: CloudSyncHTTP {}
                 state.meetings[key]?.candidate = nil
                 try save()
             }
+            try await notifyReady(key, owner: owner)
             return
         }
         if previous.state == .tooLarge && previous.candidate == candidate {
@@ -604,6 +620,7 @@ extension CollabService: CloudSyncHTTP {}
         default: try check(response)
         }
         try save()
+        if response.1 == 200 { try await notifyReady(key, owner: owner) }
     }
 
     private func pull(_ owner: String, names: [PersonID: String]) async throws {
