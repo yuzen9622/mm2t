@@ -1044,6 +1044,14 @@ final class CloseInterceptor: NSObject, NSWindowDelegate {
         return original?.windowShouldClose?(sender) ?? true
     }
 
+    func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions)
+        -> NSApplication.PresentationOptions {
+        let options = original?.window?(window, willUseFullScreenPresentationOptions: proposedOptions) ?? proposedOptions
+        // The empty toolbar positions the traffic lights in windowed mode. In full screen
+        // it would cover our edge-to-edge header unless it retracts with the menu bar.
+        return options.union(.autoHideToolbar)
+    }
+
     override func responds(to selector: Selector!) -> Bool {
         super.responds(to: selector) || original?.responds(to: selector) == true
     }
