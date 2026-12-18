@@ -568,7 +568,7 @@ package enum CollabPrompts {
     {"op":"upsertItem","id":"component-id","collection":"tasks","item":{"id":"design","name":"設計","start":"2026-12-01","end":"2026-12-02","dependsOn":[],"progress":0}}
     {"op":"upsertItem","id":"component-id","collection":"nodes","item":{"id":"submit","label":"送件","shape":"box"}}
     {"op":"upsertItem","id":"component-id","collection":"edges","item":{"id":"to-review","from":"submit","to":"review","label":"申請"}}
-    whiteboard: nodes {id,label,shape:box|ellipse|diamond|note,group?}、edges {id,from,to,label?}。from、to 引用 node 的 item.id。
+    一場會議共用一張白板。已有 whiteboard 時沿用該 id，不要再 create。whiteboard: nodes {id,label,shape:box|ellipse|diamond|note|card|group,group?,budget?（非負數）}、edges {id,from,to,label?}。from、to 引用 node 的 item.id。
     poll: options {id,label}；gantt: tasks {id,name,owner?,start,end,dependsOn,progress}，日期 YYYY-MM-DD，progress 0–1，dependsOn 是前置任務的 item.id 陣列。
     actions: rows {id,task,owner?,due?,status:open|done}，due 為 YYYY-MM-DD。
     replaceText: field 為 markdown（document）或 html（experimental），另有 text。

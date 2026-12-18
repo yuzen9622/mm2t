@@ -151,8 +151,11 @@ public enum CollabOp: Codable, Equatable, Sendable {
             let optional: [String: Check]
             switch self {
             case .nodes:
-                required = ["label": string, "shape": choice(["box", "ellipse", "diamond", "note"])]
-                optional = ["group": string]
+                required = ["label": string, "shape": choice(["box", "ellipse", "diamond", "note", "card", "group"])]
+                optional = ["group": string, "budget": {
+                    guard case .number(let value) = $0 else { return false }
+                    return value.isFinite && value >= 0
+                }]
             case .edges:
                 required = ["from": identifier, "to": identifier]
                 optional = ["label": string]

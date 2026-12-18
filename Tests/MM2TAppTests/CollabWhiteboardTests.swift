@@ -38,3 +38,19 @@ import Testing
     #expect(try live.accept(.removeElement(id: "board", elementId: "box")) == nil)
     #expect(try command.accept(edit) == edit)
 }
+
+@Test func whiteboardCreateReusesExistingMeetingBoard() throws {
+    let json = #"{"id":"board","kind":"whiteboard","title":"Sketch","source":"command","building":false,"updatedAt":"2026-01-01T00:00:00Z","elements":{}}"#
+    let board = try JSONDecoder().decode(CollabComponent.self, from: Data(json.utf8))
+    var command = CollabGeneration(components: [board], newID: "other", source: .command)
+    let create = CollabOp.create(id: "model", kind: .whiteboard, title: "New", source: .command)
+    #expect(try command.accept(create) == nil)
+    #expect(command.target == board.id)
+    #expect(!command.created)
+    let fields: [String: CollabJSON] = ["id": .string("photo"), "shape": .string("card"), "label": .string("拍照區"), "budget": .number(500)]
+    let item = CollabOp.upsertItem(id: "model", collection: .nodes, item: fields)
+    #expect(try command.accept(item) == .upsertItem(id: board.id, collection: .nodes, item: fields))
+    var suggestion = CollabGeneration(components: [board], newID: "other", source: .suggestion)
+    #expect(try suggestion.accept(create) == nil)
+    #expect(suggestion.target == nil)
+}
