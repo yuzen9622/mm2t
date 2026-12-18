@@ -349,23 +349,19 @@ struct MainWindow: View {
                 .clipped()
             }
             .motion(Motion.page, value: collapsed)
-            // The sidebar toggle stays put beside the traffic lights whether the sidebar is shown or not,
-            // so it can be clicked again without chasing it.
             .overlay(alignment: .topLeading) {
-                HStack(spacing: 4) {
-                    if collapsed {
+                if collapsed {
+                    HStack(spacing: 4) {
                         IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { setSidebarCollapsed(false) }
                         if !showsLive {
                             CompactRecordButton(capture: app.capture, mbot: mbotRecording, mode: app.settings.settings.recordingMode,
                                                 action: recordOrOpenLive)
                                 .transition(.opacity)
                         }
-                    } else {
-                        IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { setSidebarCollapsed(true) }
                     }
+                    .padding(.leading, Self.trafficLightsEnd)
+                    .padding(.top, Self.trafficLightsMidY - 16)
                 }
-                .padding(.leading, Self.trafficLightsEnd)
-                .padding(.top, Self.trafficLightsMidY - 16)
             }
             .coordinateSpace(name: "meeting-filing")
             .onPreferenceChange(FilingBounds.self) { filingDrag.bounds = $0 }
@@ -501,6 +497,10 @@ struct MainWindow: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "mm2t"))
             .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .trailing) {
+                IconButton("Hide Sidebar", icon: "layout-sidebar-left-collapse") { setSidebarCollapsed(true) }
+            }
             .padding(.bottom, 18)
 
             RecordButton(capture: app.capture, mbot: mbotRecording, mode: Binding(
