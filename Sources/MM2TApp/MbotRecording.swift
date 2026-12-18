@@ -4,6 +4,8 @@ import MM2TProviders
 import MM2TSystem
 
 extension AppController {
+    private struct MeetingTask: Decodable { let id: UUID; let text: String }
+
     /// The attendance UUID is stable across retries. Never send a local job through the current default cloud route.
     func processMbot(_ item: MbotAttendances.Attendance, owner: String) async throws {
         guard let account = collabAccount, account.user?.id == owner else { throw CollabError.notSignedIn }
@@ -14,6 +16,16 @@ extension AppController {
                 guard status == 200 else { throw URLError(.badServerResponse) }
                 return try JSONDecoder().decode([MeetingSpeakerTurn].self, from: data)
             }, download: { try await account.service.downloadMbotRecording(item.id, owner: owner, to: $0) })
+        guard let uuid = UUID(uuidString: item.id), account.user?.id == owner else { throw CollabError.notSignedIn }
+        let (data, status) = try await account.service.mbotRequest("GET", path: ["mbot", "attendances", item.id, "actions"],
+                                                                 query: [], body: nil, owner: owner)
+        guard status == 200, account.user?.id == owner else { throw URLError(.badServerResponse) }
+        let tasks = try JSONDecoder().decode([MeetingTask].self, from: data)
+        if !tasks.isEmpty {
+            try Task.checkCancellation()
+            try await library.mergeMeetingTasks(tasks.map { ($0.id, $0.text) }, into: MeetingID(uuid))
+            queue.meetingDidChange()
+        }
     }
 
     func processMbot(_ item: MbotAttendances.Attendance, accountURL: URL, valid: () -> Bool,
