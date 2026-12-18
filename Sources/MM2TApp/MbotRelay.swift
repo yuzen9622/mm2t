@@ -880,6 +880,16 @@ extension AppController {
         catch { actionError = String(localized: "Couldn’t transcribe the Mbot recording. Check your speech model and connection.") }
     }
 
+    public func workspaceURL(_ id: String, account: CollabAccount) async -> URL? {
+        guard account.user?.id == owner(), let room: CollabRoom = await call(
+            "POST", ["mbot", "attendances", id, "room"], Data("{}".utf8)
+        ), account.configuration.accepts(room.hostUrl), room.shareUrl.fragment == nil,
+            room.shareUrl.path.hasPrefix("/r/"), room.hostUrl.fragment?.hasPrefix("host=") == true,
+            room.hostUrl.absoluteString.split(separator: "#").first.map(String.init) == room.shareUrl.absoluteString
+        else { return nil }
+        return room.hostUrl
+    }
+
     public func pairingMessage(_ id: String) async -> String? {
         struct Challenge: Decodable { let message: String }
         let response: Challenge? = await call("POST", ["mbot", "attendances", id, "pair"], Data("{}".utf8))

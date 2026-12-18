@@ -167,6 +167,16 @@ struct MbotLivePage: View {
                                                 set: { option in Task { await model.setResponder(attendanceId, option.rawValue) } }))
                         .font(Typo.caption).fixedSize()
                 }
+                if let account = app.collabAccount, attendance.status == "in_call" || attendance.roomUrl != nil {
+                    IconButton("Open Room", icon: "external-link") {
+                        Task {
+                            if let url = await model.workspaceURL(attendanceId, account: account) {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                    .disabled(model.busy)
+                }
                 if attendance.status == "in_call" {
                     IconButton("Pair with Mbot", icon: "key") {
                         copiedPairing = false
