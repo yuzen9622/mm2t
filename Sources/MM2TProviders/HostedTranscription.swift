@@ -299,7 +299,7 @@ struct HostedPieces: Sendable {
             input.framePosition = first
             try input.read(into: buffer, frameCount: AVAudioFrameCount(last - first))
             guard !Self.isSilent(buffer) else { return nil }
-            return try Self.aac(buffer)
+            return try aac(buffer)
         } catch let error as ProviderError {
             throw error
         } catch {
@@ -317,10 +317,14 @@ struct HostedPieces: Sendable {
         return true
     }
 
-    private static func aac(_ buffer: AVAudioPCMBuffer) throws -> Data {
-        let out = FileManager.default.temporaryDirectory.appending(path: "mm2t-piece-\(UUID().uuidString).m4a")
-        defer { try? FileManager.default.removeItem(at: out) }
-        try write(buffer, to: out)
+    private func aac(_ buffer: AVAudioPCMBuffer) throws -> Data {
+        // Put temporary audio on the recording volume even when macOS has little free space.
+        let files = FileManager.default
+        let directory = try? files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                       appropriateFor: url, create: true)
+        let out = (directory ?? files.temporaryDirectory).appending(path: "mm2t-piece-\(UUID().uuidString).m4a")
+        defer { try? files.removeItem(at: directory ?? out) }
+        try Self.write(buffer, to: out)
         return try Data(contentsOf: out)
     }
 
