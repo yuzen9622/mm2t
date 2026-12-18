@@ -64,6 +64,9 @@ public final class CollabSession {
     private static let logger = Logger(subsystem: "dev.mm2t.app", category: "Collaboration")
 
     @ObservationIgnored var assistantContext: (() -> String)?
+    public var automaticUpdates = true {
+        didSet { assistant?.agent?.setEnabled(automaticUpdates) }
+    }
     public private(set) var assistant: LiveAssistant?
     public private(set) var state: State = .idle {
         didSet {
@@ -73,6 +76,16 @@ public final class CollabSession {
             if case .live(let room) = state, let owner = ownedRoom?.owner, let assistantContext {
                 let chat = LiveAssistant()
                 chat.context = assistantContext
+                let service = account.service
+                chat.agent = LiveRoomAgent(
+                    read: { try await service.components(in: room.roomId, owner: owner) },
+                    write: { try await service.sendOps($0, to: room.roomId, owner: owner) },
+                    activity: { [weak chat] stage in
+                        chat?.agentStage = stage
+                        if stage != "saved" { try? await service.activity(in: room.roomId, owner: owner, stage: stage) }
+                    },
+                    build: { [llmSnapshot] in try llmSnapshot().build() })
+                chat.agent?.setEnabled(automaticUpdates)
                 chat.connect(room: room.roomId, owner: owner, service: account.service) { [llmSnapshot] in
                     try llmSnapshot().build()
                 }
@@ -378,17 +391,20 @@ public final class CollabSession {
         transcript.append(Caption(segment: segment, position: totalCharacters))
         if case .listening(let heard) = commandStatus, let listeningSince, segment.ended > listeningSince {
             commandStatus = .listening(heard.isEmpty ? segment.text : heard + " " + segment.text)
+        } else if let agent = assistant?.agent {
+            agent.observe(segment.text)
         } else {
             policy.record(segment.text)
         }
         pruneCaptions()
+        guard assistant?.agent == nil else { return }
         needsCaptions = true
         pump()
     }
 
     private func pruneCaptions() {
         let cutoff = now().addingTimeInterval(-300)
-        let oldestPosition = knownComponents.lazy.filter { $0.kind.updatesLive }
+        let oldestPosition = assistant?.agent != nil ? totalCharacters : knownComponents.lazy.filter { $0.kind.updatesLive }
             .map { self.updateMark($0).captionCount }.min() ?? totalCharacters
         if let keep = transcript.firstIndex(where: { $0.segment.ended >= cutoff || $0.position > oldestPosition }) {
             transcript.removeFirst(keep)
@@ -473,6 +489,9 @@ public final class CollabSession {
         if let command = pendingCommand, case .live(let room) = state {
             pendingCommand = nil
             launch { session in
+                let agent = session.assistant?.agent
+                agent?.pauseForCommand()
+                defer { agent?.resume() }
                 do { try await session.execute(command, room: room) }
                 catch where !Task.isCancelled { session.fail(error) }
                 catch {}
@@ -581,6 +600,20 @@ public final class CollabSession {
     }
 
     private func execute(_ command: Command, room: CollabRoom) async throws {
+        // The capsule and voice shortcut use the same room state and receipts as the shared chat.
+        // Keep the original streaming route for a requested full removal or an experimental widget.
+        if let agent = assistant?.agent, command.source == .command, command.retryTarget == nil,
+           command.text.lowercased().firstMatch(of: /experimental|html|實驗|刪除整|移除整|delete the entire|remove the entire/) == nil {
+            guard case .ready(let llm) = try llmSnapshot().build() else { throw CollabModelWork.Failure.modelNotConfigured }
+            let id = UUID()
+            let message = try await HostedRequestGroup.$current.withValue(id) {
+                try await agent.request(id: id, question: command.text, context: recent(300, at: now()).joined(separator: "\n"),
+                                        provider: await llm.forGeneration())
+            }
+            try Task.checkCancellation()
+            complete(message)
+            return
+        }
         let components = try await roomComponents(room)
         let newID = UUID().uuidString.lowercased()
         let retrying = components.first { $0.id == command.retryTarget }
@@ -594,11 +627,16 @@ public final class CollabSession {
              "date": .string(time.formatted(Date.ISO8601FormatStyle(timeZone: .current).timeZone(separator: .colon))), "timeZone": .string(TimeZone.current.identifier)]
         }
         try Task.checkCancellation()
+        guard result.needsCleanup else { throw CollabModelWork.Failure.invalidOutput }
         if let id = result.target { marks[id] = UpdateMark(time: now(), captionCount: snapshot) }
         do { _ = try await roomComponents(room) }
         catch where !Task.isCancelled { Self.logger.debug("Could not refresh the collaboration components") }
         try Task.checkCancellation()
-        commandStatus = .completed(result.title)
+        complete(result.title)
+    }
+
+    private func complete(_ title: String?) {
+        commandStatus = .completed(title)
         completion = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
             if !Task.isCancelled { self?.commandStatus = .hidden }

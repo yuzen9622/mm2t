@@ -43,6 +43,9 @@ struct LivePage: View {
                 .padding(.bottom, 10)
                 if selected == .shared {
                     HStack {
+                        Toggle("Auto-update from captions", isOn: Binding(
+                            get: { collaboration.automaticUpdates }, set: { collaboration.automaticUpdates = $0 }))
+                            .toggleStyle(.switch).controlSize(.small)
                         if collaboration.hostBrowserFailed { Text("Couldn’t open the host page.") }
                         Spacer()
                         PillButton("Open in Browser as Host", icon: "external-link") {

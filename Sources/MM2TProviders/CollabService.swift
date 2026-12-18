@@ -108,12 +108,23 @@ public struct CollabRoomComponents: Decodable, Sendable {
     public enum Status: String, Decodable, Sendable { case live, ended }
     public let status: Status
     public let components: [CollabComponent]
+    package let version: String?
 }
 
 public struct CollabOpBatch: Encodable, Equatable, Sendable {
     static let byteLimit = 262_144
     public let batchId: UUID
     public let ops: [CollabOp]
+    package struct Agent: Encodable, Equatable, Sendable {
+        let version: String
+        let comment: String?
+    }
+    package private(set) var agent: Agent?
+
+    package init(_ ops: [CollabOp], batchId: UUID, version: String, comment: String?) {
+        self.init(ops, batchId: batchId)
+        agent = Agent(version: version, comment: comment)
+    }
 
     public init(_ ops: [CollabOp], batchId: UUID = UUID()) {
         self.batchId = batchId
@@ -539,6 +550,7 @@ package struct RoomTurn: Codable, Sendable, Identifiable, Equatable {
     package var answer: String?
     package var failed: Bool
     package var stopped: Bool?
+    package var host: Bool?
     package var thoughtSeconds: Int?
     package var readTranscript: Bool?
 
@@ -566,6 +578,11 @@ extension CollabService {
     package func ask(in room: String, owner: String, id: UUID, question: String) async throws {
         let request = try Request(post: ["rooms", room, "assistant", "ask"],
                                   body: ["action": "ask", "id": id.uuidString.lowercased(), "question": question])
+        _ = try parse(RoomChatSnapshot.self, from: await authorized(request, owner: owner))
+    }
+
+    package func activity(in room: String, owner: String, stage: String) async throws {
+        let request = try Request(post: ["rooms", room, "assistant"], body: ["action": "activity", "stage": stage])
         _ = try parse(RoomChatSnapshot.self, from: await authorized(request, owner: owner))
     }
 

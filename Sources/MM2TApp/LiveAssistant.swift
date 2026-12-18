@@ -24,6 +24,7 @@ public final class LiveAssistant {
     public private(set) var ready = true
     public private(set) var needsModel = false
     public private(set) var providerError: ProviderError?
+    public internal(set) var agentStage: String?
     public var shared: Bool { room != nil }
     public var canSend: Bool {
         ready && !sending && !offline && (shared || generation == nil) &&
@@ -33,11 +34,13 @@ public final class LiveAssistant {
     private var room: String?
     private var generation: Task<Void, Never>?
     @ObservationIgnored private var polling: Task<Void, Never>?
+    @ObservationIgnored private var pollDelay: Task<Void, Never>?
     @ObservationIgnored private var submission: Task<Void, Never>?
     @ObservationIgnored private var enqueue: ((UUID, String) async throws -> Void)?
     @ObservationIgnored private var retry: (id: UUID, question: String)?
     @ObservationIgnored private var completed: RoomTurn?
     @ObservationIgnored private var preview: ((UUID, String) async throws -> Void)?
+    @ObservationIgnored var agent: LiveRoomAgent?
     @ObservationIgnored var context: () -> String = { "" }
 
     /// A line typed in a meeting's chat, with Mbot's reply when it answered one.
@@ -101,7 +104,9 @@ public final class LiveAssistant {
     }
 
     func stop() {
+        agent?.stop()
         polling?.cancel()
+        pollDelay?.cancel()
         stopAnswer()
         submission?.cancel()
         ready = false
@@ -166,6 +171,7 @@ public final class LiveAssistant {
                             generation = Task {
                                 completed = await answer(next, build: build)
                                 generation = nil
+                                pollDelay?.cancel()
                             }
                         }
                     }
@@ -177,7 +183,12 @@ public final class LiveAssistant {
                         return
                     }
                 }
-                try? await Task.sleep(for: self?.offline == true ? .seconds(5) : .seconds(1))
+                guard !Task.isCancelled else { return }
+                let delay = self?.offline == true ? 5 : 1
+                let timer = Task<Void, Never> { try? await Task.sleep(for: .seconds(delay)) }
+                self?.pollDelay = timer
+                await timer.value
+                self?.pollDelay = nil
             }
         }
     }
@@ -259,8 +270,17 @@ public final class LiveAssistant {
             timeline.receive(.toolFinished(id: read, summary: .init(count: transcript.isEmpty ? 0 : 1)), at: index)
             var text = ""
             let input = AssistantGeneration.liveInput(transcript: transcript, history: history.reversed(), question: turn.question)
-            let stream = HostedRequestGroup.$current.withValue(UUID()) {
-                provider.streamText(system: AssistantGeneration.livePrompt, input: input)
+            let stream: AsyncThrowingStream<String, Error>
+            if turn.host == true, let agent, !LiveRoomAgent.readOnlyQuestion(turn.question) {
+                let message = try await HostedRequestGroup.$current.withValue(UUID()) {
+                    try await agent.request(id: turn.id, question: turn.question, context: input, provider: provider)
+                }
+                stream = AsyncThrowingStream { $0.yield(message); $0.finish() }
+            } else {
+                let rules = shared && turn.host != true ? "\n只能回答問題。若要求改工作空間或留言，請說明需要由主持人提出，禁止聲稱已修改。" : ""
+                stream = HostedRequestGroup.$current.withValue(UUID()) {
+                    provider.streamText(system: AssistantGeneration.livePrompt + rules, input: input)
+                }
             }
             for try await chunk in stream {
                 try Task.checkCancellation()

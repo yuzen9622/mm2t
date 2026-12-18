@@ -1,6 +1,14 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Auto-update from captions" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"依字幕自動更新"}}}},
+    "Use AI quota to update the workspace and post comments from live captions." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"使用 AI 額度，依即時字幕更新工作空間並留言。"}}}},
+    "Checking transcript and workspace…" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"正在核對逐字稿與工作空間⋯"}}}},
+    "Saving workspace changes…" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"正在儲存工作空間變更⋯"}}}},
+    "Workspace changes saved." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"已儲存工作空間變更。"}}}},
+    "Couldn’t confirm updates. Check the workspace." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"無法確認更新，請檢查工作空間。"}}}},
+    "Automatic updates paused." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"已暫停自動更新。"}}}},
+    "Checked. No changes." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"已檢查，沒有變更。"}}}},
     "Disconnect %@?" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"要取消連結 %@ 嗎？"}}}},
     "Last used" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"上次使用"}}}},
     "Not used yet" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"尚未使用"}}}},

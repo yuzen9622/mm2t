@@ -146,7 +146,7 @@ extension LiveAssistantTests {
             try #require((response as? HTTPURLResponse)?.statusCode == 200)
             return data
         }
-        let login = try await post("v1/auth/dev", ["email": "chat@example.test", "name": "Owner"])
+        let login = try await post("v1/auth/dev", ["email": "host@example.test", "name": "主持人"])
         let credentials = MemoryCredentials()
         let data = try #require(JSONSerialization.jsonObject(with: login) as? [String: Any])
         let user = try #require(data["user"])

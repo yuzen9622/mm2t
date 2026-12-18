@@ -175,6 +175,17 @@ struct LiveAssistantPanel: View {
             if chat.shared {
                 Text("Everyone in the room can see this conversation.")
                     .font(Typo.caption).foregroundStyle(Palette.secondary)
+                Group {
+                    switch chat.agentStage {
+                    case "reviewing": Text("Checking transcript and workspace…")
+                    case "saving": Text("Saving workspace changes…")
+                    case "saved": Text("Workspace changes saved.")
+                    case "failed": Text("Couldn’t confirm updates. Check the workspace.")
+                    case "paused": Text("Automatic updates paused.")
+                    case "unchanged": Text("Checked. No changes.")
+                    default: EmptyView()
+                    }
+                }.font(Typo.caption).foregroundStyle(Palette.secondary)
             }
             ZStack(alignment: .topLeading) {
                 if layout.active {
