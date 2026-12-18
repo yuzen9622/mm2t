@@ -172,6 +172,7 @@ package struct MacRefusal: Error, Equatable {
     /// Reports the backend has not confirmed yet; they are sent again before the next claim.
     private var unreported: [String] = []
     var speechSettings: (() -> [String: String])?
+    var noteActivity: ((MeetingID, String) -> Void)?
     var syncChanged: ((Int64, String) -> Void)?
     private var syncedSpeech: [String: String]?
 
@@ -198,6 +199,8 @@ package struct MacRefusal: Error, Equatable {
         if let cursor = page.syncCursor { syncChanged?(cursor, owner) }
         for command in page.commands {
             guard self.owner() == owner else { return }
+            if let raw = command.kind == "recording_import" ? command.commandId : command.args.meetingId,
+               let uuid = UUID(uuidString: raw) { noteActivity?(MeetingID(uuid), owner) }
             if ["meetings_search", "transcript_read"].contains(command.kind) {
                 let (outcome, result) = await run(command)
                 guard self.owner() == owner else { return }
@@ -554,6 +557,7 @@ extension AppController {
             },
             folder: { folders.folder(of: $0) })
         let relay = MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers, store: store)
+        relay.noteActivity = { [weak self] id, owner in self?.cloudSync?.noteAgentActivity(id, owner: owner) }
         relay.syncChanged = { [weak self] cursor, owner in self?.cloudSync?.remoteChanges(through: cursor, owner: owner) }
         let macKey = "mbot.recordingMac"
         let mac = store.string(forKey: macKey) ?? UUID().uuidString
@@ -563,6 +567,7 @@ extension AppController {
             process: { [weak self] item, owner in
                 guard let self else { throw CancellationError() }
                 try await self.processMbot(item, owner: owner)
+                if let uuid = UUID(uuidString: item.id) { self.cloudSync?.noteAgentActivity(MeetingID(uuid), owner: owner) }
             })
         relay.localSpeech = MbotLocalSpeech(service: account.service, identities: mbotIdentities, setup: pipelineSetup) { [pipelineSetup] in
             var prefs = settings.settings
