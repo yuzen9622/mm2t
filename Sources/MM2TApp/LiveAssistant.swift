@@ -24,6 +24,7 @@ public final class LiveAssistant {
     public private(set) var ready = true
     public private(set) var needsModel = false
     public private(set) var providerError: ProviderError?
+    public internal(set) var agentStep: String?
     public internal(set) var agentStage: String?
     public var shared: Bool { room != nil }
     public var canSend: Bool {

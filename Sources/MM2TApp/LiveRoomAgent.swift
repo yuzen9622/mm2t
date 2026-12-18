@@ -11,6 +11,7 @@ final class LiveRoomAgent {
     private let read: Read
     private let write: Write
     private let activity: Activity
+    var onStep: ((String?) -> Void)?
     private let build: () throws -> LLMBuild
     private var timer: Task<Void, Never>?
     private var observation: Task<Void, Never>?
@@ -41,7 +42,7 @@ final class LiveRoomAgent {
     /// Keep conversational questions on the streaming path. Ambiguous follow-ups go to the planner.
     static func readOnlyQuestion(_ question: String) -> Bool {
         let text = question.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.firstMatch(of: /白板|文件|甘特|待辦|投票|留言|卡片|任務|改|畫|寫|補|移|建立|新增|刪|調整|更新|board|document|gantt|todo|poll|comment|task|card|edit|change|make|add|put|move|update|create|delete|write|draw|replace|rename|assign|set\s/) != nil { return false }
+        if text.firstMatch(of: /白板|文件|甘特|待辦|投票|留言|卡片|創建|連到|連起|連在|連接|相連|連線|連回|箭頭|串起|connect|link|arrow|任務|改|畫|寫|補|移|建立|新增|刪|調整|更新|board|document|gantt|todo|poll|comment|task|card|edit|change|make|add|put|move|update|create|delete|write|draw|replace|rename|assign|set\s/) != nil { return false }
         return text.hasSuffix("?") || text.hasSuffix("？") || text.firstMatch(of: /什麼|怎麼|為什麼|何時|哪裡|誰|幾點|多少|嗎$/) != nil
     }
 
@@ -108,7 +109,7 @@ final class LiveRoomAgent {
                     }
                     failures = 0
                     if generation == epoch { recent = Array((recent + lines).suffix(12)) }
-                } catch where Task.isCancelled {
+                } catch let error where Task.isCancelled || error is CancellationError {
                     if !stopped && generation == epoch { pending = Array((lines + pending).suffix(100)) }
                 } catch {
                     failures = min(4, failures + 1)
@@ -119,7 +120,7 @@ final class LiveRoomAgent {
         }
         // Advance a scheduled review for a short correction, without continually resetting the timer.
         let urgent = pending.suffix(3).contains {
-            $0.lowercased().firstMatch(of: /白板|留言|改成|改為|改到|修正|更正|決定|確定|定案|負責|更新|新增|補上|記下|待辦|board|comment|change|update|decided|assigned|deadline/) != nil
+            $0.lowercased().firstMatch(of: /白板|卡片|創建|連到|連起|連在|連接|相連|連線|連回|箭頭|串起|connect|link|arrow|留言|改成|改為|改到|修正|更正|決定|確定|定案|負責|更新|新增|補上|記下|待辦|board|comment|change|update|decided|assigned|deadline/) != nil
         }
         guard timer == nil || (urgent && !urgentTimer) else { return }
         timer?.cancel()
@@ -151,71 +152,125 @@ final class LiveRoomAgent {
         let observing = question == nil
         let system = CollabPrompts.roomAgent(observing: observing)
         let limit = (provider as? any AssistantInputLimiting)?.assistantInputLimit ?? 54000
+        var completed: [String] = []
+        var awaitingLinks = false
+        var posted = Set<String>()
+        var attempted = Set<String>()
         var correction: String?
-        for _ in 0..<2 {
+        var batchID = id
+        let english = question?.allSatisfy(\.isASCII) == true
+        let epoch = generation
+        onStep?(nil)
+        func checkActive() throws {
             try Task.checkCancellation()
-            guard !stopped else { throw CancellationError() }
-            async let progress: Void = activity("reviewing")
-            let snapshot = try await read()
-            await progress
-            guard snapshot.status == .live else { throw CollabError.roomEnded }
-            guard let version = snapshot.version else { throw CollabError.server(status: 409) }
-            let components = snapshot.components.filter { !$0.building && $0.kind != .experimental }
-            let input = try await Self.input(components, question: question, context: context, captions: captions,
-                                             comments: comments, lastChanges: lastChanges, correction: correction, limit: limit)
-            try Task.checkCancellation()
-            var result = ""
-            for try await part in provider.streamText(system: system, input: input) {
-                try Task.checkCancellation()
-                result += part
-                guard result.utf8.count <= 262144 else { throw CollabError.invalidBatch }
-            }
-            try Task.checkCancellation()
-            guard !stopped else { throw CancellationError() }
-            let plan: RoomAgentPlan
-            do {
-                plan = try RoomAgentPlan(result, components: components, question: question)
-            } catch {
-                correction = "上次格式或目標無效，未寫入。重新核對 id 及操作格式，若無法確定請追問或略過。"
-                continue
-            }
-            let comment = plan.comment.flatMap { observing && comments.contains($0) ? nil : $0 }
-            guard !plan.ops.isEmpty || comment != nil else {
-                await activity("unchanged")
-                return plan.answer ?? (question?.allSatisfy(\.isASCII) == true ? "No changes needed." : "沒有需要更新的內容。")
-            }
-            let batch = CollabOpBatch(plan.ops, batchId: id, version: version, comment: comment)
-            await activity("saving")
-            try Task.checkCancellation()
-            guard !stopped else { throw CancellationError() }
-            committing = true
-            defer { committing = false }
-            do {
-                let receipt: CollabOpsResult
-                do { receipt = try await write(batch) }
-                catch CollabError.unreachable {
-                    try Task.checkCancellation()
-                    receipt = try await write(batch)
-                }
-                guard receipt.applied == plan.ops.count else { throw CollabError.invalidBatch }
-                if let comment { comments = Array((comments + [comment]).suffix(12)) }
-                let message = plan.receipt(comment: comment)
-                lastChanges = Array((lastChanges + [String(message.prefix(500))]).suffix(4))
-                await activity("saved")
-                return message
-            } catch CollabError.server(status: 409) {
-                correction = "其他人剛編輯過，請依新版本重新判斷，保留其他人的變更。"
-            } catch CollabError.server(status: 400) {
-                correction = "伺服器拒絕操作，請修正無效的欄位、項目或關聯。"
-            }
+            guard !stopped, !observing || (generation == epoch && suspensions == 0 && enabled) else { throw CancellationError() }
         }
-        throw CollabModelWork.Failure.invalidOutput
+        func summary(_ tail: String? = nil) -> String {
+            (completed + [tail].compactMap { $0 }).joined(separator: "\n")
+        }
+        do {
+            try checkActive()
+            async let progress: Void = activity("reviewing")
+            var snapshot = try await read()
+            await progress
+            for round in 1...6 {
+                try checkActive()
+                guard snapshot.status == .live else { throw CollabError.roomEnded }
+                guard let version = snapshot.version else { throw CollabError.server(status: 409) }
+                let components = snapshot.components.filter { !$0.building && $0.kind != .experimental }
+                let input = try await Self.input(components, question: question, context: context, captions: captions,
+                                                 comments: comments, lastChanges: lastChanges, completed: completed,
+                                                 correction: correction, limit: limit)
+                try checkActive()
+                var result = ""
+                for try await part in provider.streamText(system: system, input: input) {
+                    try checkActive()
+                    result += part
+                    guard result.utf8.count <= 262144 else { throw CollabError.invalidBatch }
+                }
+                try checkActive()
+                let plan: RoomAgentPlan
+                do {
+                    plan = try RoomAgentPlan(result, components: components, question: question, captions: captions, continuing: !completed.isEmpty)
+                } catch {
+                    guard correction == nil, round < 6 else { throw error }
+                    correction = "上次格式或目標無效，未寫入。重新核對 id 及操作格式，若無法確定請追問或略過。"
+                    snapshot = try await read()
+                    continue
+                }
+                let comment = plan.comment.flatMap { posted.contains($0) || (observing && comments.contains($0)) ? nil : $0 }
+                let writesLinks = plan.ops.contains { if case .upsertItem(_, .edges, _) = $0 { true } else { false } }
+                if awaitingLinks && !writesLinks && !plan.more {
+                    await activity("unchanged")
+                    return summary(plan.answer ?? (english ? "Links unconfirmed. Which cards should I connect?" : "尚未確認連線。請指定要連接的起點與終點。"))
+                }
+                guard !plan.ops.isEmpty || comment != nil else {
+                    if plan.more { throw CollabModelWork.Failure.invalidOutput }
+                    await activity("unchanged")
+                    if !completed.isEmpty { return summary(plan.answer.map { String($0.prefix(500)) }) }
+                    return plan.answer ?? (english ? "No changes needed." : "沒有需要更新的內容。")
+                }
+                guard !attempted.contains(result) else { throw CollabModelWork.Failure.invalidOutput }
+                let batch = CollabOpBatch(plan.ops, batchId: batchID, version: version, comment: comment)
+                await activity("saving")
+                try checkActive()
+                do {
+                    committing = true
+                    defer { committing = false }
+                    let receipt: CollabOpsResult
+                    do { receipt = try await write(batch) }
+                    catch CollabError.unreachable {
+                        try checkActive()
+                        receipt = try await write(batch)
+                    }
+                    guard receipt.applied == plan.ops.count else { throw CollabError.invalidBatch }
+                } catch CollabError.server(let status) where (status == 409 || status == 400) && correction == nil && round < 6 {
+                    correction = status == 409 ? "其他人剛編輯過，請依新版本重新判斷，保留其他人的變更。" : "伺服器拒絕操作，請修正無效的欄位、項目或關聯。"
+                    try checkActive()
+                    snapshot = try await read()
+                    continue
+                }
+                if let comment {
+                    posted.insert(comment)
+                    comments = Array((comments + [comment]).suffix(12))
+                }
+                let message = String(plan.receipt(comment: comment).prefix(800))
+                lastChanges = Array((lastChanges + [String(message.prefix(500))]).suffix(4))
+                attempted.insert(result)
+                let numbered = plan.more || !completed.isEmpty ? "\(completed.count + 1). " + message : message
+                completed.append(numbered)
+                onStep?(numbered)
+                try checkActive()
+                snapshot = try await read()
+                try checkActive()
+                guard plan.matches(snapshot.components) else { throw CollabError.invalidBatch }
+                if plan.deferredLinks { awaitingLinks = true }
+                if writesLinks { awaitingLinks = false }
+                guard plan.more else {
+                    await activity("saved")
+                    return summary()
+                }
+                guard round < 6 else {
+                    await activity("failed")
+                    return summary(english ? "Step limit reached. Remaining work paused." : "已達本次處理上限，剩餘步驟已暫停。")
+                }
+                correction = nil
+                batchID = UUID()
+                await activity("reviewing")
+            }
+            throw CollabModelWork.Failure.invalidOutput
+        } catch {
+            if stopped || Task.isCancelled || error is CancellationError || completed.isEmpty { throw error }
+            await activity("failed")
+            return summary(english ? "Stopped. Check the workspace before continuing." : "後續操作或結果核對未完成，已停止。請檢查白板。")
+        }
     }
 
     @concurrent private static func input(_ components: [CollabComponent], question: String?, context: String, captions: String,
-                                          comments: [String], lastChanges: [String], correction: String?, limit: Int) async throws -> String {
+                                          comments: [String], lastChanges: [String], completed: [String], correction: String?, limit: Int) async throws -> String {
         var fields: [String: CollabJSON] = [
             "date": .string(Date.now.formatted(.iso8601)), "timeZone": .string(TimeZone.current.identifier),
+            "completedSteps": .array(completed.map { .string(String($0.prefix(250))) }),
             "recentChanges": .array(lastChanges.map(CollabJSON.string)),
             "recentComments": .array(comments.suffix(4).map { .string(String($0.prefix(400))) }),
             "newCaptions": .string(String(captions.suffix(6000))),

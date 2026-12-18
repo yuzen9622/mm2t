@@ -175,6 +175,9 @@ struct LiveAssistantPanel: View {
             if chat.shared {
                 Text("Everyone in the room can see this conversation.")
                     .font(Typo.caption).foregroundStyle(Palette.secondary)
+                if let step = chat.agentStep {
+                    Text(verbatim: step).font(Typo.caption).lineLimit(3).help(step)
+                }
                 Group {
                     switch chat.agentStage {
                     case "reviewing": Text("Checking transcript and workspace…")

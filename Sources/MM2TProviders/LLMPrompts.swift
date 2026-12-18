@@ -603,7 +603,9 @@ package enum CollabPrompts {
         return """
         你是共享會議助理。\(language)
         \(task)
-        回傳單一 JSON 物件，禁止 Markdown 圍欄。可同時改多個元件。格式 {"ops":[{"op":"upsertItem","id":"board","collection":"nodes","item":{"id":"launch","label":"週五上線"}}],"comment":"週五上線，時間待確認"}。未使用的欄位省略。
+        每輪只做下一個可核對的步驟。可一起做同類的獨立操作。後續還有工作時加 "more":true，系統會儲存並讀回最新 workspace，再讓你決定下一步。完成時省略 more，勿重做已完成的步驟。最多 6 輪。
+        例如建立三張卡片再連線，先建卡並回傳 more:true。讀回後依 nodesOrder 判斷第一張、第二張，使用真實節點 id 新增 edges。改線沿用原 edge id。若其他人已完成剩餘工作，回傳 {}。completedSteps 是本次已儲存的紀錄，與工作空間衝突時以最新 workspace 為準。
+        回傳單一 JSON 物件，禁止 Markdown 圍欄。格式 {"ops":[{"op":"upsertItem","id":"board","collection":"nodes","item":{"id":"launch","label":"週五上線"}}],"comment":"週五上線，時間待確認"}。未使用的欄位省略。
         以下為 ops 陣列的操作格式，每個操作都是一個物件。不要輸出 done。只提交變動的欄位，沿用現有 id，不能猜測。
         \(operationFields)
         新元件先用 {"op":"create","id":"new1","source":"command","kind":"whiteboard","title":"流程"}，後續操作引用相同 id。

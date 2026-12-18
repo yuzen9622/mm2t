@@ -7,8 +7,8 @@ import Testing
 @MainActor @Suite struct LiveRoomAgentTests {
     let model = FakeLLM()
     private static let edit = #"{"ops":[{"op":"upsertItem","id":"board","collection":"nodes","item":{"id":"n","label":"週五上線"}}]}"#
-    private static func snapshot(_ version: String = "v1") throws -> CollabRoomComponents {
-        let json = #"{"version":"\#(version)","status":"live","components":[{"id":"board","kind":"whiteboard","title":"上市計畫","building":false,"updatedAt":"2026-12-18T10:00:00Z","source":"command","nodes":{"n":{"id":"n","shape":"card","label":"週四上線"}}}]}"#
+    private static func snapshot(_ version: String = "v1", label: String = "週四上線") throws -> CollabRoomComponents {
+        let json = #"{"version":"\#(version)","status":"live","components":[{"id":"board","kind":"whiteboard","title":"上市計畫","building":false,"updatedAt":"2026-12-18T10:00:00Z","source":"command","nodes":{"n":{"id":"n","shape":"card","label":"\#(label)"}}}]}"#
         return try CollabComponent.snapshotDecoder().decode(CollabRoomComponents.self, from: Data(json.utf8))
     }
     private static func receipt(_ count: Int) throws -> CollabOpsResult {
@@ -21,7 +21,7 @@ import Testing
         model.answerChunks.set([Self.edit])
         var writes: [CollabOpBatch] = []
         var stages: [String] = []
-        let agent = LiveRoomAgent(delay: .milliseconds(15), read: { try Self.snapshot() }, write: {
+        let agent = LiveRoomAgent(delay: .milliseconds(15), read: { try Self.snapshot(label: writes.isEmpty ? "週四上線" : "週五上線") }, write: {
             writes.append($0)
             return try Self.receipt($0.ops.count)
         }, activity: { stages.append($0) }, build: { .ready(model) })
@@ -52,7 +52,7 @@ import Testing
         var reads = 0
         let agent = LiveRoomAgent(delay: .milliseconds(10), read: {
             reads += 1
-            return try Self.snapshot("v" + String(reads))
+            return try Self.snapshot("v" + String(reads), label: writes.count == 2 ? "週五上線" : "週四上線")
         }, write: {
             writes.append($0)
             if writes.count == 1 { throw CollabError.server(status: 409) }
@@ -68,6 +68,52 @@ import Testing
         #expect(writes.map(\.batchId) == [id, id])
         #expect(writes.map { $0.agent?.version } == ["v2", "v3"])
         #expect(model.answerInputs.get.last?.contains("其他人剛編輯過") == true)
+    }
+
+    @Test func checksBeforeContinuingAndStopsOnDivergence() async throws {
+        model.answerChunks.set([#"{"more":true,"ops":[{"op":"upsertItem","id":"board","collection":"nodes","item":{"id":"n","label":"週五上線"}}]}"#])
+        var writes = 0
+        var stages: [String] = []
+        let agent = LiveRoomAgent(read: { try Self.snapshot() }, write: {
+            writes += 1
+            return try Self.receipt($0.ops.count)
+        }, activity: { stages.append($0) }, build: { .ready(model) })
+        let message = try await agent.request(id: UUID(), question: "改成週五上線，再接到下張卡", context: "", provider: model)
+        #expect(writes == 1)
+        #expect(model.answerInputs.get.count == 1)
+        #expect(message.contains("已停止"))
+        #expect(stages.last == "failed")
+        #expect(!LiveRoomAgent.readOnlyQuestion("可以把第一張和第三張連起來嗎？"))
+    }
+
+    @Test func captionStepsSeeCommittedChangesAndStopWhenModelRepeats() async throws {
+        model.answerChunks.set([#"{"more":true,"comment":"確認時間"}"#])
+        var writes = 0
+        var stages: [String] = []
+        let agent = LiveRoomAgent(delay: .milliseconds(10), read: { try Self.snapshot() }, write: {
+            writes += 1
+            return try Self.receipt($0.ops.count)
+        }, activity: { stages.append($0) }, build: { .ready(model) })
+        agent.observe("請留言確認時間，再更新卡片")
+        try #require(await eventually { stages.last == "failed" })
+        #expect(writes == 1)
+        #expect(model.answerInputs.get.count == 2)
+        #expect(model.answerInputs.get.last?.contains("已留言") == true)
+        agent.stop()
+    }
+
+    @Test func limitsRunawayStepsAndUsesDistinctBatchIDs() async throws {
+        var writes: [UUID] = []
+        model.answerChunks.set([#"{"more":true,"comment":"0"}"#])
+        let agent = LiveRoomAgent(read: { try Self.snapshot() }, write: {
+            writes.append($0.batchId)
+            model.answerChunks.set([#"{"more":true,"comment":"\#(writes.count)"}"#])
+            return try Self.receipt($0.ops.count)
+        }, activity: { _ in }, build: { .ready(model) })
+        let message = try await agent.request(id: UUID(), question: "請留言", context: "", provider: model)
+        #expect(message.contains("上限"))
+        #expect(Set(writes).count == 6)
+        #expect(model.answerInputs.get.count == 6)
     }
 
     @Test func invalidOrDestructiveBackgroundOpsRejectTheWholeTurn() throws {
@@ -110,7 +156,22 @@ func liveRoomAgentRoundTrip() async throws {
                                 pendingEndsFile: try temporaryDirectory().appending(path: "pending.json"), session: urlSession)
     await account.refreshProfile()
     let owner = try #require(account.user?.id)
-    let model = FakeLLM()
+    var scripted = FakeLLM()
+    let cards = "創建三個卡片，需求、設計、驗收，然後把新增的第一張連到第二張，再把第二張連到第三張"
+    // The next decision cannot be produced without the real, server-assigned board ID and saved order.
+    scripted.answerForInput = { input in
+        guard let data = try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any],
+              data["question"] as? String == cards, let steps = data["completedSteps"] as? [String],
+              !steps.isEmpty, let board = (data["workspace"] as? [[String: Any]])?.first,
+              let id = board["id"] as? String, let nodes = board["nodesOrder"] as? [String],
+              nodes == ["launch", "z", "a", "c"], let edges = board["edges"] as? [[String: Any]] else { return nil }
+        if steps.count == 1 && edges.isEmpty {
+            return #"{"more":true,"ops":[{"op":"upsertItem","id":"\#(id)","collection":"edges","item":{"id":"first","from":"\#(nodes[1])","to":"\#(nodes[2])"}}]}"#
+        }
+        guard steps.count == 2, edges.first?["id"] as? String == "first" else { return "{}" }
+        return #"{"ops":[{"op":"upsertItem","id":"\#(id)","collection":"edges","item":{"id":"second","from":"\#(nodes[2])","to":"\#(nodes[3])"}}]}"#
+    }
+    let model = scripted
     let session = CollabSession(account: account, title: "Agent test", now: Date.init) { (.own, { .ready(model) }) }
     let captions = LiveCaptions(now: Date.init)
     captions.set(.live)
@@ -156,5 +217,17 @@ func liveRoomAgentRoundTrip() async throws {
     try #require(await eventually { session.commandStatus == .completed("已留言「請行銷組確認」") })
     let (afterShortcut, _) = try await urlSession.data(for: request)
     #expect(String(decoding: afterShortcut, as: UTF8.self).contains("請行銷組確認"))
+    let before = model.answerInputs.get.count
+    try await ask(cards, response: #"{"ops":[{"op":"upsertItem","id":"\#(board.id)","collection":"nodes","item":{"id":"z","label":"需求","shape":"card"}},{"op":"upsertItem","id":"\#(board.id)","collection":"nodes","item":{"id":"a","label":"設計","shape":"card"}},{"op":"upsertItem","id":"\#(board.id)","collection":"nodes","item":{"id":"c","label":"驗收","shape":"card"}},{"op":"upsertItem","id":"\#(board.id)","collection":"edges","item":{"id":"guess","from":"a","to":"z"}}]}"#)
+    #expect(model.answerInputs.get.count == before + 3)
+    #expect(chat.turns.last?.answer?.contains("需求 → 設計") == true)
+    #expect(chat.turns.last?.answer?.contains("設計 → 驗收") == true)
+    let linked = try #require(try await account.service.components(in: room.roomId, owner: owner).components.first)
+    #expect(linked.itemsByWireID[.nodes]?.count == 4)
+    #expect(linked.itemsByWireID[.edges]?.count == 2)
+    #expect(linked.itemsByWireID[.edges]?[Data("first".utf8)]?["from"] == .string("z"))
+    #expect(linked.itemsByWireID[.edges]?[Data("first".utf8)]?["to"] == .string("a"))
+    #expect(linked.itemsByWireID[.edges]?[Data("second".utf8)]?["from"] == .string("a"))
+    #expect(linked.itemsByWireID[.edges]?[Data("second".utf8)]?["to"] == .string("c"))
     await session.end()?.value
 }
