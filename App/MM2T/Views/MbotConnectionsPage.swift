@@ -8,7 +8,6 @@ struct MbotConnectionsPage: View {
     @State private var connections: MCPConnections?
     @State private var attendances: MbotAttendances?
     @State private var pointer: CGPoint?
-    @State private var detail: MCPClient?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,20 +15,16 @@ struct MbotConnectionsPage: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        if detail == nil {
-                            GeometryReader { proxy in
+                        GeometryReader { proxy in
                                 let frame = proxy.frame(in: .named("mbot-page"))
                                 let target = pointer.map { CGPoint(x: $0.x - frame.midX, y: $0.y - frame.midY) }
                                 InteractiveMbot(status: MbotStatus(app: app, assistant: assistant, attendances: attendances),
                                                 size: 246, gaze: target)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }.frame(height: 212)
-                        }
                         if let connections, let attendances {
-                            if detail == nil { MbotMeetingsSection(app: app, model: attendances) }
-                            MCPIntegrations(model: connections, bot: MbotStatus(capture: app.capture), detail: $detail) {
-                                scroll.scrollTo("mcp", anchor: .bottom)
-                            }.id("mcp")
+                            MbotMeetingsSection(app: app, model: attendances)
+                            MCPIntegrations(model: connections, folders: app.folders.folders).id("mcp")
                         } else if let account = app.collabAccount, account.user == nil {
                             VStack(spacing: 14) {
                                 Text("Sign in to connect assistants and send Mbot to meetings.").foregroundStyle(Palette.secondary)
@@ -43,7 +38,6 @@ struct MbotConnectionsPage: View {
                     .frame(maxWidth: 660).padding(.horizontal, 24).padding(.bottom, 36)
                     .frame(maxWidth: .infinity)
                 }
-                .onChange(of: detail) { scroll.scrollTo("mcp", anchor: detail == nil ? .bottom : .top) }
             }
             .clipped()
         }
@@ -64,29 +58,26 @@ struct MbotConnectionsPage: View {
 
 private struct MCPIntegrations: View {
     let model: MCPConnections
-    let bot: MbotStatus
-    @Binding var detail: MCPClient?
-    let revealConnections: () -> Void
+    let folders: [MeetingFolders.Folder]
+    @State private var detail: MCPClient?
     @State private var lastCommand: String?
     @State private var installations: [MCPClient.Installation] = []
     @State private var scanning = true
     @State private var scans = 0
-    @State private var pending: UUID?
-    @State private var managing = false
     @State private var working = false
     @State private var setupFailed = false
-    @State private var copied = false
+    @State private var copied: CopyTarget?
     @State private var showingAccess = false
     @State private var operation: Task<Void, Never>?
     @State private var highlighted: MCPClient?
-    /// nil until the user opens or closes manual setup: open only while there is no working connection.
-    @State private var setupChoice: Bool?
+    @State private var setupTab = SetupTab.prompt
+    @State private var revoking: MCPConnections.Grant?
+    /// Grants whose credential this Mac holds: only these can be checked, and revoked as unused, here.
+    @State private var local: Set<UUID> = []
     @State private var checks: [UUID: MCPSetup.Check] = [:]
     @State private var checking: Set<UUID> = []
-    @State private var cue: MbotReaction?
-    /// The check run on opening a page; it celebrates only a connection not yet celebrated.
-    @State private var automatic: UUID?
-    @MainActor private static var celebrated = Set<UUID>()
+    /// Issued for a copied command or prompt the user may not have pasted yet: never revoked as unused.
+    @MainActor private static var handedOut = Set<UUID>()
 
     private var fixture: URL? {
         #if DEBUG
@@ -97,11 +88,6 @@ private struct MCPIntegrations: View {
     }
 
     private var busy: Bool { working || model.busy || scanning || !checking.isEmpty }
-    private var visibleGrants: [MCPConnections.Grant] {
-        guard let detail else { return model.grants }
-        return grants(for: detail)
-    }
-
     private func installation(_ client: MCPClient) -> MCPClient.Installation? {
         installations.first { $0.id == client }
     }
@@ -111,33 +97,32 @@ private struct MCPIntegrations: View {
         installation(client)?.title ?? client.rawValue
     }
 
+    private func name(_ grant: MCPConnections.Grant) -> String {
+        MCPClient(rawValue: grant.name).map(title) ?? grant.name
+    }
+
     private func grants(for client: MCPClient) -> [MCPConnections.Grant] {
         model.grants.filter { $0.name == client.rawValue }
     }
 
+    /// This Mac's connection to the assistant: a grant held here that the assistant still names.
     private func primaryGrant(_ client: MCPClient) -> MCPConnections.Grant? {
-        let matches = grants(for: client)
-        return matches.first { checking.contains($0.id) || checks[$0.id] != nil }
-            ?? matches.first(where: \.fullAccess) ?? matches.first
+        let mine = grants(for: client).filter { local.contains($0.id) && checks[$0.id] != .notConfigured }
+        return mine.first { checks[$0.id]?.tools != nil } ?? mine.first { checking.contains($0.id) } ?? mine.first
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let detail { clientPage(detail) } else { directory }
+            directory
             if model.failed || setupFailed {
                 HStack {
                     Text("Could not update connections. Refresh before trying again.").foregroundStyle(Palette.danger)
                     PillButton("Refresh") { setupFailed = false; scanning = true }.disabled(busy)
                 }
             }
-            if !visibleGrants.isEmpty { management }
-            if let detail {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 22) { metadata(detail); Spacer(minLength: 0) }
-                    VStack(alignment: .leading, spacing: 12) { metadata(detail) }
-                }
-                .padding(.horizontal, 4).padding(.top, 4)
-            }
+        }
+        .sheet(isPresented: Binding(get: { detail != nil }, set: { if !$0 { close() } })) {
+            if let detail { clientSheet(detail) }
         }
         .task(id: scanning) {
             guard scanning else { return }
@@ -151,26 +136,39 @@ private struct MCPIntegrations: View {
         // Detect each assistant's connection instead of asking the user to test it. A task of its
         // own: changing `scanning` cancels the one above.
         .task(id: scans) {
-            for item in installations {
+            let fixture = self.fixture
+            let endpoint = model.endpoint
+            local = Set(model.grants.filter { (try? MCPBridge.load(id: $0.id, fixture: fixture))?.endpoint == endpoint }.map(\.id))
+            for grant in model.grants where local.contains(grant.id) {
                 guard !Task.isCancelled else { return }
-                guard let id = localID(item.id) else { continue }
+                guard let client = MCPClient(rawValue: grant.name), installation(client) != nil else { continue }
                 // Without an entry to read, this Mac's own setup for the assistant is the connection.
-                if item.id.verifiesEntry { await verify(item.id, id: id) } else { checks[id] = .available([]) }
+                if client.verifiesEntry { await verify(client, id: grant.id) } else { checks[grant.id] = .available([]) }
             }
             guard !Task.isCancelled else { return }
+            await claimRecording()
             await revokeUnused()
         }
         .onDisappear { operation?.cancel() }
     }
 
-    /// One grant per connection: a full-access grant this Mac holds whose assistant has no entry
-    /// for it is revoked. Grants of other Macs, limited grants, failed checks and any grant still
-    /// named in the assistant's own file are left alone.
+    /// Recording control runs on one Mac. A working connection held here that names no Mac
+    /// records here: its credential and its assistant are both on this Mac.
+    private func claimRecording() async {
+        for grant in model.grants where local.contains(grant.id) && grant.recordingTarget == .needsSetup && isVerified(grant) {
+            guard !Task.isCancelled, !working else { return }
+            await model.assignRecordingToThisMac(grant.id)
+        }
+    }
+
+    /// An authorization exists only while its assistant uses it: a grant this Mac holds whose
+    /// assistant no longer names it is revoked. Grants of other devices, failed checks and a command
+    /// handed out but not yet pasted are left alone.
     private func revokeUnused() async {
         let fixture = self.fixture
         let unused = model.grants.filter { grant in
-            guard grant.fullAccess, checks[grant.id] == .notConfigured, let client = MCPClient(rawValue: grant.name),
-                  (try? MCPBridge.load(id: grant.id, fixture: fixture))?.endpoint == model.endpoint else { return false }
+            guard local.contains(grant.id), checks[grant.id] == .notConfigured, !Self.handedOut.contains(grant.id),
+                  let client = MCPClient(rawValue: grant.name) else { return false }
             return MCPSetup.isUnused(grant.id, by: client, fixture: fixture)
         }
         for grant in unused {
@@ -178,61 +176,8 @@ private struct MCPIntegrations: View {
             await model.revoke(grant.id)
             guard !model.failed else { return }
             MCPBridge.remove(id: grant.id, fixture: fixture)
-            checks.removeValue(forKey: grant.id)
-            Self.celebrated.remove(grant.id)
+            forget(grant.id)
         }
-    }
-
-    private var management: some View {
-        VStack(spacing: 0) {
-            Button {
-                pending = nil
-                managing.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    Icon("plug-connected", size: 16).foregroundStyle(Palette.secondary)
-                    Text("Manage connections").font(Typo.bodyStrong)
-                    Spacer()
-                    Text(verbatim: "\(visibleGrants.count)").font(Typo.caption).foregroundStyle(Palette.secondary)
-                    Icon("chevron-down", size: 15).rotationEffect(.degrees(managing ? 180 : 0))
-                }
-                .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(Pressable())
-            .accessibilityValue(managing ? Text("Expanded") : Text("Collapsed"))
-            if managing {
-                ForEach(visibleGrants) { grant in
-                    Divider().padding(.horizontal, 14)
-                    grantRow(grant)
-                }
-            }
-        }
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
-        .motion(Motion.touch, value: managing)
-        .onChange(of: managing) { if managing { revealConnections() } }
-    }
-
-    private func grantRow(_ grant: MCPConnections.Grant) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(verbatim: MCPClient(rawValue: grant.name).map(title) ?? grant.name)
-                        .font(Typo.bodyStrong)
-
-                }
-                if !grant.fullAccess { Text("Limited access").font(Typo.caption).foregroundStyle(Palette.secondary) }
-                status(grant)
-            }
-            Spacer(minLength: 0)
-            if pending == grant.id {
-                PillButton("Cancel") { pending = nil }
-                PillButton("Confirm", kind: .danger) { revoke(grant.id) }
-            } else {
-                PillButton("Revoke", kind: .danger) { pending = grant.id }
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .disabled(busy)
     }
 
     private func isVerified(_ grant: MCPConnections.Grant) -> Bool {
@@ -295,14 +240,8 @@ private struct MCPIntegrations: View {
     }
 
     private var access: some View {
-        Text("Each assistant can read and edit all meetings, rooms and calendars, control recording, send Mbot and post in meeting chat.")
+        Text("Full access allows reading and editing meetings, rooms and calendars, controlling recording, sending Mbot and posting in meeting chat.")
             .font(Typo.body).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func connectButton(_ client: MCPClient) -> some View {
-        PillButton("Connect assistant", icon: "plug-connected", kind: .primary) {
-            configure(client, direct: true)
-        }.disabled(busy)
     }
 
     /// An app entry shows the installed app's own icon; a CLI shows mm2t's brand mark when it has one.
@@ -339,8 +278,11 @@ private struct MCPIntegrations: View {
                 status(primaryGrant(client))
                 Icon("chevron-right", size: 15).foregroundStyle(Palette.secondary)
             }
-            .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 60)
-            .background(highlighted == client ? Palette.hover : Color.clear)
+            // The hover highlight sits inside the card with room around it, never edge to edge.
+            .padding(.horizontal, 10).padding(.vertical, 7).frame(minHeight: 52)
+            .background(highlighted == client ? Palette.hover : Color.clear,
+                        in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .padding(.horizontal, 6).padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(SegmentPress()).disabled(working)
@@ -359,81 +301,155 @@ private struct MCPIntegrations: View {
         }
     }
 
-    private func clientPage(_ client: MCPClient) -> some View {
+    private func close() {
+        reset()
+        detail = nil
+    }
+
+    /// A connected assistant shows what it may do and how to disconnect; otherwise the setup steps.
+    private func clientSheet(_ client: MCPClient) -> some View {
         let grant = primaryGrant(client)
         let state = link(client)
-        let verified = state == .connected
-        let showsSetup = setupChoice ?? (state == .none || state == .failed)
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 6) {
-                IconButton("Back", icon: "chevron-left") {
-                    reset()
-                    detail = nil
-                }.keyboardShortcut(.cancelAction).disabled(working)
-                Text(verbatim: "MCP").font(Typo.heading).foregroundStyle(Palette.secondary)
-                Spacer(minLength: 0)
-            }
-            VStack(spacing: 18) {
-                HStack(spacing: 0) {
-                    logo(client, size: 40).frame(width: 68, height: 68)
-                        .background(Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                    MCPLinkLine(state: state).frame(maxWidth: 150).padding(.horizontal, 6)
-                    InteractiveMbot(status: bot, size: 92, base: base(state), cue: cue).frame(width: 68, height: 68)
+        let linked = grant.flatMap { checks[$0.id] }.map { $0 != .notConfigured } ?? false
+        return VStack(alignment: .leading, spacing: 0) {
+            sheetHeader(client)
+            if linked, let grant {
+                connectedBody(client, grant: grant, state: state)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 30) {
+                        step(1, Text("Choose what \(title(client)) can do")) { permissions() }
+                        step(2, Text("Add mm2t to \(title(client))")) { addition(client, state: state) }
+                        step(3, Text("Check that it works"), detail: hint(client)) { verification(client, state: state, grant: grant) }
+                    }
+                    .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 24)
                 }
-                VStack(spacing: 5) {
-                    Text(verbatim: title(client)).font(Typo.title)
-                    headline(client, state: state, grant: grant)
-                        .font(Typo.body).foregroundStyle(state == .failed ? Palette.danger : Palette.secondary)
-                        .contentTransition(.opacity)
-                }
-                .motion(Motion.reveal, value: state)
-                if state == .none || state == .failed || working { connectButton(client) }
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 26).card()
-            MCPTerminal(client: client, title: title(client), endpoint: model.endpoint, server: grant.map { _ in "mm2t" },
-                        check: grant.flatMap { checks[$0.id] }, testing: grant.map { checking.contains($0.id) } == true)
-            VStack(alignment: .leading, spacing: 14) {
-                instructions(client, configured: verified)
-                Divider()
-                Button { setupChoice = !showsSetup } label: {
-                    HStack {
-                        Text("Manual setup").font(Typo.bodyStrong)
-                        Spacer()
-                        Icon("chevron-down", size: 15).rotationEffect(.degrees(showsSetup ? 180 : 0))
-                    }.frame(minHeight: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(Pressable())
-                .accessibilityValue(showsSetup ? Text("Expanded") : Text("Collapsed"))
-                if showsSetup { commandBox(client).entrance(from: .top, distance: 6) }
-            }
-            .motion(Motion.reveal, value: showsSetup)
-            .card()
+        }
+        .frame(width: 500, height: 640)
+        .background(Palette.window)
+        .background(OutsideClick(action: close))
+        .motion(Motion.reveal, value: linked)
+        .confirmationDialog(Text("Disconnect \(revoking.map(name) ?? "")?"),
+                            isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
+                            presenting: revoking) { grant in
+            Button("Disconnect", role: .destructive) { revoke(grant.id) }
         }
         .onChange(of: state) { old, new in
-            guard new == .connected, old == .connecting, let id = primaryGrant(client)?.id else { return }
-            defer { automatic = nil }
-            if automatic == id, Self.celebrated.contains(id) { return }
-            Self.celebrated.insert(id)
-            cue = MbotReaction(state: .done, happy: true, id: (cue?.id ?? 0) + 1)
+            if old == .connected || new == .connected { reloadCommand(client) }
         }
-        .task(id: client) {
-            guard let id = localID(client) else { return }
-            loadCommand(client, id: id)
-            if client.verifiesEntry {
-                automatic = id
-                await verify(client, id: id)
+        .onChange(of: model.selectedPermissions) { reloadCommand(client) }
+        // Opening the sheet only reads what the page already detected; checking again is the user's call.
+        .task(id: client) { reloadCommand(client) }
+        // A pasted prompt or command connects outside mm2t: watch for the entry while the sheet waits.
+        .task(id: state == .none ? client.rawValue : nil) {
+            guard state == .none, client.verifiesEntry, let executable = Bundle.main.executableURL else { return }
+            for _ in 0..<100 {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                guard !busy, let id = localID(client) else { continue }
+                if await MCPSetup(executable: executable, id: id, fixture: fixture).check(client: client, fixture: fixture) != .notConfigured {
+                    await verify(client, id: id)
+                    return
+                }
             }
         }
     }
 
-    /// Mbot mirrors the connection: busy while it is made, lit when it works, an alarm when it fails.
-    private func base(_ state: MCPLink) -> MbotReaction {
-        switch state {
-        case .none: MbotReaction(state: .waiting)
-        case .connecting: MbotReaction(state: .working)
-        case .connected: MbotReaction(state: .idle)
-        case .failed: MbotReaction(state: .blocked)
+    private func sheetHeader(_ client: MCPClient) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            logo(client, size: 30).frame(width: 52, height: 52)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.tonal, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: title(client)).font(Typo.title)
+                if let url = URL(string: client.website), let host = url.host {
+                    Link(destination: url) { Text(verbatim: host.replacingOccurrences(of: "www.", with: "")) }
+                        .buttonStyle(.plain).font(Typo.caption).foregroundStyle(Palette.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            IconButton("Close", icon: "x", tint: Palette.secondary) { close() }.keyboardShortcut(.cancelAction)
         }
+        .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 20)
+    }
+
+    private func connectedBody(_ client: MCPClient, grant: MCPConnections.Grant, state: MCPLink) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                lastUse(client, grant: grant, state: state)
+                Divider().frame(height: 36).padding(.horizontal, 16)
+                stat(Text("Connected"), grant.created.map { Text($0, format: .dateTime.month().day()) } ?? Text(verbatim: "—"))
+                Divider().frame(height: 36).padding(.horizontal, 16)
+                stat(Text("Via"), Text("Local MCP"))
+            }
+            Text("Can access").font(Typo.caption).foregroundStyle(Palette.secondary).padding(.top, 22).padding(.bottom, 4)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Ability.allCases.filter { $0.isGranted(by: Set(grant.scopes)) }, id: \.self) { ability in
+                        Divider()
+                        accessRow(ability == .record && grant.recordingTarget != .thisMac ? Text("Control recording") : ability.title)
+                    }
+                    ForEach(folders.filter { grant.folderIds?.contains($0.id) == true }) { folder in
+                        Divider()
+                        accessRow(Text(verbatim: folder.name), icon: "folder")
+                    }
+                }
+            }
+            Spacer(minLength: 12)
+            Button { revoking = grant } label: {
+                Text("Disconnect").font(Typo.bodyStrong).foregroundStyle(Palette.danger)
+                    .frame(maxWidth: .infinity).frame(height: 38)
+                    .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.tonal, lineWidth: 1.5))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            }
+            .buttonStyle(Pressable()).disabled(busy)
+            Text("\(title(client)) loses access to mm2t immediately.")
+                .font(Typo.caption).foregroundStyle(Palette.secondary)
+                .frame(maxWidth: .infinity).padding(.top, 10)
+        }
+        .padding(.horizontal, 24).padding(.bottom, 22)
+    }
+
+    /// When the assistant last called a tool. A failed connection says so here, with the one way to check again.
+    private func lastUse(_ client: MCPClient, grant: MCPConnections.Grant, state: MCPLink) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Last used").font(Typo.caption).foregroundStyle(Palette.secondary)
+            HStack(spacing: 6) {
+                switch state {
+                case .connecting:
+                    ProgressView().controlSize(.mini)
+                    Text("Checking connection…").foregroundStyle(Palette.secondary)
+                case .failed:
+                    headline(client, state: state, grant: grant).foregroundStyle(Palette.danger)
+                    Button { Task { await verify(client, id: grant.id) } } label: {
+                        Icon("refresh", size: 13).foregroundStyle(Palette.secondary).frame(width: 20, height: 20).contentShape(Circle())
+                    }
+                    .buttonStyle(Pressable()).disabled(busy)
+                    .help(Text("Check again")).accessibilityLabel(Text("Check again"))
+                default:
+                    if let used = grant.lastUsed { Text(used, format: .relative(presentation: .named)) } else { Text("Not used yet") }
+                }
+            }
+            .font(Typo.bodyStrong).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func stat(_ label: Text, _ value: Text) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            label.font(Typo.caption).foregroundStyle(Palette.secondary)
+            value.font(Typo.bodyStrong)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func accessRow(_ label: Text, icon: String = "check") -> some View {
+        HStack(spacing: 10) {
+            Icon(icon, size: 14)
+            label.font(Typo.body)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 40)
     }
 
     @ViewBuilder private func headline(_ client: MCPClient, state: MCPLink, grant: MCPConnections.Grant?) -> some View {
@@ -448,103 +464,202 @@ private struct MCPIntegrations: View {
         }
     }
 
-    private func instructions(_ client: MCPClient, configured: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(configured ? "Where to find the tools" : "Connection steps").font(Typo.bodyStrong)
-            if !configured {
-                if client.isManual {
-                    step(1, "Click Connect to copy the command and open Gemini.")
-                } else if client.usesCLI { step(1, "Click Connect or run the command below in Terminal.") }
-                else { step(1, "Click Connect, or add the configuration below to the config file shown above.") }
+    private func step<Content: View>(_ number: Int, _ heading: Text, detail: Text? = nil,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Text(verbatim: "\(number)").font(Typo.captionStrong).monospacedDigit()
+                .frame(width: 26, height: 26).background(Palette.tonal, in: Circle())
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    heading.font(Typo.heading)
+                    if let detail {
+                        detail.font(Typo.body).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(minHeight: 26)
+                content()
             }
-            let next = configured ? 1 : 2
-            switch client {
-            case .codex:
-                step(next, "Start a new Codex CLI session and enter /mcp. Look for mm2t.")
-                step(next + 1, "In the Codex app, open Settings → MCP servers. Profiles using a custom CODEX_HOME have separate settings.")
-            case .claude:
-                step(next, "Open Claude Code and check mm2t in /mcp.")
-            case .gemini:
-                step(next, "Start a new Gemini CLI session and enter /mcp. Look for mm2t.")
-            case .geminiApp where !configured:
-                step(next, "In Gemini, open Connectors → Custom → Local MCP. Name it mm2t, paste the command, turn on Allow full file access and click Continue.")
-            case .geminiApp:
-                step(next, "Use mm2t in a Gemini task (⌘.). Chat mode has no MCP tools.")
-            default:
-                if installation(client)?.kind == .app {
-                    step(next, "Quit and reopen \(title(client)). mm2t appears in its MCP servers.")
-                } else {
-                    step(next, "Restart the assistant and check its MCP tools for mm2t.")
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: Step 1, access
+
+    private var accessLevel: AccessLevel {
+        model.recordingOnly ? .recording : model.readOnly ? .readOnly : .full
+    }
+
+    /// The access a new connection asks for.
+    @ViewBuilder private func permissions() -> some View {
+        Segmented(options: AccessLevel.allCases, selection: Binding(get: { accessLevel }, set: { level in
+            model.recordingOnly = level == .recording
+            model.readOnly = level == .readOnly
+        }), title: \.title).fixedSize().disabled(busy)
+        let permissions = model.selectedPermissions
+        chips((permissions == [.record] ? [] : ["meetings:read"]) + permissions.map(\.rawValue), folderIds: nil, recordsHere: true)
+    }
+
+    /// What the assistant may do, one chip per ability.
+    private func chips(_ scopes: [String], folderIds: [UUID]?, recordsHere: Bool) -> some View {
+        let granted = Set(scopes)
+        return FlowLayout(spacing: 6) {
+            ForEach(Ability.allCases.filter { $0.isGranted(by: granted) }, id: \.self) { ability in
+                chip(ability == .record && !recordsHere ? Text("Control recording") : ability.title)
+            }
+            ForEach(folders.filter { folderIds?.contains($0.id) == true }) { folder in
+                chip(Text(verbatim: folder.name), icon: "folder")
+            }
+        }
+        .motion(Motion.reveal, value: scopes)
+    }
+
+    private func chip(_ label: Text, icon: String = "check", on: Bool = true) -> some View {
+        HStack(spacing: 5) {
+            Icon(icon, size: 13)
+            label.font(Typo.caption)
+        }
+        .foregroundStyle(on ? Palette.text : Palette.secondary)
+        .padding(.horizontal, 10).frame(height: 28)
+        .background(on ? Palette.tonal : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+        .overlay {
+            if !on {
+                RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(Palette.tonal, lineWidth: 1.5)
+            }
+        }
+    }
+
+    // MARK: Step 2, setup
+
+    @ViewBuilder private func addition(_ client: MCPClient, state: MCPLink) -> some View {
+        if installation(client)?.kind == .cli {
+            Segmented(options: SetupTab.allCases, selection: $setupTab, title: \.title).fixedSize()
+            switch setupTab {
+            case .prompt:
+                Text("Paste this into \(title(client)).").font(Typo.body).foregroundStyle(Palette.secondary)
+                codeBox(lastCommand.map { prompt(client, command: $0) } ?? prompt(client, command: nil), target: .prompt) {
+                    configure(client, direct: false, as: .prompt)
+                }
+            case .manual:
+                Text("Run this in Terminal.").font(Typo.body).foregroundStyle(Palette.secondary)
+                codeBox(lastCommand, target: .command) { configure(client, direct: false, as: .command) }
+                if state != .connected {
+                    PillButton("Run for me", icon: "player-play") { configure(client, direct: true) }.disabled(working)
                 }
             }
-            if client == .hermes {
-                Text("Choose Grok or DeepSeek in Hermes.").font(Typo.caption).foregroundStyle(Palette.secondary)
+        } else {
+            if client.isManual {
+                Text("In Gemini, open Connectors → Custom → Local MCP. Name it mm2t, paste the command, turn on Allow full file access and click Continue.")
+                    .font(Typo.body).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if configured {
-                Text("Ask the assistant to find a decision from your last meeting.")
-                    .font(Typo.body).foregroundStyle(Palette.secondary)
+            if state != .connected { addButton(client, state: state) }
+            if state != .connected {
+                Text(client.configFile == nil ? "Or copy the command" : "Or copy the configuration")
+                    .font(Typo.body).foregroundStyle(Palette.secondary).padding(.top, 4)
             }
+            codeBox(lastCommand, target: .command) { configure(client, direct: false, as: .command) }
         }
     }
 
-    private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: "\(number).").monospacedDigit()
-            Text(text).fixedSize(horizontal: false, vertical: true)
-        }.font(Typo.body).foregroundStyle(Palette.secondary)
-    }
-
-    @ViewBuilder private func metadata(_ client: MCPClient) -> some View {
-        publisher(client)
-        links(client)
-    }
-
-    private func publisher(_ client: MCPClient) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Developer").foregroundStyle(Palette.secondary)
-            Label(client.publisher, systemImage: "building.2")
-        }.font(Typo.caption).fixedSize()
-    }
-
-    @ViewBuilder private func links(_ client: MCPClient) -> some View {
-        resource("Website", icon: "globe", address: client.website)
-        resource("Documentation", icon: "book", address: client.docs)
-    }
-
-    @ViewBuilder private func resource(_ title: LocalizedStringKey, icon: String, address: String) -> some View {
-        if let url = URL(string: address), let host = url.host {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).foregroundStyle(Palette.secondary)
-                Link(destination: url) { Label(host, systemImage: icon) }.buttonStyle(.plain).help(address)
-            }.font(Typo.caption).fixedSize()
+    private func addButton(_ client: MCPClient, state: MCPLink) -> some View {
+        Button { configure(client, direct: true) } label: {
+            HStack(spacing: 8) {
+                if working { ProgressView().controlSize(.mini).tint(.white) } else { logo(client, size: 18) }
+                Text("Add to \(title(client))").font(Typo.captionStrong(size: 13))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14).frame(height: 36)
+            .background(Palette.orange, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
+        .buttonStyle(Pressable())
+        .disabled(working)
     }
 
-    private func commandBox(_ client: MCPClient) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .bottom, spacing: 6) {
-                if let lastCommand {
-                    Text(verbatim: lastCommand).font(.system(size: Typo.adjusted(12), design: .monospaced))
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+    /// A copyable block. Without text the copy creates it: the grant is issued only when needed.
+    private func codeBox(_ text: String?, target: CopyTarget, copy: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Group {
+                if let text {
+                    Text(verbatim: text).font(.system(size: Typo.adjusted(12), design: .monospaced)).textSelection(.enabled)
                 } else {
-                    Text(client.configFile == nil ? "Copy to generate the command for this Mac." : "Copy to generate the configuration for this Mac.")
-                        .foregroundStyle(Palette.secondary)
-                        .font(Typo.caption).fixedSize(horizontal: false, vertical: true)
+                    Text("Copy to create the command for this Mac.").font(Typo.caption).foregroundStyle(Palette.secondary)
                 }
-                Spacer(minLength: 0)
-                IconButton(copied ? "Copied" : client.configFile == nil ? "Copy command" : "Copy configuration", icon: copied ? "check" : "copy",
-                           tint: copied ? Palette.success : Palette.secondary) {
-                    configure(client, direct: false)
-                }.disabled(busy)
             }
-            .padding(10).frame(minHeight: 64)
-            .background(Palette.window, in: RoundedRectangle(cornerRadius: Radius.row))
-            .overlay(RoundedRectangle(cornerRadius: Radius.row).stroke(Palette.secondary.opacity(0.36)))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            let done = copied == target
+            Button(action: copy) {
+                Icon(done ? "check" : "copy", size: 15)
+                    .foregroundStyle(done ? Palette.success : Palette.text)
+                    .frame(width: 30, height: 30)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+            }
+            .buttonStyle(Pressable()).disabled(busy)
+            .help(done ? Text("Copied") : Text("Copy"))
+            .accessibilityLabel(done ? Text("Copied") : Text("Copy"))
         }
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+        .background(Palette.tonal, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+
+    private func prompt(_ client: MCPClient, command: String?) -> String {
+        let lead = String(localized: "Add the mm2t MCP server to \(title(client)): run the command below, then check that mm2t is listed in /mcp.")
+        return command.map { lead + "\n\n" + $0 } ?? lead
+    }
+
+    // MARK: Step 3, check
+
+    private func hint(_ client: MCPClient) -> Text {
+        switch client {
+        case .codex: Text("Start a new Codex CLI session and enter /mcp. Look for mm2t.")
+        case .claude: Text("Open Claude Code and check mm2t in /mcp.")
+        case .gemini: Text("Start a new Gemini CLI session and enter /mcp. Look for mm2t.")
+        case .geminiApp: Text("Use mm2t in a Gemini task (⌘.). Chat mode has no MCP tools.")
+        default:
+            installation(client)?.kind == .app
+                ? Text("Quit and reopen \(title(client)). mm2t appears in its MCP servers.")
+                : Text("Restart the assistant and check its MCP tools for mm2t.")
+        }
+    }
+
+    @ViewBuilder private func verification(_ client: MCPClient, state: MCPLink, grant: MCPConnections.Grant?) -> some View {
+        let request = String(localized: "Find the decisions from my last meeting.")
+        codeBox(request, target: .request) { copy(request, as: .request) }
+        statusLine(client, state: state, grant: grant)
+    }
+
+    private func statusLine(_ client: MCPClient, state: MCPLink, grant: MCPConnections.Grant?) -> some View {
+        HStack(spacing: 10) {
+            switch state {
+            case .connecting:
+                ProgressView().controlSize(.mini)
+                Text(working ? "Connecting…" : "Checking connection…")
+            case .connected:
+                Circle().fill(Palette.success).frame(width: 8, height: 8)
+                let count = grant.flatMap { checks[$0.id]?.tools?.count } ?? 0
+                if count > 0 { Text("Connected · \(count) tools") } else { Text("Connected") }
+            case .failed:
+                Circle().fill(Palette.danger).frame(width: 8, height: 8)
+                headline(client, state: state, grant: grant).foregroundStyle(Palette.danger)
+                Spacer(minLength: 8)
+                if let grant {
+                    PillButton("Check again", icon: "refresh") { Task { await verify(client, id: grant.id) } }.disabled(busy)
+                }
+            case .none:
+                Circle().fill(Palette.muted).frame(width: 8, height: 8)
+                Text("Waiting for \(title(client)) to connect")
+            }
+            Spacer(minLength: 0)
+        }
+        .font(Typo.body).foregroundStyle(Palette.secondary)
+        .padding(.horizontal, 14).frame(minHeight: 44)
+        .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.tonal, lineWidth: 1.5))
+        .motion(Motion.reveal, value: state)
     }
 
     private func localID(_ client: MCPClient) -> UUID? {
-        model.reusableID(client: client, permissions: Set(MCPConnections.Permission.allCases), folderIds: nil) { id in
+        model.reusableID(client: client, permissions: model.selectedPermissions, folderIds: model.selectedFolderIDs) { id in
             (try? MCPBridge.load(id: id, fixture: fixture))?.endpoint == model.endpoint
         }
     }
@@ -554,12 +669,20 @@ private struct MCPIntegrations: View {
         lastCommand = client.manualSetup(MCPSetup(executable: executable, id: id, fixture: fixture), fixture: fixture)
     }
 
+    /// The command shown is the connection's own once connected, else the one for the chosen access.
+    private func reloadCommand(_ client: MCPClient) {
+        lastCommand = nil
+        let connected = link(client) == .connected ? primaryGrant(client)?.id : nil
+        if let id = connected ?? localID(client) { loadCommand(client, id: id) }
+    }
+
     private func verify(_ client: MCPClient, id: UUID) async {
         guard let executable = Bundle.main.executableURL,
               (try? MCPBridge.load(id: id, fixture: fixture))?.endpoint == model.endpoint else {
             checks[id] = .notConfigured
             return
         }
+        local.insert(id)
         checking.insert(id)
         defer { checking.remove(id) }
         let setup = MCPSetup(executable: executable, id: id, fixture: fixture)
@@ -570,12 +693,16 @@ private struct MCPIntegrations: View {
 
     private func reset() {
         operation?.cancel()
-        copied = false
+        copied = nil
         setupFailed = false
         lastCommand = nil
-        setupChoice = nil
-        pending = nil
-        managing = false
+        revoking = nil
+    }
+
+    private func forget(_ id: UUID) {
+        checks.removeValue(forKey: id)
+        local.remove(id)
+        Self.handedOut.remove(id)
     }
 
     private func revoke(_ id: UUID) {
@@ -583,21 +710,29 @@ private struct MCPIntegrations: View {
             await model.revoke(id)
             if !model.failed {
                 MCPBridge.remove(id: id, fixture: fixture)
-                pending = nil
-                copied = false
-                checks.removeValue(forKey: id)
-                Self.celebrated.remove(id)
+                forget(id)
+                copied = nil
                 lastCommand = nil
-                if visibleGrants.isEmpty { managing = false }
             }
         }
     }
 
-    private func configure(_ client: MCPClient, direct: Bool) {
+    private func copy(_ text: String, as target: CopyTarget) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        guard board.setString(text, forType: .string) else { return }
+        copied = target
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if copied == target { copied = nil }
+        }
+    }
+
+    private func configure(_ client: MCPClient, direct: Bool, as target: CopyTarget = .command) {
         guard !busy, let executable = Bundle.main.executableURL else { return }
         operation?.cancel()
         working = true
-        copied = false
+        copied = nil
         setupFailed = false
         operation = Task {
             let endpoint = model.endpoint
@@ -609,21 +744,31 @@ private struct MCPIntegrations: View {
                 try MCPBridge(endpoint: endpoint, token: token).save(id: id, fixture: fixture)
             }
             func remove(_ id: UUID) { MCPBridge.remove(id: id, fixture: fixture) }
-            if direct, client.isManual {
-                // Gemini takes servers only through its own form: copy the command, open the app,
-                // then watch its list until the entry appears.
-                copied = await model.copyCommands(for: [client], executable: executable, fixture: fixture,
+            /// Copies the command, or the prompt that carries it, and keeps the issued grant.
+            @MainActor func handOut() async -> Bool {
+                let ok = await model.copyCommands(for: [client], executable: executable, fixture: fixture,
                                                   isLocal: local, save: save, remove: remove) { text in
                     let board = NSPasteboard.general
                     board.clearContents()
-                    guard board.setString(text, forType: .string) else { return false }
+                    guard board.setString(target == .prompt ? prompt(client, command: text) : text, forType: .string) else { return false }
                     lastCommand = text
                     return true
                 }
-                setupFailed = !copied
-                if copied, let app = installation(client)?.app { NSWorkspace.shared.open(app) }
+                if ok, let id = localID(client) {
+                    Self.handedOut.insert(id)
+                    self.local.insert(id)
+                }
+                copied = ok ? target : nil
+                setupFailed = !ok
+                return ok
+            }
+            if direct, client.isManual {
+                // Gemini takes servers only through its own form: copy the command, open the app,
+                // then watch its list until the entry appears.
+                let ok = await handOut()
+                if ok, let app = installation(client)?.app { NSWorkspace.shared.open(app) }
                 working = false
-                guard copied, let id = localID(client) else { return }
+                guard ok, let id = localID(client) else { return }
                 for _ in 0..<120 where !Task.isCancelled {
                     if await MCPSetup(executable: executable, id: id, fixture: fixture).check(client: client, fixture: fixture) != .notConfigured {
                         await verify(client, id: id)
@@ -637,163 +782,75 @@ private struct MCPIntegrations: View {
                 let installed = await model.connect(targets, executable: executable, fixture: fixture,
                                                     isLocal: local, save: save, remove: remove)
                 if installed.contains(client), let id = localID(client), !Task.isCancelled {
+                    self.local.insert(id)
                     loadCommand(client, id: id)
                     await verify(client, id: id)
                 } else { setupFailed = true }
             } else {
-                copied = await model.copyCommands(for: [client], executable: executable, fixture: fixture,
-                                                  isLocal: local, save: save, remove: remove) { text in
-                    let board = NSPasteboard.general
-                    board.clearContents()
-                    guard board.setString(text, forType: .string) else { return false }
-                    if detail != nil { lastCommand = text }
-                    return true
-                }
-                setupFailed = !copied
+                _ = await handOut()
             }
             working = false
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            copied = false
+            copied = nil
         }
     }
 }
 
-private struct MCPTerminal: View {
-    let client: MCPClient
-    let title: String
-    let endpoint: URL
-    let server: String?
-    let check: MCPSetup.Check?
-    let testing: Bool
-    @State private var expanded = false
+private enum CopyTarget { case command, prompt, request }
 
-    private let mint = Color(hex: 0x8CDEBB)
-    private let muted = Color(hex: 0xB7B8C0)
-    private let peach = Color(hex: 0xFFB58B)
-    private var tools: [String] { check?.tools ?? [] }
-    private var route: String {
-        let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(endpoint.host?.lowercased() ?? "")
-        let destination = local ? String(localized: "Local service on this Mac") : String(localized: "Remote service")
-        return title + " → mm2t → " + destination
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                ForEach([0xFF625A, 0xFFBF45, 0x35C95A] as [UInt32], id: \.self) { color in
-                    Circle().fill(Color(hex: color)).frame(width: 10, height: 10)
-                }.accessibilityHidden(true)
-                Spacer()
-                Text(verbatim: "stdio").foregroundStyle(muted)
-            }
-            .overlay {
-                Label(title, systemImage: "terminal")
-                    .font(.system(size: Typo.adjusted(12), weight: .medium))
-            }
-            .padding(.horizontal, 16).frame(height: 38)
-            .background(.white.opacity(0.065))
-            Divider().overlay(.white.opacity(0.09))
-            VStack(alignment: .leading, spacing: 13) {
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    Text(verbatim: "❯").bold().foregroundStyle(peach)
-                    Text(verbatim: client.inspectionCommand(server))
-                        .fontWeight(.semibold).textSelection(.enabled)
-                }
-                VStack(alignment: .leading, spacing: 7) {
-                    line("Connection path", route)
-                    line("Server", server ?? "mm2t")
-                    line("Endpoint", endpoint.absoluteString)
-                    if let path = client.profilePath { line("Config", path) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                Divider().overlay(.white.opacity(0.13))
-                if testing {
-                    Label("Testing connection…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(muted)
-                } else if !tools.isEmpty {
-                    Button { expanded.toggle() } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(mint)
-                            Text(verbatim: "tools/list").foregroundStyle(mint)
-                            Text("\(tools.count) tools").foregroundStyle(mint)
-                            Spacer(minLength: 4)
-                            Text(expanded ? "Show less" : "Show all").foregroundStyle(.white)
-                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        }.frame(minHeight: 26).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
-                    VStack(alignment: .leading, spacing: 7) {
-                        ForEach(Array(tools.prefix(expanded ? tools.count : 3).enumerated()), id: \.offset) { index, tool in
-                            HStack(spacing: 10) {
-                                Text(verbatim: String(format: "%02d", index + 1)).foregroundStyle(muted)
-                                Text(verbatim: tool).textSelection(.enabled)
-                            }
-                        }
-                    }.padding(.leading, 2)
-                } else {
-                    Group {
-                        switch check {
-                        case .unavailable: Text("No response from mm2t. Check the endpoint and try again.")
-                        case .disabled: Text("Enable this MCP server and its tools in Codex.")
-                        case .notConfigured: Text("The assistant has no matching entry for this Mac.")
-                        default: Text("Connect to see which tools mm2t returns.")
-                        }
-                    }.foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+private enum SetupTab: CaseIterable {
+    case prompt, manual
+    var title: String {
+        switch self {
+        case .prompt: String(localized: "Prompt")
+        case .manual: String(localized: "Manual")
         }
-        .font(.system(size: Typo.adjusted(12), design: .monospaced))
-        .foregroundStyle(Color(hex: 0xF2F1EF))
-        .background(Color(hex: 0x18191D))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.16)))
-        .shadow(color: .black.opacity(0.27), radius: 12, y: 7)
-        .padding(22)
-        .background(LinearGradient(colors: [Color(hex: 0xF3B899), Color(hex: 0xDD8460), Color(hex: 0x9F482F)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
-        .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-        .onChange(of: server) { expanded = false }
+    }
+}
+
+private enum AccessLevel: CaseIterable {
+    case full, readOnly, recording
+    var title: String {
+        switch self {
+        case .full: String(localized: "Full access")
+        case .readOnly: String(localized: "Read only")
+        case .recording: String(localized: "Recording only")
+        }
+    }
+}
+
+/// The abilities a grant's scopes give, in the order the chips show them.
+private enum Ability: CaseIterable {
+    case read, edit, record, dispatch, speak, rooms, calendar, continuous
+
+    func isGranted(by scopes: Set<String>) -> Bool {
+        switch self {
+        case .read: scopes.contains("meetings:read")
+        case .edit: scopes.contains("meetings:write")
+        case .record: scopes.contains("mac:record")
+        case .dispatch: scopes.contains("mbot:dispatch")
+        case .speak: scopes.contains("mbot:speak")
+        case .rooms: scopes.contains("rooms:write")
+        case .calendar: scopes.contains("calendar:read") || scopes.contains("calendar:write")
+        case .continuous: scopes.contains("mbot:continuous")
+        }
     }
 
-    private func line(_ label: LocalizedStringKey, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).foregroundStyle(muted).frame(width: Typo.adjusted(12) * 5.5, alignment: .leading)
-            Text(verbatim: value).foregroundStyle(Color(hex: 0xF2D5BA)).textSelection(.enabled)
+    var title: Text {
+        switch self {
+        case .read: Text("Read meetings")
+        case .edit: Text("Edit meetings")
+        case .record: Text("Record on this Mac")
+        case .dispatch: Text("Send Mbot to meetings")
+        case .speak: Text("Speak in meeting chat")
+        case .rooms: Text("Edit rooms")
+        case .calendar: Text("Calendar")
+        case .continuous: Text("Continuous reading")
         }
     }
 }
 
 private extension MCPClient {
-    var profilePath: String? {
-        switch self {
-        case .codex: return "~/.codex/config.toml"
-        case .claude:
-            if let root = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] {
-                return URL(filePath: root).appending(component: ".claude.json").path
-            }
-            return "~/.claude.json"
-        case .gemini: return "~/.gemini/settings.json"
-        case .qwen: return "~/.qwen/settings.json"
-        case .grok: return "~/.grok/config.toml"
-        case .hermes, .geminiApp: return nil
-        default: return configFile.map { "~/" + $0.path }
-        }
-    }
-
-    func inspectionCommand(_ server: String?) -> String {
-        if let file = configFile { return "cat " + (profilePath ?? file.path).replacingOccurrences(of: " ", with: "\\ ") }
-        if self == .geminiApp { return "open -b com.google.GeminiMacOS" }
-        switch self {
-        case .codex: return "env -u CODEX_HOME codex mcp " + (server.map { "get " + $0 } ?? "list")
-        case .claude: return "claude mcp " + (server.map { "get " + $0 } ?? "list")
-        case .gemini: return "gemini mcp list"
-        case .qwen: return "qwen mcp list"
-        case .grok: return "grok mcp list"
-        default: return "hermes mcp list"
-        }
-    }
-
     var publisher: String {
         switch self {
         case .codex: "OpenAI"
@@ -868,55 +925,32 @@ private extension MCPClient {
 
 private enum MCPLink: Equatable { case none, connecting, connected, failed }
 
-/// The assistant and Mbot, joined by the connection: dotted while unknown, pulses while it is
-/// being made, solid with a check once tools answer, broken when it fails.
-private struct MCPLinkLine: View {
-    let state: MCPLink
-    @Environment(\.accessibilityReduceMotion) private var reduce
+/// Closes a sheet when its parent window is clicked, as a popover would: a sheet alone ignores those clicks.
+private struct OutsideClick: NSViewRepresentable {
+    let action: () -> Void
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduce || state != .connecting)) { clock in
-            Canvas { context, size in
-                let y = size.height / 2
-                func segment(_ from: CGFloat, _ to: CGFloat) -> Path {
-                    Path { $0.move(to: CGPoint(x: from, y: y)); $0.addLine(to: CGPoint(x: to, y: y)) }
-                }
-                let line = segment(2, size.width - 2)
-                switch state {
-                case .connected:
-                    context.stroke(line, with: .color(Palette.success), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                case .failed:
-                    let gap: CGFloat = 16
-                    for part in [segment(2, size.width / 2 - gap), segment(size.width / 2 + gap, size.width - 2)] {
-                        context.stroke(part, with: .color(Palette.danger.opacity(0.7)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    }
-                default:
-                    context.stroke(line, with: .color(Palette.muted), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 7]))
-                    guard state == .connecting else { break }
-                    let phase = reduce ? 0.5 : clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
-                    for i in 0..<3 {
-                        let t = (phase + Double(i) * 0.12).truncatingRemainder(dividingBy: 1)
-                        let x = 4 + (size.width - 8) * t
-                        let fade = sin(t * .pi)
-                        let r: CGFloat = 3.5 - CGFloat(i) * 0.6
-                        context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                                     with: .color(Palette.orange.opacity(fade)))
-                    }
-                }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) { view.action = action }
+    static func dismantleNSView(_ view: Probe, coordinator: ()) { view.stop() }
+
+    final class Probe: NSView {
+        var action: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard let sheet = window else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self, weak sheet] event in
+                guard let sheet, let parent = sheet.sheetParent, event.window === parent else { return event }
+                self?.action()
+                return nil
             }
         }
-        .frame(height: 28)
-        .overlay {
-            if state == .connected || state == .failed {
-                Image(systemName: state == .connected ? "checkmark" : "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 22, height: 22)
-                    .background(state == .connected ? Palette.success : Palette.danger, in: Circle())
-                    .transition(.scale(scale: 0.4).combined(with: .opacity))
-            }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
         }
-        .motion(Motion.reveal, value: state)
-        .accessibilityHidden(true)
     }
 }

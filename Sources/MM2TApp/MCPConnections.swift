@@ -4,8 +4,14 @@ import Observation
 /// The signed-in owner manages authorizations. Only the create response contains a bearer token.
 @MainActor @Observable public final class MCPConnections {
     public enum Permission: String, CaseIterable, Sendable {
+        case continuous = "mbot:continuous"
+        public static let standard: Set<Permission> = Set(allCases).subtracting([.continuous])
         case dispatch = "mbot:dispatch", speak = "mbot:speak", edit = "meetings:write"
         case record = "mac:record", rooms = "rooms:write", calendarRead = "calendar:read", calendarWrite = "calendar:write"
+    }
+
+    public enum RecordingTarget: String, Decodable, Sendable {
+        case thisMac = "this_mac", otherMac = "other_mac", needsSetup = "needs_setup"
     }
 
     public struct Grant: Decodable, Identifiable, Sendable {
@@ -13,10 +19,24 @@ import Observation
         public let name: String
         public let scopes: [String]
         public let folderIds: [UUID]?
-        public var fullAccess: Bool {
-            folderIds == nil && Set(scopes).isSuperset(of: Permission.allCases.map(\.rawValue) + ["meetings:read"])
+        public var recordingTarget: RecordingTarget?
+        var createdAt: String? = nil
+        var lastUsedAt: String? = nil
+        public var created: Date? { createdAt.flatMap(Self.date) }
+        public var lastUsed: Date? { lastUsedAt.flatMap(Self.date) }
+        private static func date(_ text: String) -> Date? {
+            let format = ISO8601DateFormatter()
+            format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = format.date(from: text) { return date }
+            format.formatOptions = [.withInternetDateTime]
+            return format.date(from: text)
         }
-        enum CodingKeys: String, CodingKey { case id, name, scopes, folderIds = "folder_ids" }
+        public var fullAccess: Bool {
+            folderIds == nil && Set(scopes).isSuperset(of: Permission.standard.map(\.rawValue) + ["meetings:read"])
+        }
+        enum CodingKeys: String, CodingKey {
+            case id, name, scopes, folderIds = "folder_ids", recordingTarget = "recording_target", createdAt = "created_at", lastUsedAt = "last_used_at"
+        }
     }
 
     private struct Page: Decodable { let tokens: [Grant] }
@@ -26,6 +46,17 @@ import Observation
     private let user: String
     private let owner: () -> String?
     public let endpoint: URL
+    public var folderID: UUID?
+    public var selectedFolderIDs: [UUID]? { recordingOnly ? nil : folderID.map { [$0] } }
+    public var recordingOnly = false
+    public var readOnly = false
+    public var allowContinuous = false
+    public var selectedPermissions: Set<Permission> {
+        if recordingOnly { return [.record] }
+        if readOnly { return [] }
+        if folderID != nil { return [.edit] }
+        return allowContinuous ? Permission.standard.union([.continuous]) : Permission.standard
+    }
     public private(set) var grants: [Grant] = []
     public private(set) var busy = false
     public private(set) var failed = false
@@ -40,25 +71,31 @@ import Observation
         self.owner = owner
     }
 
+    private func grantedScopes(_ permissions: Set<Permission>) -> [String] {
+        let base = permissions == [.record] ? [] : ["meetings:read"]
+        return base + permissions.map(\.rawValue).sorted()
+    }
+
     /// A repeated setup may reuse only the same account, client, scope and local credential.
     public func reusableID(client: MCPClient, permissions: Set<Permission>, folderIds: [UUID]?,
                            isLocal: (UUID) -> Bool) -> UUID? {
         guard owner() == user, !busy, !failed else { return nil }
-        let scopes = Set(permissions.map(\.rawValue)).union(["meetings:read"])
+        let scopes = Set(grantedScopes(permissions))
         return grants.first { grant in
             grant.name == client.rawValue && Set(grant.scopes) == scopes &&
-                grant.folderIds.map(Set.init) == folderIds.map(Set.init) && isLocal(grant.id)
+                grant.folderIds.map(Set.init) == folderIds.map(Set.init) &&
+                (!permissions.contains(.record) || grant.recordingTarget == .thisMac) && isLocal(grant.id)
         }?.id
     }
 
     private func prepare(_ client: MCPClient, isLocal: (UUID) -> Bool, save: (UUID, String) throws -> Void,
                          created: inout [UUID]) async throws -> UUID {
         try Task.checkCancellation()
-        let permissions = Set(Permission.allCases)
-        if let id = reusableID(client: client, permissions: permissions, folderIds: nil, isLocal: isLocal) {
+        let permissions = selectedPermissions
+        if let id = reusableID(client: client, permissions: permissions, folderIds: selectedFolderIDs, isLocal: isLocal) {
             return id
         }
-        await create(name: client.rawValue, permissions: permissions, folderIds: nil)
+        await create(name: client.rawValue, permissions: permissions, folderIds: selectedFolderIDs)
         defer { forgetToken() }
         guard let id = issuedID, let token else { throw URLError(.badServerResponse) }
         created.append(id)
@@ -125,9 +162,9 @@ import Observation
 
     public func forgetToken() { issued = nil }
 
-    private func request(_ method: String, id: UUID? = nil, body: Data? = nil, status: Int) async throws -> Data {
+    private func request(_ method: String, id: UUID? = nil, action: String? = nil, body: Data? = nil, status: Int) async throws -> Data {
         guard owner() == user else { throw CancellationError() }
-        let path = ["agent-tokens"] + (id.map { [$0.uuidString.lowercased()] } ?? [])
+        let path = ["agent-tokens"] + [id?.uuidString.lowercased(), action].compactMap { $0 }
         let (data, code) = try await http.mbotRequest(method, path: path, query: [], body: body, owner: user)
         guard owner() == user, code == status else { throw URLError(.badServerResponse) }
         return data
@@ -154,13 +191,27 @@ import Observation
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.utf16.count <= 80, issued == nil else { return }
         await perform {
-            let scopes = ["meetings:read"] + permissions.map(\.rawValue).sorted()
+            let scopes = grantedScopes(permissions)
             let body = try JSONEncoder().encode(Request(name: name, scopes: scopes, folderIds: folderIds))
             let data = try await request("POST", body: body, status: 201)
             let created = try JSONDecoder().decode(Created.self, from: data)
             guard !created.token.isEmpty else { throw URLError(.cannotParseResponse) }
-            grants.insert(Grant(id: created.id, name: name, scopes: scopes, folderIds: folderIds), at: 0)
+            grants.insert(Grant(id: created.id, name: name, scopes: scopes, folderIds: folderIds,
+                                recordingTarget: permissions.contains(.record) ? .thisMac : nil), at: 0)
             issued = created
+        }
+    }
+
+    public func assignRecordingToThisMac(_ id: UUID) async {
+        guard grants.contains(where: { $0.id == id && $0.recordingTarget == .needsSetup &&
+            $0.scopes.contains(Permission.record.rawValue) }) else { return }
+        await perform {
+            _ = try await request("POST", id: id, action: "recording-mac", body: Data("{}".utf8), status: 204)
+            let data = try await request("GET", status: 200)
+            grants = try JSONDecoder().decode(Page.self, from: data).tokens
+            guard grants.contains(where: { $0.id == id && $0.recordingTarget == .thisMac }) else {
+                throw URLError(.badServerResponse)
+            }
         }
     }
 
