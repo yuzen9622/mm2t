@@ -59,6 +59,12 @@ extension AppController {
             throw URLError(.resourceUnavailable)
         }
         pipeline.meetingSpeakers = turns
+        if item.platform == "meet" {
+            pipeline.meetingOwnerName = collabAccount?.user?.name
+            pipeline.liveOwnerSources = Set(turns.compactMap { turn in
+                mbotIdentities.profile(meeting: item.id, speaker: turn.speakerId)?.appearance.isUser == true ? turn.source : nil
+            })
+        }
         await queue.run(.process, on: id, using: pipeline)
         guard try await library.meeting(id).transcription != nil else { throw URLError(.cannotDecodeContentData) }
     }

@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import MM2TCore
+
+@Suite struct MeetIdentityTests {
+    private let guest = MeetingSpeakerTurn(speakerId: "guest", name: "Guest", startMs: 4000, endMs: 7500, avatar: Data([1]))
+    private let early = MeetingSpeakerTurn(speakerId: "early", name: "Oscar", startMs: 0, endMs: 1500, avatar: Data([2]))
+    private let late = MeetingSpeakerTurn(speakerId: "late", name: "oscar", startMs: 39000, endMs: 42000, avatar: Data([3]))
+
+    // Two different Meet participants pass the owner threshold on the mixed audio.
+    // The first, short caption from the owner has no usable voiceprint.
+    private struct Voices: SpeakerEmbedder {
+        let dimensions = 3
+        func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
+            [ClusterID("mbot-guest"): [Embedding([0, 0.7, -0.714])],
+             ClusterID("mbot-late"): [Embedding([0, 1, 0])]]
+        }
+    }
+
+    @Test func meetKeepsTheGuestAndConnectsShortBlocksOfTheConfirmedOwner() async throws {
+        let world = try await World()
+        try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 1, 0])])
+        let original = await world.voiceprints.allPersons()
+        var pipeline = MeetingProcessingPipeline(library: world.library, voiceprints: world.voiceprints,
+            diarizer: world.diarizer, embedder: Voices(), transcription: world.pipeline.transcription,
+            llm: nil, thresholds: thresholds, vocabulary: [])
+        pipeline.meetingSpeakers = [early, guest, late]
+        pipeline.meetingOwnerName = "OSCAR"
+        let result = try await pipeline.process(world.record().id)
+        #expect(result.resolve(early.source) == .me)
+        #expect(result.resolve(late.source) == .me)
+        #expect(result.speaker(guest.source)?.label == guest.name)
+        #expect(result.speaker(guest.source)?.meetingPhoto == guest.avatar)
+        #expect(result.utterances.first { $0.range.start == 4.5 }?.speaker == guest.source)
+        #expect(await world.voiceprints.allPersons() == original)
+    }
+
+    @Test func liveConfirmationIsLimitedToTheOwnerAndNonconflictingLocalVoice() async throws {
+        let world = try await World()
+        try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 1, 0])])
+        world.embedder.fails.update { $0 = true }
+        var pipeline = world.pipeline
+        pipeline.meetingOwnerName = " Oscar "
+        let other = MeetingSpeakerTurn(speakerId: "other", name: early.name, startMs: 4000, endMs: 7500, avatar: early.avatar)
+        pipeline.meetingSpeakers = [early, other, late]
+        let unconfirmed = try await pipeline.process(world.record().id)
+        #expect(unconfirmed.resolve(early.source) == early.source)
+        pipeline.liveOwnerSources = [late.source]
+        let confirmed = try await pipeline.withLLM(world.llm).process(world.record().id)
+        #expect(confirmed.resolve(early.source) == .me)
+        #expect(confirmed.resolve(late.source) == .me)
+        #expect(confirmed.resolve(other.source) == other.source)
+        let concurrent = MeetingSpeakerTurn(speakerId: "another", name: early.name, startMs: 10, endMs: 90, avatar: early.avatar)
+        pipeline.meetingSpeakers = [early, late, concurrent]
+        let ambiguous = try await pipeline.process(world.record().id)
+        #expect(ambiguous.resolve(early.source) == early.source)
+    }
+
+    @Test func anOwnerNameWithoutSupportingVoiceCannotPromoteAGuest() async throws {
+        let world = try await World()
+        try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 1, 0])])
+        var pipeline = world.pipeline
+        pipeline.meetingOwnerName = early.name
+        pipeline.meetingSpeakers = [early, guest]
+        let meeting = try await pipeline.process(world.record().id)
+        #expect(meeting.speaker(early.source)?.person == world.aliceID)
+        #expect(meeting.speaker(guest.source)?.meetingPhoto == guest.avatar)
+    }
+}

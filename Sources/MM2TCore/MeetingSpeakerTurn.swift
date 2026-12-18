@@ -24,7 +24,7 @@ package struct MeetingSpeakerTurn: Decodable, Sendable {
     package let endMs: Int
     package let avatar: Data?
 
-    var source: SpeakerID {
+    package var source: SpeakerID {
         SpeakerID.isPresentation(id: speakerId, label: name) ? .sharedAudio : SpeakerID("mbot-" + speakerId)
     }
 
@@ -96,16 +96,24 @@ extension Meeting {
         }
     }
 
-    mutating func useMeetingSpeakers(_ turns: [MeetingSpeakerTurn]) {
+    @discardableResult
+    mutating func useMeetingSpeakers(_ turns: [MeetingSpeakerTurn]) -> [SpeakerID: Set<SpeakerID>] {
+        var clusters: [SpeakerID: Set<SpeakerID>] = [:]
         var assigned: [SpeakerID: MeetingSpeakerTurn] = [:]
         for index in utterances.indices where utterances[index].speaker != .me {
             let line = utterances[index]
             guard let turn = MeetingSpeakerTurn.singleSpeaker(turns, during: line.range, allowGap: !line.isOverlapping) else { continue }
             let id = turn.source
+            if case .local = attribution, !line.isOverlapping, line.range.duration > 0, id != .sharedAudio {
+                clusters[id, default: []].insert(line.speaker)
+            }
             utterances[index].speaker = id
             if assigned[id] == nil || turn.avatar != nil { assigned[id] = turn }
         }
-        guard !assigned.isEmpty else { return }
+        guard !assigned.isEmpty else { return [:] }
+        for turn in turns where turn.avatar != nil && assigned[turn.source] != nil && assigned[turn.source]?.avatar == nil {
+            assigned[turn.source] = turn
+        }
         let speaking = Set(utterances.map(\.speaker))
         speakers.removeAll { !speaking.contains($0.id) }
         suggestions.items.removeAll { !speaking.contains($0.speaker) }
@@ -118,14 +126,27 @@ extension Meeting {
             }
         }
         remoteSegments = utterances.filter { $0.speaker != .me }.map { SpeakerSegment(speaker: $0.speaker, range: $0.range) }
+        return clusters
+    }
+
+    mutating func mergeIntoOwner(_ ids: Set<SpeakerID>) {
+        guard !ids.isEmpty else { return }
+        for id in ids { mergedSpeakers[id] = .me }
+        speakers.removeAll { ids.contains($0.id) }
+        suggestions.items.removeAll { ids.contains($0.speaker) }
+        for i in utterances.indices where ids.contains(utterances[i].speaker) { utterances[i].speaker = .me }
+        func remap(_ segment: SpeakerSegment) -> SpeakerSegment {
+            ids.contains(segment.speaker) ? .init(speaker: .me, range: segment.range, requiresOverlap: segment.requiresOverlap) : segment
+        }
+        remoteSegments = remoteSegments.map(remap)
+        micSegments = micSegments?.map(remap)
     }
 }
 
 extension MeetingProcessingPipeline {
     // A platform participant may span several diarizer clusters, or just part of
     // one. Only compare the participant's own clean speech, never the mixed cluster.
-    func matchMeetingVoices(_ meeting: inout Meeting, audioURLs: [Track: URL] = [:]) async {
-        guard let embedder else { return }
+    func matchMeetingVoices(_ meeting: inout Meeting, clusters: [SpeakerID: Set<SpeakerID>], audioURLs: [Track: URL]) async {
         let excluded = (meeting.sharedAudioRanges ?? []) + (meeting.attribution?.overlaps ?? [])
         let people = Set(meeting.speakers.map(\.id))
         let segments = meeting.utterances.flatMap { line -> [Diarization.Segment] in
@@ -134,13 +155,13 @@ extension MeetingProcessingPipeline {
                 .init(cluster: ClusterID(line.speaker.rawValue), range: $0)
             }
         }
-        guard !segments.isEmpty else { return }
         let track = meeting.separatedTrack ?? .remote
         let audio: URL
         if let url = audioURLs[track] { audio = url }
         else { audio = await library.audioURL(meeting, track: track) }
-        guard let voices = try? await embedder.embeddings(track: audio, segments: segments), !Task.isCancelled else { return }
-        var mine: Set<SpeakerID> = []
+        let voices = segments.isEmpty ? [:] : (try? await embedder?.embeddings(track: audio, segments: segments)) ?? [:]
+        guard !Task.isCancelled else { return }
+        var mine = liveOwnerSources.intersection(people)
         for i in meeting.speakers.indices {
             let id = meeting.speakers[i].id
             guard let samples = voices[ClusterID(id.rawValue)], !samples.isEmpty else { continue }
@@ -152,21 +173,51 @@ extension MeetingProcessingPipeline {
             switch match {
             case .autoName(let person, _):
                 if await voiceprints.person(person)?.isUser == true { mine.insert(id) }
-                else { meeting.speakers[i].person = person }
+                else {
+                    mine.remove(id)
+                    meeting.speakers[i].person = person
+                }
             case .suggest(let person, let score):
+                mine.remove(id)
                 meeting.suggestions.items.append(.init(speaker: id, source: .voiceprint(person, similarity: score)))
-            case .none: break
+            case .none:
+                mine.remove(id)
             }
         }
-        guard !mine.isEmpty else { return }
-        for id in mine { meeting.mergedSpeakers[id] = .me }
-        meeting.speakers.removeAll { mine.contains($0.id) }
-        for i in meeting.utterances.indices where mine.contains(meeting.utterances[i].speaker) {
-            meeting.utterances[i].speaker = .me
+        if let meetingOwnerName {
+            mine = meetOwnerSources(in: meeting, candidates: mine, account: meetingOwnerName, clusters: clusters)
         }
-        meeting.remoteSegments = meeting.remoteSegments.map {
-            mine.contains($0.speaker) ? .init(speaker: .me, range: $0.range, requiresOverlap: $0.requiresOverlap) : $0
+        meeting.mergeIntoOwner(mine)
+    }
+
+    // Meet can issue a fresh caption block ID after each speaker change. A name
+    // can disambiguate voice matches, but cannot establish ownership on its own.
+    private func meetOwnerSources(in meeting: Meeting, candidates: Set<SpeakerID>, account: String,
+                                  clusters: [SpeakerID: Set<SpeakerID>]) -> Set<SpeakerID> {
+        guard !candidates.isEmpty else { return [] }
+        let name = account.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let turns = (meetingSpeakers ?? []).filter {
+            $0.source != .sharedAudio && !name.isEmpty && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == name
         }
+        guard !turns.isEmpty else { return candidates }
+        let sources = Set(turns.map(\.source))
+        var mine = candidates.intersection(sources)
+        guard !mine.isEmpty else { return [] }
+        let confirmed = Set(mine.flatMap { clusters[$0] ?? [] })
+        guard !confirmed.isEmpty, sources.count > mine.count else { return mine }
+        var latest: MeetingSpeakerTurn?
+        for turn in turns.sorted(by: { $0.startMs < $1.startMs }) {
+            if let latest, latest.source != turn.source, latest.endMs > turn.startMs { return mine }
+            if turn.endMs > (latest?.endMs ?? -1) { latest = turn }
+        }
+        // Only carry a confirmed identity to a short block supported by the
+        // same local voice. Keep concurrent namesakes and contrary samples separate.
+        for speaker in meeting.speakers where sources.contains(speaker.id) && !mine.contains(speaker.id) {
+            guard speaker.person == nil, speaker.embeddings.isEmpty,
+                  let ids = clusters[speaker.id], ids.count == 1, ids.isSubset(of: confirmed) else { continue }
+            mine.insert(speaker.id)
+        }
+        return mine
     }
 }
 

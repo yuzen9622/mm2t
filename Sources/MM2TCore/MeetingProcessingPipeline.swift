@@ -12,6 +12,8 @@ public struct MeetingProcessingPipeline: Sendable {
     private static let logger = Logger(subsystem: "dev.mm2t.app", category: "Processing")
     // nil is a regular recording. An empty array is a bot call with no usable platform metadata.
     package var meetingSpeakers: [MeetingSpeakerTurn]?
+    package var meetingOwnerName: String?
+    package var liveOwnerSources: Set<SpeakerID> = []
     public let library: MeetingLibrary
     public let voiceprints: VoiceprintStore
     public let diarizer: (any Diarizer)?
@@ -152,6 +154,8 @@ public struct MeetingProcessingPipeline: Sendable {
             vocabulary: vocabulary, summaryInstructions: summaryInstructions, runsConcurrently: runsConcurrently, transcribesConcurrently: transcribesConcurrently,
             micCleaner: micCleaner, recordingRecognition: recordingRecognition, isSilentTrack: isSilentTrack)
         copy.meetingSpeakers = meetingSpeakers
+        copy.meetingOwnerName = meetingOwnerName
+        copy.liveOwnerSources = liveOwnerSources
         return copy
     }
 
@@ -929,8 +933,8 @@ public struct MeetingProcessingPipeline: Sendable {
         meeting.pendingPlaybackWords = nil
         meeting.pendingBackgroundSpeakerIDs = nil
         meeting.relabelSpeakers()
-        if !turns.isEmpty { meeting.useMeetingSpeakers(turns) }
-        if meetingSpeakers != nil { await matchMeetingVoices(&meeting, audioURLs: audioURLs) }
+        let clusters = turns.isEmpty ? [:] : meeting.useMeetingSpeakers(turns)
+        if meetingSpeakers != nil { await matchMeetingVoices(&meeting, clusters: clusters, audioURLs: audioURLs) }
     }
 
     private func apply(_ heard: Diarization, decisions: [SpeakerGate.Destination], user: ClusterID? = nil,
