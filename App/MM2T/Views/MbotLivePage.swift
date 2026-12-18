@@ -80,6 +80,8 @@ struct MbotLivePage: View {
     @State private var follow = AssistantFollowScroll()
     @State private var showsAssistant = false
     @State private var showsRecord = false
+    @State private var showsPairing = false
+    @State private var copiedPairing = false
     @Environment(\.headerLeadingInset) private var headerLeadingInset
 
     init(app: AppController, attendanceId: String, collapse: @escaping () -> Void) {
@@ -163,6 +165,31 @@ struct MbotLivePage: View {
                              selection: Binding(get: { MbotResponder(rawValue: attendance.responder ?? "") ?? .agentThenMm2t },
                                                 set: { option in Task { await model.setResponder(attendanceId, option.rawValue) } }))
                         .font(Typo.caption).fixedSize()
+                }
+                if attendance.status == "in_call" {
+                    IconButton("Pair with Mbot", icon: "key") {
+                        copiedPairing = false
+                        showsPairing.toggle()
+                    }
+                    .popover(isPresented: $showsPairing, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Pair with Mbot").font(Typo.bodyStrong)
+                            Text("Paste the command into this meeting’s chat within two minutes. It links your meeting identity to this account for this call only.")
+                                .fixedSize(horizontal: false, vertical: true)
+                            PillButton(copiedPairing ? "Copied" : "Copy command", icon: copiedPairing ? "check" : "copy") {
+                                Task {
+                                    guard let message = await model.pairingMessage(attendanceId), showsPairing else { return }
+                                    NSPasteboard.general.clearContents()
+                                    copiedPairing = NSPasteboard.general.setString(message, forType: .string)
+                                    try? await Task.sleep(for: .seconds(2))
+                                    copiedPairing = false
+                                }
+                            }
+                            .disabled(model.busy || copiedPairing)
+                            if let error = model.error { Text(verbatim: error).foregroundStyle(.red) }
+                        }
+                        .font(Typo.body).frame(width: 300).padding(16)
+                    }
                 }
                 IconButton("Interaction record", icon: "checklist") { showsRecord.toggle() }
                     .popover(isPresented: $showsRecord, arrowEdge: .bottom) {

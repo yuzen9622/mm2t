@@ -863,6 +863,12 @@ extension AppController {
         catch { actionError = String(localized: "Couldn’t transcribe the Mbot recording. Check your speech model and connection.") }
     }
 
+    public func pairingMessage(_ id: String) async -> String? {
+        struct Challenge: Decodable { let message: String }
+        let response: Challenge? = await call("POST", ["mbot", "attendances", id, "pair"], Data("{}".utf8))
+        return response?.message
+    }
+
     public func confirmNotice(_ id: String) async {
         let _: Attendance? = await call("POST", ["mbot", "attendances", id, "confirm-notice"], Data("{}".utf8))
         await refresh()
