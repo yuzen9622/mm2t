@@ -20,7 +20,18 @@ extension CollabService: MbotHTTP {}
 /// A command an agent queued for this Mac, as the backend hands it over.
 package struct MacCommand: Decodable, Sendable, Equatable {
     package struct Args: Decodable, Sendable, Equatable {
+        package var query: String?
+        package var decisionsOnly: Bool?
+        package var metadataOnly: Bool?
+        package var actionsOnly: Bool?
+        package var includeDone: Bool?
+        package var index: Int?
+        package var done: Bool?
+        package var fingerprint: String?
+        package var fromSeconds: Double?
+        package var toSeconds: Double?
         package var operationId: String?
+        package var limit: Int?
         package var filename: String?
         package var parts: Int?
         package var title: String?
@@ -75,6 +86,8 @@ package struct MacRefusal: Error, Equatable {
 
 /// What this Mac does for each command. AppController wires the real capture, library and settings.
 @MainActor package struct MacCommandHandlers {
+    package var localRead: ((MacCommand) async throws -> MacResult)?
+    package var markAction: ((MacCommand.Args, MeetingID) async throws -> MacResult)?
     package var correction: ((MacCommand, MeetingID) async throws -> MacResult)?
     package var importRoot: URL = FileManager.default.temporaryDirectory
     package var recordingImport: (URL, MeetingID) async throws -> MacResult = { _, _ in throw MacRefusal("unsupported_command") }
@@ -182,6 +195,13 @@ package struct MacRefusal: Error, Equatable {
               status == 200,
               let page = try? JSONDecoder().decode(Page.self, from: data) else { return }
         for command in page.commands {
+            if ["meetings_search", "transcript_read"].contains(command.kind) {
+                let (outcome, result) = await run(command)
+                guard self.owner() == owner else { return }
+                let body = try? JSONEncoder().encode(Report(status: outcome, result: result))
+                _ = try? await http.mbotRequest("POST", path: ["mac", "commands", command.commandId], query: [], body: body, owner: owner)
+                continue
+            }
             if outcomes[command.commandId] == nil {
                 let (outcome, result) = await run(command)
                 remember(command.commandId, (try? JSONEncoder().encode(Report(status: outcome, result: result))) ?? Data())
@@ -290,6 +310,10 @@ package struct MacRefusal: Error, Equatable {
             guard let speaker = args.speaker, let person = args.person?.trimmingCharacters(in: .whitespacesAndNewlines), !person.isEmpty
             else { throw MacRefusal("invalid_request") }
             return try await handlers.speakerLearnVoice(meeting, SpeakerID(speaker), person)
+        case "meetings_search", "transcript_read":
+            if command.kind == "transcript_read" { _ = try granted(args) }
+            guard let localRead = handlers.localRead else { throw MacRefusal("unsupported_command") }
+            return try await localRead(command)
         case "transcript_correction_undo":
             guard let correction = handlers.correction else { throw MacRefusal("unsupported_command") }
             return try await correction(command, granted(args))
@@ -301,6 +325,9 @@ package struct MacRefusal: Error, Equatable {
             if let correction = handlers.correction { return try await correction(command, meeting) }
             guard args.expectedVersion == nil else { throw MacRefusal("unsupported_command") }
             return try await handlers.transcriptCorrect(meeting, utterance, from, to)
+        case "action_item_mark_done":
+            guard let mark = handlers.markAction else { throw MacRefusal("unsupported_command") }
+            return try await mark(args, granted(args))
         case "action_item_create":
             let meeting = try granted(args)
             guard let text = args.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw MacRefusal("invalid_request") }
@@ -365,6 +392,28 @@ extension AppController {
             ["recording": .bool(capture.state.isCapturing), "state": .string(String(describing: capture.state))]
         }
         let handlers = MacCommandHandlers(
+            localRead: { command in
+                try await MbotLocalRead.run(command, library: library, capture: capture, folders: folders,
+                                            todos: todos, names: await voiceprints.names())
+            },
+            markAction: { args, id in
+                let meeting = try await library.meeting(id)
+                if let grant = args.folderIds {
+                    guard let folder = folders.folder(of: id), grant.contains(where: { $0.lowercased() == folder.uuidString.lowercased() })
+                    else { throw MacRefusal("not_found") }
+                }
+                guard let index = args.index, let done = args.done, let items = meeting.outputs.summary?.actionItems,
+                      items.indices.contains(index) else { throw MacRefusal("action_item_not_found") }
+                let fingerprint = AssistantTaskRef.fingerprint(items[index])
+                let mark = AssistantTaskRef.markKey(in: meeting, at: index, fingerprint: fingerprint)
+                guard !todos.snapshot.deleted.contains(mark) else { throw MacRefusal("action_item_not_found") }
+                guard args.fingerprint == fingerprint else { throw MacRefusal("action_item_changed") }
+                let key = TodoStatus.id(meeting: id, index: index)
+                let changed = todos.isDone(key) != done
+                if changed { todos.toggle(key, anchor: fingerprint) }
+                guard todos.isDone(key) == done else { throw MacRefusal("save_failed") }
+                return ["changed": .bool(changed), "done": .bool(done), "index": .int(index)]
+            },
             correction: { command, id in
                 let original = try await library.meeting(id)
                 let edit = try await library.correctFromAgent(id, commandID: command.commandId,
@@ -465,7 +514,7 @@ extension AppController {
                 var result: MacResult = ["meetingId": .string(meeting.rawValue.uuidString), "text": .string(text),
                                          "index": .int((updated.outputs.summary?.actionItems.count ?? 1) - 1),
                                          "ownerAssigned": .bool(speaker != nil)]
-                if let due { result["due"] = .string(ISO8601DateFormatter().string(from: due.date)) }
+                if let due { result["due"] = .string(MbotLocalRead.deadline(due)) }
                 return result
             },
             folder: { folders.folder(of: $0) })
