@@ -5,6 +5,30 @@ struct MainApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
+        AppScenes(delegate: delegate).window
+        MenuScene(delegate: delegate)
+    }
+}
+
+/// Wait for the old session to release its data before presenting any windows.
+@available(macOS 15, *)
+struct TransitionApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        AppScenes(delegate: delegate).window
+            .defaultLaunchBehavior(.suppressed)
+            .restorationBehavior(.disabled)
+        MenuScene(delegate: delegate)
+    }
+}
+
+@MainActor
+private struct AppScenes {
+    let delegate: AppDelegate
+
+    var window: some Scene {
+        // SwiftUI gives the first scene the primary window role, including native full screen.
         Window(Text("mm2t"), id: WindowID.main) {
             RootGuard(delegate: delegate) { app in MainWindow(app: app) }
                 .background {
@@ -51,8 +75,14 @@ struct MainApp: App {
                     .disabled(delegate.app?.showsSetup ?? true)
             }
         }
+    }
+}
 
-        MenuBarExtra {
+private struct MenuScene: Scene {
+    @ObservedObject var delegate: AppDelegate
+
+    var body: some Scene {
+        MenuBarExtra(isInserted: .constant(delegate.showsMenu)) {
             RootGuard(delegate: delegate) { app in MenuBarContent(app: app) }
                 .windowSharingNone()
         } label: {
@@ -68,7 +98,7 @@ enum WindowID {
 
 /// Shows the startup error instead of a view when the data folder could not be opened.
 struct RootGuard<Content: View>: View {
-    let delegate: AppDelegate
+    @ObservedObject var delegate: AppDelegate
     @ViewBuilder let content: (AppController) -> Content
 
     var body: some View {
@@ -76,11 +106,11 @@ struct RootGuard<Content: View>: View {
             content(app)
                 .font(.system(size: Typo.adjusted(NSFont.systemFontSize)))
                 .liveLanguage()
-        } else {
+        } else if let error = delegate.startupError {
             ContentUnavailableView {
                 Label("mm2t could not start", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(delegate.startupError ?? "")
+                Text(error)
             }
             .padding()
         }

@@ -8,7 +8,15 @@ import MM2TProviders
 enum MM2TEntry {
     @MainActor static func main() {
         let args = CommandLine.arguments
-        guard args.dropFirst().first == "mm2t-mcp" else { MainApp.main(); return }
+        guard args.dropFirst().first == "mm2t-mcp" else {
+            if #available(macOS 15, *), BackgroundSession.isTransition {
+                BackgroundSession.prepare()
+                TransitionApp.main()
+            } else {
+                MainApp.main()
+            }
+            return
+        }
         guard (3...4).contains(args.count), let id = UUID(uuidString: args[2]) else { exit(2) }
         let fixture = args.count == 4 ? URL(filePath: args[3]) : nil
         // A removed grant still answers, so the assistant can say what to do instead of "failed to start".

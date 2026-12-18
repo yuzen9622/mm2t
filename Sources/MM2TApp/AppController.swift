@@ -638,6 +638,11 @@ public final class AppController {
 
     var importingMbot = Set<MeetingID>()
 
+    /// In-flight recording work must finish in the process that owns the audio files.
+    public var hasActiveRecordingWork: Bool {
+        capture.state.target != nil || queue.activeJob != nil || !importingMbot.isEmpty
+    }
+
     public func importRecording(_ source: URL) async throws -> MeetingID {
         try await importRecording(source, id: MeetingID())
     }

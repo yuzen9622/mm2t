@@ -917,6 +917,7 @@ struct WindowChrome: NSViewRepresentable {
             super.viewDidMoveToWindow()
             NotificationCenter.default.removeObserver(self)
             guard let window else { return }
+            WindowOpener.mainWindow = window
             window.setFrameAutosaveName("")
             interceptClose(window)
             let center = NotificationCenter.default

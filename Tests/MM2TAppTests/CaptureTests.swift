@@ -391,6 +391,24 @@ import Testing
         #expect(meeting.highlights == [Highlight(time: 12)], "story 20: the star reaches the meeting")
     }
 
+    @Test func backgroundHandoffWaitsForRecordingAndProcessingButNotPrompts() async throws {
+        let world = try World()
+        let gate = Gate<Bool>()
+        world.catalog.llm.holds.update { $0["summarize"] = gate }
+        await world.capture.handle(Signals.zoom())
+        #expect(!world.app.hasActiveRecordingWork)
+        await world.capture.startPrompted()
+        #expect(world.app.hasActiveRecordingWork)
+        await world.capture.pause()
+        #expect(world.app.hasActiveRecordingWork)
+        let stopping = Task { await world.capture.stop() }
+        #expect(await eventually { world.queue.activeJob != nil && world.capture.state == .idle })
+        #expect(world.app.hasActiveRecordingWork)
+        await gate.open(true)
+        await stopping.value
+        #expect(!world.app.hasActiveRecordingWork)
+    }
+
     @Test func aNewMeetingCanBeRecordedWhileTheLastOneIsProcessing() async throws {
         let world = try World()
         let gate = Gate<Bool>()

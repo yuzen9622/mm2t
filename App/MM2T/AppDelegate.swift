@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import MM2TApp
 import MM2TCore
 import MM2TLocal
@@ -7,13 +8,22 @@ import MM2TSystem
 import Observation
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    let app: AppController?
-    let startupError: String?
+final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
+    @Published private(set) var app: AppController?
+    @Published private(set) var startupError: String?
+    @Published private(set) var showsMenu = !BackgroundSession.isHelper && !BackgroundSession.isHandoff
+    private var pendingQuit: Task<Void, Never>?
+    private var finishingDockQuit = false
+    private var reopening = false
     private var floating: FloatingPanelController?
     private var captionBar: CaptionBarController?
 
     override init() {
+        super.init()
+        if !BackgroundSession.isTransition { configure() }
+    }
+
+    private func configure() {
         do {
             let signedIn = String(localized: "mm2t is connected. You can close this tab and go back to the app.")
             var defaults = UserDefaults.standard
@@ -70,7 +80,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             app = nil
             startupError = String(describing: error)
         }
-        super.init()
     }
 
     /// Different debug signatures use a separate service to avoid repeated login keychain prompts.
@@ -83,8 +92,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if BackgroundSession.isTransition {
+            Task {
+                await BackgroundSession.waitForPreviousSession()
+                if BackgroundSession.isHandoff {
+                    if await BackgroundSession.start() {
+                        NSRunningApplication.current.terminate()
+                        return
+                    }
+                    showsMenu = true
+                }
+                configure()
+                start()
+            }
+        } else {
+            start()
+        }
+    }
+
+    private func start() {
         WindowSharing.install(settings: app?.settings)
-        guard let app else { return }
+        guard let app else {
+            // A suppressed launch must still present RootGuard's data-folder error.
+            showsMenu = true
+            WindowOpener.open(WindowID.main)
+            return
+        }
         #if DEBUG
         if AssistantScenarioRunner.requested {
             Task { await AssistantScenarioRunner.run(app) }
@@ -104,7 +137,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         fixture = AssistantScenarioRunner.fixtureRoot != nil
         #endif
-        if !fixture { Updates.start() }
+        if BackgroundSession.isHelper {
+            WindowOpener.onPromote = { [weak self] in
+                self?.showsMenu = true
+                if !fixture { Updates.start() }
+            }
+        } else if !fixture {
+            Updates.start()
+        }
         app.meetings.meLabel = Copy.presentationLabels.me
         var watchMeetings = !fixture
         #if DEBUG
@@ -119,14 +159,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             application(NSApp, open: [url])
         }
         #endif
-        // Opening the app shows its window; without this a launch leaves only the menu bar icon.
-        // While setup is unfinished the window shows setup and nothing else.
-        WindowOpener.open(WindowID.main)
+        // Show the main window even if it was closed when the user last quit.
+        if !BackgroundSession.isHelper { WindowOpener.open(WindowID.main) }
     }
 
     /// Opening the app again while it runs (Finder, Dock, `open`) brings the window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { WindowOpener.open(WindowID.main) }
+        pendingQuit?.cancel()
+        if !showsMenu, app?.hasActiveRecordingWork != true {
+            guard !reopening else { return false }
+            reopening = true
+            Task {
+                if await BackgroundSession.openForeground() {
+                    NSRunningApplication.current.terminate()
+                } else {
+                    reopening = false
+                    WindowOpener.open(WindowID.main)
+                }
+            }
+            return false
+        }
+        if WindowOpener.mainWindow?.isVisible != true { WindowOpener.open(WindowID.main) }
         return true
     }
 
@@ -159,12 +212,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let app, let closing = app.collabAccount?.prepareToQuit(closing: app.capture.collaboration) else { return .terminateNow }
+        guard let app else { return .terminateNow }
+        pendingQuit?.cancel()
+        let handoff = showsMenu && (finishingDockQuit || BackgroundSession.dockRequestedQuit)
+        // The recorder and processing queue belong to this process. Keep their controls
+        // usable until they finish, and abandon the deferred quit if the user returns.
+        if handoff, app.hasActiveRecordingWork {
+            WindowOpener.mainWindow?.performClose(nil)
+            pendingQuit = Task { [weak self] in
+                repeat {
+                    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                    guard WindowOpener.mainWindow?.isVisible != true else { return }
+                } while app.hasActiveRecordingWork
+                // AppKit runs a nested event loop for terminateLater. Leave the main
+                // actor job first so the async termination reply can run.
+                RunLoop.main.perform { [weak self] in
+                    MainActor.assumeIsolated { self?.finishDockQuit() }
+                }
+            }
+            return .terminateCancel
+        }
+        let closing = app.collabAccount?.prepareToQuit(closing: app.capture.collaboration)
+        guard handoff || closing != nil else { return .terminateNow }
         Task {
-            await closing.value
-            sender.reply(toApplicationShouldTerminate: true)
+            await closing?.value
+            let ready = handoff ? await BackgroundSession.start() : true
+            sender.reply(toApplicationShouldTerminate: ready)
         }
         return .terminateLater
+    }
+
+    private func finishDockQuit() {
+        guard pendingQuit?.isCancelled == false, WindowOpener.mainWindow?.isVisible != true else { return }
+        finishingDockQuit = true
+        NSApp.terminate(nil)
+        finishingDockQuit = false
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
