@@ -5,14 +5,6 @@ struct MainApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra {
-            RootGuard(delegate: delegate) { app in MenuBarContent(app: app) }
-                .windowSharingNone()
-        } label: {
-            MenuBarLabel(app: delegate.app)
-        }
-        .menuBarExtraStyle(.window)
-
         Window(Text("mm2t"), id: WindowID.main) {
             RootGuard(delegate: delegate) { app in MainWindow(app: app) }
                 .background {
@@ -59,6 +51,14 @@ struct MainApp: App {
                     .disabled(delegate.app?.showsSetup ?? true)
             }
         }
+
+        MenuBarExtra {
+            RootGuard(delegate: delegate) { app in MenuBarContent(app: app) }
+                .windowSharingNone()
+        } label: {
+            MenuBarLabel(app: delegate.app)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 

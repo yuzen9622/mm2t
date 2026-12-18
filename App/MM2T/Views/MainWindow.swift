@@ -344,6 +344,7 @@ struct MainWindow: View {
                     .motion(Motion.page, value: showsLive)
                     .motion(Motion.page, value: navigation.mbotLive)
                 }
+                .background(alignment: .top) { WindowTitleBar().frame(height: 52) }
                 .background(Palette.window)
                 .clipped()
             }
@@ -541,6 +542,7 @@ struct MainWindow: View {
         .padding(.bottom, 20)
         .frame(width: Self.sidebarWidth)
         .frame(maxHeight: .infinity)
+        .background(alignment: .top) { WindowTitleBar().frame(height: 48) }
         .background(Palette.sidebar)
     }
 
@@ -836,6 +838,23 @@ enum WindowLayout: Equatable {
     case app
 }
 
+/// Only the empty part of a header receives these clicks. Controls above it keep their own actions.
+struct WindowTitleBar: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragArea { DragArea() }
+    func updateNSView(_ view: DragArea, context: Context) {}
+
+    final class DragArea: NSView {
+        override func mouseDown(with event: NSEvent) {
+            guard let window, !window.styleMask.contains(.fullScreen) else { return }
+            if event.clickCount == 2 {
+                window.performZoom(nil)
+            } else {
+                window.performDrag(with: event)
+            }
+        }
+    }
+}
+
 /// Lets the content run under the title bar so the sidebar reaches the top, makes the empty
 /// background drag the window, and sizes the window for setup or the app.
 struct WindowChrome: NSViewRepresentable {
@@ -976,7 +995,7 @@ struct WindowChrome: NSViewRepresentable {
         }
 
         private func saveAppFrame() {
-            guard let window, applied == .app, !resizing, window.isVisible else { return }
+            guard let window, applied == .app, !resizing, window.isVisible, !window.styleMask.contains(.fullScreen) else { return }
             UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.frameKey)
         }
 
@@ -1053,6 +1072,7 @@ struct ScreenHeader<Trailing: View>: View {
         .padding(.leading, leadingInset)
         .padding(.horizontal, 24)
         .frame(height: 60)
+        .background(WindowTitleBar())
         // On macOS 26 a scroll view below stretches up under the header; drawn above it, the
         // header gets its own view and keeps its clicks.
         .zIndex(1)

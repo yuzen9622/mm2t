@@ -21,6 +21,7 @@ struct LivePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+                .background(WindowTitleBar())
             if capture.meters.writeFailed || capture.meters.lowStorage {
                 Banner(icon: "alert-triangle", tone: .danger) {
                     if capture.meters.writeFailed {

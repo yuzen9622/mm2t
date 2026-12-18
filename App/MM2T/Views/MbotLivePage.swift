@@ -96,6 +96,7 @@ struct MbotLivePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+                .background(WindowTitleBar())
             GeometryReader { geometry in
                 let compact = geometry.size.width < 660
                 HStack(spacing: 16) {
