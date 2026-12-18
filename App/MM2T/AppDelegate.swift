@@ -141,8 +141,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                let uuid = UUID(uuidString: url.lastPathComponent), let app {
                 let id = MeetingID(uuid)
                 Task {
-                    guard (try? await app.library.meeting(id)) != nil else { return }
-                    MainNavigation.shared.open(.meetings, meeting: id)
+                    guard let meeting = try? await app.library.meeting(id) else { return }
+                    let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    let source = query.first { $0.name == "utterance" }?.value.flatMap { meeting.utterance(UtteranceID($0)) }
+                    // Live caption IDs are replaced when the final transcript is segmented.
+                    let offset = query.first { $0.name == "seconds" }?.value.flatMap(Double.init)
+                    let fallback = offset.flatMap { $0.isFinite && $0 >= 0 && $0 < meeting.metadata.duration ? $0 : nil }
+                    MainNavigation.shared.open(.meetings, meeting: id, utterance: source?.id,
+                                               playbackOffset: source == nil ? fallback : nil, openTranscript: true)
                 }
             } else {
                 app?.widget?.open(url)

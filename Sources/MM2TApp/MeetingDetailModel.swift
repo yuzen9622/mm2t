@@ -58,7 +58,7 @@ public final class MeetingDetailModel {
     public private(set) var hasAudio = false
     public private(set) var canProcess = false
     public var playback: (any MeetingPlayback)? { hasAudio ? player : nil }
-    @ObservationIgnored private var loadedAudio = false
+    @ObservationIgnored private var audioLoad: Task<Void, Never>?
     @ObservationIgnored private let learn: @MainActor (String) -> Bool
     /// Brief confirmations of what a correction changed beyond the line the user edited, oldest first.
     public private(set) var notices: [EditNotice] = []
@@ -118,12 +118,15 @@ public final class MeetingDetailModel {
             canProcess = await library.canProcess(meeting)
             names = await voiceprints.names()
             people = await voiceprints.allPersons().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            if !loadedAudio, let playback {
-                // Queue updates can reenter load while playback is still opening its tracks.
-                loadedAudio = true
-                await playback.load(mic: await library.audioURL(meeting, track: .me),
-                              remote: await library.audioURL(meeting, track: .remote))
+            if audioLoad == nil, let playback {
+                // Sync can restart the view task while the audio device is opening. All
+                // callers must wait for the same players before seeking to a source.
+                audioLoad = Task { [library] in
+                    await playback.load(mic: await library.audioURL(meeting, track: .me),
+                                        remote: await library.audioURL(meeting, track: .remote))
+                }
             }
+            await audioLoad?.value
             await reminders?.fillMissingDeadlines(reminderDrafts())
             if !Task.isCancelled, let utterance, let source = meeting.utterance(utterance) {
                 jump(to: JumpTarget(utterance: source.id, time: source.range.start))

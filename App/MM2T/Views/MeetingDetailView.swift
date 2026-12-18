@@ -9,6 +9,7 @@ struct MeetingDetailView: View {
     let back: () -> Void
     let todoKey: String?
     let utterance: UtteranceID?
+    let playbackOffset: TimeInterval?
     @State private var openedAtUtterance = false
     @State private var model: MeetingDetailModel
     @State private var confirmReseparate = false
@@ -22,12 +23,16 @@ struct MeetingDetailView: View {
     @State private var playhead = Playhead()
     @State private var confirmRegenerate = false
 
-    init(app: AppController, id: MeetingID, utterance: UtteranceID? = nil, todoKey: String? = nil, back: @escaping () -> Void) {
+    init(app: AppController, id: MeetingID, utterance: UtteranceID? = nil, todoKey: String? = nil, playbackOffset: TimeInterval? = nil, openTranscript: Bool = false, back: @escaping () -> Void) {
         self.app = app
         self.utterance = utterance
+        self.playbackOffset = playbackOffset
         self.todoKey = todoKey
         self.back = back
-        _model = State(initialValue: app.detail(id, labels: Copy.presentationLabels, playback: TwoTrackPlayer()))
+        let detail = app.detail(id, labels: Copy.presentationLabels, playback: TwoTrackPlayer())
+        if openTranscript { detail.selectedView = .raw }
+        _showSpeakers = State(initialValue: !openTranscript)
+        _model = State(initialValue: detail)
     }
 
     var body: some View {
@@ -107,6 +112,9 @@ struct MeetingDetailView: View {
                 }
             }
             .motion(Motion.page, value: showSpeakers)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 700 } action: { narrow in
+                if narrow { showSpeakers = false }
+            }
         }
         .overlay(alignment: .bottom) {
             EditNotices(notices: model.notices) { notice in Task { await model.undo(notice) } }
@@ -116,7 +124,10 @@ struct MeetingDetailView: View {
         .task(id: [app.queue.revision, app.cloudSyncRevision]) {
             if !openedAtUtterance, todoKey != nil { model.selectedView = .summary }
             await model.load(at: openedAtUtterance ? nil : utterance)
-            if !Task.isCancelled { openedAtUtterance = true }
+            if !Task.isCancelled, !openedAtUtterance {
+                if let playbackOffset { model.play(at: playbackOffset) }
+                openedAtUtterance = true
+            }
             sample()
         }
         .task(id: model.meeting?.metadata.title) {

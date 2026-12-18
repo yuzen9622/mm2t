@@ -8,16 +8,18 @@ struct CloudSyncDocument: Codable {
 
 struct CloudSyncView: Encodable {
     struct Speaker: Encodable { let id: String; let name: String }
-    struct Action: Encodable { let text: String; let owner: String?; let due: String?; let done: Bool }
+    struct Action: Encodable { let text: String; let owner: String?; let due: String?; let done: Bool; let sources: [String] }
     struct SummaryView: Encodable {
         let headline: String?
         let decisions: [String]
         let discussionPoints: [String]
+        let decisionSources: [[String]]
+        let discussionSources: [[String]]
         let actionItems: [Action]
     }
     struct Digest: Encodable { let speaker: String; let points: [String] }
     struct Paragraph: Encodable { let speaker: String; let text: String }
-    struct Line: Encodable { let speaker: String; let start: Double; let end: Double; let text: String }
+    struct Line: Encodable { let id: String; let speaker: String; let start: Double; let end: Double; let text: String }
     struct Translation: Encodable { let target: String; let paragraphs: [String] }
 
     let title: String
@@ -54,8 +56,10 @@ struct CloudSyncView: Encodable {
         summary = meeting.outputs.summary.map { summary in
             SummaryView(headline: summary.headline.map(text), decisions: summary.decisions.map { text($0.text) },
                         discussionPoints: summary.discussionPoints.map { text($0.text) },
+                        decisionSources: summary.decisions.map { $0.sources.map(\.rawValue) },
+                        discussionSources: summary.discussionPoints.map { $0.sources.map(\.rawValue) },
                         actionItems: summary.actionItems.enumerated().map { index, item in
-                Action(text: text(item.text), owner: item.owner.flatMap { meeting.resolve($0) == .sharedAudio ? nil : name($0) }, due: item.due.map(Self.isoDay), done: done.contains(index))
+                Action(text: text(item.text), owner: item.owner.flatMap { meeting.resolve($0) == .sharedAudio ? nil : name($0) }, due: item.due.map(Self.isoDay), done: done.contains(index), sources: item.sources.map(\.rawValue))
             })
         }
         summaryMarkdown = (meeting.summaryMarkdown ?? meeting.outputs.summary?.formattedMarkdown).map(text)
@@ -65,7 +69,7 @@ struct CloudSyncView: Encodable {
         }
         cleaned = (meeting.outputs.cleaned?.paragraphs ?? []).map { Paragraph(speaker: speaker($0.speaker), text: text($0.text)) }
         transcript = meeting.utterances.map {
-            Line(speaker: speaker($0.speaker), start: $0.range.start, end: $0.range.end, text: text($0.text))
+            Line(id: $0.id.rawValue, speaker: speaker($0.speaker), start: $0.range.start, end: $0.range.end, text: text($0.text))
         }
         translation = meeting.currentTranslation.map {
             Translation(target: $0.target, paragraphs: $0.paragraphs.sorted { $0.key < $1.key }.map { text($0.value) })

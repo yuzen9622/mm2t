@@ -44,6 +44,8 @@ final class MainNavigation {
         let section: SidebarItem
         var meeting: MeetingID?
         var utterance: UtteranceID?
+        var playbackOffset: TimeInterval?
+        var openTranscript = false
         var settingsSection: SettingsSection = .general
     }
 
@@ -80,8 +82,8 @@ final class MainNavigation {
 
     /// Opens the main window on `section`, or on one meeting. `.settings` opens the settings dialog.
     func open(_ section: SidebarItem, meeting: MeetingID? = nil, utterance: UtteranceID? = nil,
-              settingsSection: SettingsSection = .general) {
-        request = Request(section: section, meeting: meeting, utterance: utterance, settingsSection: settingsSection)
+              playbackOffset: TimeInterval? = nil, openTranscript: Bool = false, settingsSection: SettingsSection = .general) {
+        request = Request(section: section, meeting: meeting, utterance: utterance, playbackOffset: playbackOffset, openTranscript: openTranscript, settingsSection: settingsSection)
         WindowOpener.open(WindowID.main)
     }
 
@@ -148,6 +150,8 @@ struct MainWindow: View {
     @State private var section = SidebarItem.home
     @State private var meeting: MeetingID?
     @State private var utterance: UtteranceID?
+    @State private var playbackOffset: TimeInterval?
+    @State private var openTranscript = false
     @State private var todoKey: String?
     @State private var destinationID = UUID()
     @State private var personEditor: PersonRow?
@@ -254,7 +258,7 @@ struct MainWindow: View {
         }
         .onChange(of: MainNavigation.shared.request, initial: true) { _, request in
             guard let request else { return }
-            show(request.section, meeting: request.meeting, utterance: request.utterance, settingsSection: request.settingsSection)
+            show(request.section, meeting: request.meeting, utterance: request.utterance, playbackOffset: request.playbackOffset, openTranscript: request.openTranscript, settingsSection: request.settingsSection)
             MainNavigation.shared.request = nil
         }
     }
@@ -692,7 +696,7 @@ struct MainWindow: View {
     }
 
     private func show(_ item: SidebarItem, meeting: MeetingID? = nil, utterance: UtteranceID? = nil, todoKey: String? = nil,
-                      settingsSection: SettingsSection = .general) {
+                      playbackOffset: TimeInterval? = nil, openTranscript: Bool = false, settingsSection: SettingsSection = .general) {
         if item == .settings {
             MainNavigation.shared.settingsSection = settingsSection
             MainNavigation.shared.settingsOpen = true
@@ -711,6 +715,8 @@ struct MainWindow: View {
         section = item
         self.meeting = meeting
         self.utterance = utterance
+        self.playbackOffset = playbackOffset
+        self.openTranscript = openTranscript
         self.todoKey = todoKey
         destinationID = UUID()
     }
@@ -750,7 +756,7 @@ struct MainWindow: View {
                 HomeView(app: app, open: { show(.meetings, meeting: $0, todoKey: $1) }).transition(.opacity)
             case .meetings:
                 if let meeting {
-                    MeetingDetailView(app: app, id: meeting, utterance: utterance, todoKey: todoKey, back: { awaitingSpeaker = false; self.meeting = nil })
+                    MeetingDetailView(app: app, id: meeting, utterance: utterance, todoKey: todoKey, playbackOffset: playbackOffset, openTranscript: openTranscript, back: { awaitingSpeaker = false; self.meeting = nil })
                         .onPreferenceChange(SpeakerReviewPending.self) { awaitingSpeaker = $0 }
                         .id(destinationID)
                         .entrance(from: .trailing, distance: 28)
