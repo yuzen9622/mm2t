@@ -504,6 +504,7 @@ public struct MeetingProcessingPipeline: Sendable {
         } else {
             await matchVoiceprints(&separated)
             await align(&separated)
+            if meetingSpeakers != nil { separated.preserveMbotSources(from: meeting) }
             separated.suggestions.isStale = true
             let outputs = separated.outputs
             if outputs.cleaned != nil || outputs.digests != nil || outputs.summary != nil {

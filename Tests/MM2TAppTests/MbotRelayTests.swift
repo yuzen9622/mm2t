@@ -350,3 +350,36 @@ import Testing
         #expect(calls.added.count == 2)
     }
 }
+
+extension MbotRelayTests {
+    @Test func savedOwnerProfileAppearsOnceAndReseparationRestoresMeetPhotos() async throws {
+        let world = try World()
+        try await world.app.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 1, 0])])
+        let user = try #require(await world.app.voiceprints.user())
+        var meeting = try await world.recordedMeeting()
+        let early = MeetingSpeakerTurn(speakerId: "old", name: "Owner", startMs: 0, endMs: 999999, avatar: nil)
+        meeting.useMeetingSpeakers([early])
+        let index = try #require(meeting.speakers.firstIndex { $0.id == early.source })
+        meeting.speakers[index].person = user.id
+        try await world.library.save(meeting)
+        let detail = world.detail(meeting.id)
+        await detail.load()
+        await world.app.meetings.reload()
+        #expect(detail.speakers.map(\.id) == [.me])
+        #expect(detail.presentation?.raw.allSatisfy { $0.speaker == .me } == true)
+        #expect(world.app.meetings.rows.first?.participants.map(\.id) == [.me])
+        #expect(try await world.library.meeting(meeting.id) == meeting)
+        world.queue.mbotSpeakers = { _ in ([], "Owner") }
+        await detail.reseparate()
+        #expect(try await world.library.meeting(meeting.id) == meeting)
+        let guest = MeetingSpeakerTurn(speakerId: "new", name: "Guest", startMs: 0, endMs: 999999, avatar: Data([7]))
+        let expected = meeting.id
+        world.queue.mbotSpeakers = { id in
+            #expect(id == expected)
+            return ([guest], "Owner")
+        }
+        await detail.reseparate()
+        #expect(detail.meeting?.speaker(guest.source)?.meetingPhoto == guest.avatar)
+        #expect(detail.meeting?.speaker(guest.source)?.label == guest.name)
+    }
+}

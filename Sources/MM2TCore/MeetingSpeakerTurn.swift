@@ -134,6 +134,34 @@ extension Meeting {
         return clusters
     }
 
+    // Keep edited text and source links when a corrected boundary (such as a
+    // standalone period) joins old lines without splitting any of their words.
+    mutating func preserveMbotSources(from previous: Meeting) {
+        let wordSpeakers = utterances.flatMap { line in line.words.map { _ in line.speaker } }
+        guard !wordSpeakers.isEmpty, utterances.flatMap(\.words) == previous.utterances.flatMap(\.words) else { return }
+        var restored = previous.utterances
+        var offset = 0
+        for i in restored.indices {
+            let end = offset + restored[i].words.count
+            guard end > offset, wordSpeakers[offset..<end].allSatisfy({ $0 == wordSpeakers[offset] }) else { return }
+            restored[i].speaker = wordSpeakers[offset]
+            offset = end
+        }
+        utterances = restored
+        guard let cleaned = outputs.cleaned else { return }
+        let translated = currentTranslation
+        let speakers = Dictionary(restored.map { ($0.id, $0.speaker) }, uniquingKeysWith: { first, _ in first })
+        let updated = CleanedTranscript(paragraphs: cleaned.paragraphs.map { paragraph in
+            guard let first = paragraph.sources.first, let speaker = speakers[first],
+                  paragraph.sources.allSatisfy({ speakers[$0] == speaker }) else { return paragraph }
+            return .init(speaker: speaker, text: paragraph.text, sources: paragraph.sources)
+        })
+        outputs.cleaned = updated
+        if let translated {
+            translation = .init(target: translated.target, source: updated, paragraphs: translated.paragraphs)
+        }
+    }
+
     package var hasMbotSpeakers: Bool {
         speakers.contains { $0.id.rawValue.hasPrefix("mbot-") } || mergedSpeakers.keys.contains { $0.rawValue.hasPrefix("mbot-") }
     }

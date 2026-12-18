@@ -216,6 +216,12 @@ public final class AppController {
             },
             makeSpeakerPipeline: { pipelineSetup.speakerSeparationPipeline() },
             makeLLM: { try pipelineSetup.buildLLM(settings.settings, accountURL: accountURL) })
+        if let account {
+            queue.mbotSpeakers = { [weak account] id in
+                guard let account, let owner = account.user else { throw CollabError.notSignedIn }
+                return (try await account.mbotSpeakerTurns(id.description.lowercased(), owner: owner.id), owner.name)
+            }
+        }
         queue.onCompleted = { meeting in
             guard folders.claimRecording(meeting.id), !folders.folders.isEmpty, folders.revision(of: meeting.id) == nil else { return }
             Task {

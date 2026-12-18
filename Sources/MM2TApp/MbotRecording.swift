@@ -3,6 +3,15 @@ import MM2TCore
 import MM2TProviders
 import MM2TSystem
 
+extension CollabAccount {
+    func mbotSpeakerTurns(_ attendance: String, owner: String) async throws -> [MeetingSpeakerTurn] {
+        let (data, status) = try await service.mbotRequest("GET", path: ["mbot", "attendances", attendance, "speakers"],
+                                                           query: [], body: nil, owner: owner)
+        guard status == 200, user?.id == owner else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode([MeetingSpeakerTurn].self, from: data)
+    }
+}
+
 extension AppController {
     private struct MeetingTask: Decodable { let id: UUID; let text: String }
 
@@ -10,12 +19,8 @@ extension AppController {
     func processMbot(_ item: MbotAttendances.Attendance, owner: String) async throws {
         guard let account = collabAccount, account.user?.id == owner else { throw CollabError.notSignedIn }
         try await processMbot(item, accountURL: account.configuration.apiURL, valid: { account.user?.id == owner },
-            speakers: {
-                let (data, status) = try await account.service.mbotRequest("GET", path: ["mbot", "attendances", item.id, "speakers"],
-                                                                          query: [], body: nil, owner: owner)
-                guard status == 200 else { throw URLError(.badServerResponse) }
-                return try JSONDecoder().decode([MeetingSpeakerTurn].self, from: data)
-            }, download: { try await account.service.downloadMbotRecording(item.id, owner: owner, to: $0) })
+            speakers: { try await account.mbotSpeakerTurns(item.id, owner: owner) },
+            download: { try await account.service.downloadMbotRecording(item.id, owner: owner, to: $0) })
         guard let uuid = UUID(uuidString: item.id), account.user?.id == owner else { throw CollabError.notSignedIn }
         let (data, status) = try await account.service.mbotRequest("GET", path: ["mbot", "attendances", item.id, "actions"],
                                                                  query: [], body: nil, owner: owner)

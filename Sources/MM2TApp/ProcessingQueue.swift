@@ -55,6 +55,7 @@ public final class ProcessingQueue {
 
     /// Called with each meeting a job finished processing.
     @ObservationIgnored public var onCompleted: (@MainActor (Meeting) -> Void)?
+    @ObservationIgnored var mbotSpeakers: ((MeetingID) async throws -> (turns: [MeetingSpeakerTurn], owner: String))?
     @ObservationIgnored var onJobFinished: (@MainActor () -> Void)?
     @ObservationIgnored private let makePipeline: @MainActor () throws -> PipelineBuild
     @ObservationIgnored private let makeSpeakerPipeline: @MainActor () throws -> PipelineBuild
@@ -245,7 +246,15 @@ public final class ProcessingQueue {
             case .regenerate: meeting = try await pipeline.regenerateLLMOutputs(id, progress: progress)
             case .reseparate:
                 jobs[id] = .running(.diarize)
-                meeting = try await pipeline.reseparateSpeakers(id)
+                var separation = pipeline
+                if let mbotSpeakers, pipeline.meetingSpeakers == nil, try await pipeline.library.meeting(id).hasMbotSpeakers {
+                    let source = try await mbotSpeakers(id)
+                    guard !source.turns.isEmpty else { throw URLError(.cannotDecodeContentData) }
+                    separation.meetingSpeakers = source.turns
+                    separation.meetingOwnerName = source.owner
+                    try Task.checkCancellation()
+                }
+                meeting = try await separation.reseparateSpeakers(id)
             }
             switch meeting.status {
             case .completed:

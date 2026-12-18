@@ -93,4 +93,27 @@ import Testing
         #expect(meeting.speaker(early.source)?.person == world.aliceID)
         #expect(meeting.speaker(guest.source)?.meetingPhoto == guest.avatar)
     }
+
+    @Test func regroupingKeepsEditedWordsAndTranslatedParagraphsOnTheirOriginalSources() async throws {
+        let world = try await World()
+        var previous = try await world.processed()
+        let words = [TimedWord("Hi", 1.96, 2.28), TimedWord("。", 2.28, 2.28)]
+        previous.utterances = words.enumerated().map { index, word in
+            Utterance(id: UtteranceID("old-\(index)"), speaker: early.source, range: word.range,
+                      isOverlapping: false, text: index == 0 ? "Hello" : word.text, words: [word])
+        }
+        let cleaned = CleanedTranscript(paragraphs: [.init(speaker: early.source, text: "Hello.",
+                                                            sources: previous.utterances.map(\.id))])
+        previous.outputs.cleaned = cleaned
+        previous.translation = .init(target: "zh", source: cleaned, paragraphs: [0: "你好。"])
+        var updated = previous
+        updated.utterances = [.init(id: .init("new"), speaker: .me, range: .init(start: 1.96, end: 2.28),
+                                    isOverlapping: false, text: "Hi。", words: words)]
+        updated.preserveMbotSources(from: previous)
+        #expect(updated.utterances.map(\.id) == previous.utterances.map(\.id))
+        #expect(updated.utterances.map(\.text) == ["Hello", "。"])
+        #expect(updated.utterances.allSatisfy { $0.speaker == .me })
+        #expect(updated.outputs.cleaned?.paragraphs.first?.speaker == .me)
+        #expect(updated.currentTranslation?.paragraphs[0] == "你好。")
+    }
 }
