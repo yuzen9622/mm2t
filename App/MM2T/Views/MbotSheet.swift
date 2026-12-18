@@ -140,8 +140,9 @@ struct MbotMeetingsSection: View {
             let active = Set(previous.filter(\.live).map(\.id))
             if let ended = current.first(where: { active.contains($0.id) && ["failed", "rejected", "left"].contains($0.status) }) {
                 recentlyEnded = ended
-            } else if let ended = recentlyEnded, current.contains(where: { $0.live && $0.meetingUrl == ended.meetingUrl }) {
-                recentlyEnded = nil
+            } else if let ended = recentlyEnded {
+                recentlyEnded = current.contains(where: { $0.live && $0.meetingUrl == ended.meetingUrl })
+                    ? nil : current.first(where: { $0.id == ended.id })
             }
         }
         .task(id: availableBrowsers) { app.checkOpenMbotCall(in: availableBrowsers) }
@@ -244,7 +245,8 @@ struct MbotMeetingsSection: View {
                             Text(date.formatted(date: .abbreviated, time: .shortened)).font(Typo.caption).foregroundStyle(Palette.secondary)
                         } else {
                             Text(verbatim: Self.status(item)).font(Typo.caption)
-                                .foregroundStyle(["failed", "rejected"].contains(item.status) ? Palette.danger : Palette.secondary)
+                                .foregroundStyle(["failed", "rejected"].contains(item.status) || item.recordingStatus == "retry"
+                                                 ? Palette.danger : Palette.secondary)
                         }
                     }
                     Spacer(minLength: 0)
@@ -263,10 +265,12 @@ struct MbotMeetingsSection: View {
                     Task { await model.setCapture(item.attendanceId, paused: item.capture != "paused") }
                 }
             }
-            if item.status == "left" {
-                PillButton(item.postMode == "mm2t" ? "Transcribe with mm2t" : "Transcribe on this Mac") {
-                    Task { await model.transcribe(item, in: app) }
-                }.disabled(model.busy)
+            if item.status == "left", item.recordingStatus != "unavailable" {
+                if item.recordingStatus != "processing", item.recordingStatus != "completed" {
+                    PillButton(item.postMode == "mm2t" ? "Transcribe with mm2t" : "Transcribe on this Mac") {
+                        Task { await model.transcribe(item, in: app) }
+                    }.disabled(model.busy)
+                }
                 PillButton("Save audio") {
                     let panel = NSSavePanel()
                     panel.allowedContentTypes = [UTType(filenameExtension: "webm") ?? UTType(importedAs: "org.webmproject.webm")]
@@ -335,6 +339,15 @@ struct MbotMeetingsSection: View {
 
     private static func status(_ item: MbotAttendances.Attendance) -> String {
         switch item.status {
+        case "left":
+            switch item.recordingStatus {
+            case "queued": String(localized: "Left · Waiting for a Mac to import the recording")
+            case "processing": String(localized: "Left · Processing recording…")
+            case "retry": String(localized: "Recording import failed. mm2t will retry.")
+            case "completed": String(localized: "Left · Recording transcribed")
+            case "unavailable": String(localized: "No recording is available for this meeting.")
+            default: String(localized: "Left")
+            }
         case "scheduled": String(localized: "Scheduled")
         case "joining": String(localized: "Joining")
         case "waiting_admission": item.reason == "announcement_pending" ? String(localized: "Chat notice failed · Not recording") : String(localized: "Waiting to be admitted")

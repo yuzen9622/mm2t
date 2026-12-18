@@ -584,6 +584,7 @@ extension AppController {
     public struct Attendance: Decodable, Identifiable, Equatable, Sendable {
         public let attendanceId: String
         public let postMode: String?
+        public let recordingStatus: String?
         public let platform: String
         public let meetingUrl: String
         public let botName: String
