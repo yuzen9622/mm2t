@@ -388,12 +388,23 @@ enum MbotResponder: String, CaseIterable {
 /// Every call to the Mbot as part of the meeting record: who asked, who answered and each step they took.
 struct MbotInteractions: View {
     let model: MbotAttendances
-    let attendance: MbotAttendances.Attendance
-    var startsExpanded = false
+    var attendance: MbotAttendances.Attendance?
+    var meetingID: String?
+    @State private var responder = ""
+    @State private var tool = ""
+    @State private var fallback = false
     @State private var expanded = false
     @State private var record: MbotAttendances.InteractionRecord?
     @State private var failed = false
     @State private var retry = 0
+
+    init(model: MbotAttendances, attendance: MbotAttendances.Attendance? = nil,
+         meetingID: String? = nil, startsExpanded: Bool = false) {
+        self.model = model
+        self.attendance = attendance
+        self.meetingID = meetingID
+        _expanded = State(initialValue: startsExpanded)
+    }
 
     var body: some View {
         DisclosureGroup("Interaction record", isExpanded: $expanded) {
@@ -404,12 +415,15 @@ struct MbotInteractions: View {
                     if record.interactions.isEmpty && record.tasks.isEmpty && record.other.isEmpty {
                         Text("Nobody has called the Mbot yet.").foregroundStyle(Palette.secondary)
                     }
-                    ForEach(record.interactions) { interaction in card(interaction) }
-                    ForEach(record.tasks) { task in
-                        DisclosureGroup("Follow-up work") { steps(task.steps) }
-                    }
-                    if !record.other.isEmpty {
-                        DisclosureGroup("Other agent activity") { steps(record.other) }
+                    filters(record)
+                    ForEach(record.interactions.filter(matches)) { interaction in card(interaction) }
+                    if !fallback && responder.isEmpty {
+                        ForEach(record.tasks.filter { $0.steps.contains(where: includes) }) { task in
+                            DisclosureGroup("Follow-up work") { steps(task.steps) }
+                        }
+                        if record.other.contains(where: includes) {
+                            DisclosureGroup("Other agent activity") { steps(record.other, privateActivity: true) }
+                        }
                     }
                 } else {
                     ProgressView().controlSize(.small)
@@ -418,16 +432,54 @@ struct MbotInteractions: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Typo.caption)
-        .onAppear { if startsExpanded { expanded = true } }
         .task(id: expanded ? retry : -1) {
-            guard expanded else { return }
+            guard expanded, !Task.isCancelled else { return }
             failed = false
+            if let meetingID {
+                var next = await model.recordingInteractions(for: meetingID)
+                guard !Task.isCancelled else { return }
+                if next == nil { next = await model.interactions(for: meetingID) }
+                guard !Task.isCancelled else { return }
+                record = next
+                failed = next == nil
+                return
+            }
+            guard let attendance else { return }
             for await _ in model.changes() {
                 let next = await model.interactions(for: attendance.id)
                 guard !Task.isCancelled else { return }
                 guard let next else { failed = true; return }
                 record = next
                 guard model.items.first(where: { $0.id == attendance.id })?.live == true else { return }
+            }
+        }
+    }
+
+    private func matches(_ interaction: MbotAttendances.Interaction) -> Bool {
+        (!fallback || interaction.responder?.fallback == true)
+            && (responder.isEmpty || responder == interaction.responder?.name)
+            && (tool.isEmpty || interaction.steps.contains(where: includes))
+    }
+
+    private func includes(_ step: MbotAttendances.Step) -> Bool { tool.isEmpty || step.tool == tool }
+
+    @ViewBuilder private func filters(_ record: MbotAttendances.InteractionRecord) -> some View {
+        let names = Set(record.interactions.compactMap { $0.responder?.name }).sorted()
+        let steps = record.other + record.interactions.flatMap(\.steps) + record.tasks.flatMap(\.steps)
+        let tools = Set(steps.map(\.tool)).sorted()
+        if !tools.isEmpty || !names.isEmpty {
+            HStack {
+                if !names.isEmpty {
+                    Picker("All responders", selection: $responder) {
+                        Text("All responders").tag("")
+                        ForEach(names, id: \.self) { Text(verbatim: $0).tag($0) }
+                    }.labelsHidden()
+                }
+                Picker("All tools", selection: $tool) {
+                    Text("All tools").tag("")
+                    ForEach(tools, id: \.self) { Text(verbatim: $0).tag($0) }
+                }.labelsHidden()
+                if !names.isEmpty { Toggle("Fallback only", isOn: $fallback).toggleStyle(.checkbox) }
             }
         }
     }
@@ -463,14 +515,19 @@ struct MbotInteractions: View {
         }
     }
 
-    private func steps(_ steps: [MbotAttendances.Step]) -> some View {
+    private func steps(_ steps: [MbotAttendances.Step], privateActivity: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            ForEach(steps) { step in
+            ForEach(steps.filter(includes)) { step in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let date = step.date {
                         Text(date.formatted(date: .omitted, time: .standard)).monospacedDigit().foregroundStyle(Palette.secondary)
                     }
-                    Text(verbatim: step.summary)
+                    if privateActivity && ["transcript_read", "decisions_list", "artifact_get"].contains(step.tool) {
+                        Text("Private read").foregroundStyle(Palette.secondary)
+                    }
+                    Text(verbatim: step.summary).textSelection(.enabled)
+                    if let link = step.link { Link("Open result", destination: link) }
+                    if let duration = step.durationMs { Text(verbatim: Self.seconds(duration)).foregroundStyle(Palette.secondary) }
                     Text(verbatim: step.by ?? "").foregroundStyle(Palette.secondary)
                     if step.outcome == "error" {
                         Text(verbatim: step.error ?? "error").foregroundStyle(.red)

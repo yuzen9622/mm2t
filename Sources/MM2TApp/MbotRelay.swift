@@ -645,7 +645,8 @@ extension AppController {
 
     public struct FollowUp: Decodable, Identifiable, Sendable {
         public let taskId: String
-        public let attendanceId: String
+        public let attendanceId: String?
+        public let meetingId: String?
         public let instructions: String
         public let status: String
         public let result: String?
@@ -820,6 +821,18 @@ extension AppController {
     }
 
     public struct Step: Decodable, Identifiable, Sendable {
+        public struct Results: Decodable, Sendable {
+            public let url: String?
+            public let shareUrl: String?
+            public let operationId: String?
+        }
+        public let resultIds: Results?
+        public let durationMs: Double?
+        public var link: URL? {
+            guard let raw = resultIds?.url ?? resultIds?.shareUrl, let url = URL(string: raw),
+                  ["https","http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+            return url
+        }
         public let tool: String
         public let summary: String
         public let outcome: String
@@ -843,6 +856,10 @@ extension AppController {
 
     nonisolated static func date(_ value: String) -> Date? {
         (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(value, strategy: .iso8601))
+    }
+
+    public func recordingInteractions(for id: String) async -> InteractionRecord? {
+        await call("GET", ["mbot", "meetings", id, "interactions"], nil)
     }
 
     public func interactions(for id: String) async -> InteractionRecord? {

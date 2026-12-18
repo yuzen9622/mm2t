@@ -10,6 +10,7 @@ struct MeetingDetailView: View {
     let todoKey: String?
     let utterance: UtteranceID?
     let playbackOffset: TimeInterval?
+    @State private var showInteractions = false
     @State private var openedAtUtterance = false
     @State private var model: MeetingDetailModel
     @State private var confirmReseparate = false
@@ -69,6 +70,9 @@ struct MeetingDetailView: View {
                             .disabled(!model.canEditSpeakers || model.presentation?.cleaned?.isEmpty != false)
                     }
                 }
+                if app.collabAccount?.user != nil {
+                    PillButton("Interaction record") { showInteractions.toggle() }
+                }
                 ExportMenu(model: model)
                 IconButton("Speakers", icon: "users", isOn: showSpeakers) { showSpeakers.toggle() }
             }
@@ -114,6 +118,17 @@ struct MeetingDetailView: View {
             .motion(Motion.page, value: showSpeakers)
             .onGeometryChange(for: Bool.self) { $0.size.width < 700 } action: { narrow in
                 if narrow { showSpeakers = false }
+            }
+            .sheet(isPresented: $showInteractions) {
+                if let reader = app.makeMbotAttendances() {
+                    VStack(alignment: .trailing) {
+                        ScrollView {
+                            MbotInteractions(model: reader, meetingID: model.id.description.lowercased(), startsExpanded: true)
+                        }
+                        Button("Done") { showInteractions = false }.keyboardShortcut(.cancelAction)
+                    }
+                    .padding(20).frame(width: 660, height: 510)
+                }
             }
         }
         .overlay(alignment: .bottom) {
