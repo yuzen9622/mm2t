@@ -10,6 +10,7 @@ struct MbotMeetingsSection: View {
     let model: MbotAttendances
     @State private var calendars = false
     @State private var consent = false
+    @State private var selectedSeries: MbotPlanner.Meeting?
     @State private var recentlyEnded: MbotAttendances.Attendance?
     @State private var detectionSettings = false
     @State private var expanded = false
@@ -87,6 +88,10 @@ struct MbotMeetingsSection: View {
                         else { consent = true }
                     })).toggleStyle(SwitchStyle())
                 }
+                if planner.hasSelectedSeries {
+                    Button("Stop auto-joining all selected series") { planner.stopSelectedSeries() }
+                        .buttonStyle(.link).font(Typo.caption)
+                }
                 if !live.isEmpty { records(live) }
                 if planner.failed {
                     Text("Some calendars couldn’t be refreshed.").foregroundStyle(Palette.danger)
@@ -114,6 +119,16 @@ struct MbotMeetingsSection: View {
             }
         }
         .font(Typo.body)
+        .alert("Auto-join this series?", isPresented: Binding(
+            get: { selectedSeries != nil }, set: { if !$0 { selectedSeries = nil } }
+        ), presenting: selectedSeries) { meeting in
+            Button("Allow auto-join") { planner.setSeriesAutoJoin(true, for: meeting) }
+            Button("Keep manual", role: .cancel) {}
+        } message: { meeting in
+            Text(verbatim: meeting.title.isEmpty ? meeting.platform : meeting.title)
+                + Text(verbatim: "\n")
+                + Text("While mm2t is running, Mbot will join future meetings in this series that you host or accept. It records audio, captions and chat. Get everyone’s consent first.")
+        }
         .alert("Allow Mbot to join automatically?", isPresented: $consent) {
             Button("Allow auto-join") { planner.setAutoJoin(true) }
             Button("Keep manual", role: .cancel) { planner.setAutoJoin(false) }
@@ -170,6 +185,16 @@ struct MbotMeetingsSection: View {
                         } else if let date = meeting.start {
                             Text(verbatim: meeting.platform + " · " + date.formatted(date: .abbreviated, time: .shortened))
                                 .font(Typo.caption).foregroundStyle(Palette.secondary)
+                        }
+                        if meeting.canChooseSeries && !planner.autoJoin {
+                            if planner.joinsSeries(meeting) {
+                                Button("Stop auto-joining this series") {
+                                    planner.setSeriesAutoJoin(false, for: meeting)
+                                }.buttonStyle(.link).font(Typo.caption)
+                            } else {
+                                Button("Auto-join this series") { selectedSeries = meeting }
+                                    .buttonStyle(.link).font(Typo.caption)
+                            }
                         }
                     }
                     Spacer()

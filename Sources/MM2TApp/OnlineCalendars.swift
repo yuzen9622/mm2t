@@ -221,7 +221,8 @@ enum GoogleCalendarAPI {
                 calendar: "", link: (item.hangoutLink ?? video).flatMap(URL.init(string:))
                     ?? MeetingLink.find(in: [item.location, item.description].compactMap { $0 }),
                 source: .google, uid: item.iCalUID,
-                accepted: item.organizer?.isSelf == true || item.attendees?.first(where: { $0.isSelf == true })?.responseStatus == "accepted")
+                accepted: item.organizer?.isSelf == true || item.attendees?.first(where: { $0.isSelf == true })?.responseStatus == "accepted",
+                seriesID: item.recurringEventId, originalStart: item.originalStartTime?.dateTime.flatMap(internetDate))
         }
         return (events, list.nextPageToken)
     }
@@ -238,6 +239,8 @@ enum GoogleCalendarAPI {
         let description: String?
         let location: String?
         let iCalUID: String?
+        let recurringEventId: String?
+        let originalStartTime: When?
         let start: When?
         let end: When?
         let hangoutLink: String?
@@ -279,7 +282,7 @@ enum GraphCalendarAPI {
             URLQueryItem(name: "startDateTime", value: rfc3339(start)),
             URLQueryItem(name: "endDateTime", value: rfc3339(end)),
             URLQueryItem(name: "$top", value: "100"),
-            URLQueryItem(name: "$select", value: "id,subject,start,end,isAllDay,isCancelled,onlineMeeting,location,bodyPreview,iCalUId,responseStatus"),
+            URLQueryItem(name: "$select", value: "id,subject,start,end,isAllDay,isCancelled,onlineMeeting,location,bodyPreview,iCalUId,responseStatus,seriesMasterId,originalStart"),
         ]
         return components.url!
     }
@@ -305,7 +308,8 @@ enum GraphCalendarAPI {
                 calendar: "", link: item.onlineMeeting?.joinUrl.flatMap(URL.init(string:))
                     ?? MeetingLink.find(in: [item.location?.displayName, item.bodyPreview].compactMap { $0 }),
                 source: .microsoft, uid: item.iCalUId,
-                accepted: ["organizer", "accepted"].contains(item.responseStatus?.response ?? ""))
+                accepted: ["organizer", "accepted"].contains(item.responseStatus?.response ?? ""),
+                seriesID: item.seriesMasterId, originalStart: item.originalStart.flatMap(internetDate))
         }
         return (events, list.nextLink.flatMap(URL.init(string:)))
     }
@@ -335,6 +339,8 @@ enum GraphCalendarAPI {
         let location: Location?
         let bodyPreview: String?
         let iCalUId: String?
+        let seriesMasterId: String?
+        let originalStart: String?
         let responseStatus: Response?
     }
 

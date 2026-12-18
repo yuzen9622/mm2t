@@ -13,10 +13,13 @@ import Observation
         public let end: Date?
         public let key: String
         let confirmed: Bool
+        fileprivate var seriesKey: String?
+        fileprivate var occurrenceKey: String?
+        public var canChooseSeries: Bool { seriesKey != nil }
         public var id: String { key + ":" + String(Int(start?.timeIntervalSince1970 ?? 0)) }
         public var platform: String { key.hasPrefix("meet:") ? "Google Meet" : "Microsoft Teams" }
         public func requestID() -> String {
-            "calendar-" + SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+            "calendar-" + MbotPlanner.digest(occurrenceKey ?? id)
         }
     }
 
@@ -45,6 +48,8 @@ import Observation
     public private(set) var loading = false
     public private(set) var failed = false
     public private(set) var autoJoin = false
+    private var seriesGrants: [String: Date] = [:]
+    public var hasSelectedSeries: Bool { !seriesGrants.isEmpty }
     public private(set) var hasChosen = false
     public private(set) var browser: Meeting?
     public private(set) var automaticError: String?
@@ -233,6 +238,38 @@ import Observation
 
     private func preference(_ user: String) -> String { "mbot.autoJoin.v1." + user }
 
+    private nonisolated static func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func joinsSeries(_ meeting: Meeting) -> Bool {
+        meeting.seriesKey.flatMap { seriesGrants[$0] } != nil
+    }
+
+    public func setSeriesAutoJoin(_ enabled: Bool, for meeting: Meeting) {
+        guard let user = ownerID, user == owner(), !autoJoin, let key = meeting.seriesKey,
+              meetings.contains(where: { $0.id == meeting.id && $0.seriesKey == key }) else { return }
+        if enabled { seriesGrants[key] = now() }
+        else { seriesGrants.removeValue(forKey: key) }
+        saveSeries(user)
+    }
+
+    public func stopSelectedSeries() {
+        guard let user = ownerID, user == owner() else { return }
+        seriesGrants.removeAll()
+        saveSeries(user)
+    }
+
+    private func saveSeries(_ user: String) {
+        defaults.set(seriesGrants, forKey: preference(user) + ".series")
+        defaults.set(true, forKey: preference(user) + ".chosen")
+        hasChosen = true
+        generation += 1
+        loading = false
+        automaticError = nil
+        startLoop()
+    }
+
     func accountChanged() {
         if let ownerID, ownerID == owner() { return }
         generation += 1
@@ -250,6 +287,7 @@ import Observation
         automaticError = nil
         loading = false
         autoJoin = ownerID.map { defaults.object(forKey: preference($0)) != nil } ?? false
+        seriesGrants = ownerID.flatMap { defaults.dictionary(forKey: preference($0) + ".series") as? [String: Date] } ?? [:]
         hasChosen = ownerID.map { defaults.bool(forKey: preference($0) + ".chosen") } ?? false
         startLoop()
     }
@@ -263,6 +301,8 @@ import Observation
         defaults.set(true, forKey: preference(user) + ".chosen")
         automaticError = nil
         if enabled {
+            seriesGrants.removeAll()
+            defaults.removeObject(forKey: preference(user) + ".series")
             defaults.set(connected.map(\.rawValue), forKey: preference(user))
             defaults.set(now(), forKey: preference(user) + ".since")
         } else {
@@ -274,7 +314,7 @@ import Observation
 
     private func startLoop() {
         loop?.cancel()
-        guard autoJoin else { return }
+        guard autoJoin || hasSelectedSeries else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard self != nil else { return }
@@ -303,10 +343,17 @@ import Observation
                 guard await source.status() == .connected else { available.remove(source.kind); continue }
                 for event in events where !event.isAllDay && event.start < until && event.end > date && event.start < event.end {
                     guard let url = event.link, let key = Self.key(url) else { continue }
+                    let series = event.seriesID.flatMap { id in
+                        event.accepted && !id.isEmpty ? Self.digest(source.kind.rawValue + ":" + id) : nil
+                    }
+                    let grant = series.flatMap { seriesGrants[$0] }
+                    // Keep one occurrence identity even after a move or a replacement Meet URL.
+                    let original = event.originalStart.map { String(Int($0.timeIntervalSince1970)) } ?? event.id
                     let meeting = Meeting(title: event.title, url: url, start: event.start, end: event.end, key: key,
-                                          confirmed: event.accepted && permitted.contains(source.kind.rawValue))
+                                          confirmed: event.accepted && (permitted.contains(source.kind.rawValue) || grant != nil),
+                                          seriesKey: series, occurrenceKey: series.map { $0 + ":" + original })
                     if let index = result.firstIndex(where: { $0.id == meeting.id }) {
-                        if meeting.confirmed { result[index] = meeting }
+                        if meeting.confirmed || (!result[index].confirmed && meeting.canChooseSeries) { result[index] = meeting }
                     } else { result.append(meeting) }
                 }
             } catch { problem = true }
@@ -315,17 +362,18 @@ import Observation
         meetings = result.sorted { ($0.start ?? date, $0.title) < ($1.start ?? date, $1.title) }
         connected = available
         failed = problem
-        guard autoJoin, let since = defaults.object(forKey: preference(user) + ".since") as? Date else { return }
+        let globalSince = autoJoin ? defaults.object(forKey: preference(user) + ".since") as? Date : nil
         for meeting in meetings where meeting.confirmed {
             guard revision == generation, user == owner(), !Task.isCancelled else { return }
-            guard let start = meeting.start, let end = meeting.end, start >= since, start <= now(), end > now(),
+            guard let since = globalSince ?? meeting.seriesKey.flatMap({ seriesGrants[$0] }),
+                  let start = meeting.start, let end = meeting.end, start >= since, start <= now(), end > now(),
                   now().timeIntervalSince(start) < 300 else { continue }
             let key = preference(user) + ".handled"
             var handled = defaults.stringArray(forKey: key) ?? []
             let request = meeting.requestID()
             guard !handled.contains(request), let model = makeModel() else { continue }
             await model.refresh()
-            guard revision == generation, autoJoin, user == owner(), !Task.isCancelled, end > now(),
+            guard revision == generation, user == owner(), !Task.isCancelled, end > now(),
                   now().timeIntervalSince(start) < 300 else { return }
             guard model.error == nil else { automaticError = model.error; continue }
             let exists = model.items.contains { item in

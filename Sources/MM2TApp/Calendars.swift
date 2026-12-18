@@ -55,9 +55,12 @@ public struct CalendarEvent: Hashable, Sendable, Identifiable {
     public let uid: String?
     /// Only an accepted invitation or the organizer’s own event is eligible for automatic attendance.
     public let accepted: Bool
+    public let seriesID: String?
+    public let originalStart: Date?
 
     public init(id: String, title: String, start: Date, end: Date, isAllDay: Bool, calendar: String, link: URL?,
-                source: CalendarSourceKind, uid: String? = nil, accepted: Bool = false) {
+                source: CalendarSourceKind, uid: String? = nil, accepted: Bool = false,
+                seriesID: String? = nil, originalStart: Date? = nil) {
         self.id = id
         self.title = title
         self.start = start
@@ -68,11 +71,13 @@ public struct CalendarEvent: Hashable, Sendable, Identifiable {
         self.source = source
         self.uid = uid
         self.accepted = accepted
+        self.seriesID = seriesID
+        self.originalStart = originalStart
     }
 
     func with(link: URL?) -> CalendarEvent {
         CalendarEvent(id: id, title: title, start: start, end: end, isAllDay: isAllDay, calendar: calendar, link: link,
-                      source: source, uid: uid, accepted: accepted)
+                      source: source, uid: uid, accepted: accepted, seriesID: seriesID, originalStart: originalStart)
     }
 }
 
@@ -180,7 +185,10 @@ public final class SystemCalendar: CalendarSource, @unchecked Sendable {
                 isAllDay: event.isAllDay, calendar: event.calendar?.title ?? "",
                 link: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes].compactMap { $0 }),
                 source: .apple, uid: event.calendarItemExternalIdentifier,
-                accepted: event.organizer?.isCurrentUser == true || me?.participantStatus == .accepted)
+                accepted: event.organizer?.isCurrentUser == true || me?.participantStatus == .accepted,
+                seriesID: event.hasRecurrenceRules || event.isDetached
+                    ? event.calendar.map { $0.calendarIdentifier + "/" + (event.calendarItemExternalIdentifier ?? event.calendarItemIdentifier) } : nil,
+                originalStart: event.occurrenceDate)
         }
     }
 }
