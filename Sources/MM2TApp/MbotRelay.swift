@@ -20,6 +20,7 @@ extension CollabService: MbotHTTP {}
 /// A command an agent queued for this Mac, as the backend hands it over.
 package struct MacCommand: Decodable, Sendable, Equatable {
     package struct Args: Decodable, Sendable, Equatable {
+        package var operationId: String?
         package var filename: String?
         package var parts: Int?
         package var title: String?
@@ -30,6 +31,7 @@ package struct MacCommand: Decodable, Sendable, Equatable {
         package var term: String?
         package var scope: String?
         package var utteranceId: String?
+        package var expectedVersion: String?
         package var from: String?
         package var to: String?
         package var text: String?
@@ -48,7 +50,7 @@ package struct MacCommand: Decodable, Sendable, Equatable {
 
 /// A JSON value for results the Mac reports back.
 package enum MacValue: Encodable, Sendable, Equatable {
-    case string(String), int(Int), bool(Bool)
+    case string(String), int(Int), bool(Bool), seconds(Double), list([MacValue]), object([String: MacValue])
 
     package func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
@@ -56,6 +58,9 @@ package enum MacValue: Encodable, Sendable, Equatable {
         case .string(let value): try container.encode(value)
         case .int(let value): try container.encode(value)
         case .bool(let value): try container.encode(value)
+        case .seconds(let value): try container.encode(value)
+        case .list(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
         }
     }
 }
@@ -70,6 +75,7 @@ package struct MacRefusal: Error, Equatable {
 
 /// What this Mac does for each command. AppController wires the real capture, library and settings.
 @MainActor package struct MacCommandHandlers {
+    package var correction: ((MacCommand, MeetingID) async throws -> MacResult)?
     package var importRoot: URL = FileManager.default.temporaryDirectory
     package var recordingImport: (URL, MeetingID) async throws -> MacResult = { _, _ in throw MacRefusal("unsupported_command") }
     package var importStatus: (MeetingID) async throws -> MacResult = { _ in throw MacRefusal("unsupported_command") }
@@ -284,11 +290,16 @@ package struct MacRefusal: Error, Equatable {
             guard let speaker = args.speaker, let person = args.person?.trimmingCharacters(in: .whitespacesAndNewlines), !person.isEmpty
             else { throw MacRefusal("invalid_request") }
             return try await handlers.speakerLearnVoice(meeting, SpeakerID(speaker), person)
+        case "transcript_correction_undo":
+            guard let correction = handlers.correction else { throw MacRefusal("unsupported_command") }
+            return try await correction(command, granted(args))
         case "transcript_correct":
             let meeting = try granted(args)
             guard let from = args.from, !from.isEmpty, let to = args.to else { throw MacRefusal("invalid_request") }
             let utterance = args.scope == "utterance" ? args.utteranceId.map(UtteranceID.init) : nil
             if args.scope == "utterance", utterance == nil { throw MacRefusal("invalid_request") }
+            if let correction = handlers.correction { return try await correction(command, meeting) }
+            guard args.expectedVersion == nil else { throw MacRefusal("unsupported_command") }
             return try await handlers.transcriptCorrect(meeting, utterance, from, to)
         case "action_item_create":
             let meeting = try granted(args)
@@ -331,6 +342,7 @@ package struct MacRefusal: Error, Equatable {
     private static func code(for error: Error) -> String {
         switch error {
         case LibraryError.unknownMeeting: "not_found"
+        case TranscriptRevision.Conflict.stale: "source_changed"
         case SpeakerEditError.meetingIsProcessing, TranscriptEditError.meetingIsProcessing: "transcript_pending"
         case SpeakerEditError.unknownSpeaker, TranscriptEditError.unknownUtterance: "unknown_speaker_or_line"
         case SpeakerEditError.cannotEditMe: "cannot_edit_me"
@@ -353,6 +365,25 @@ extension AppController {
             ["recording": .bool(capture.state.isCapturing), "state": .string(String(describing: capture.state))]
         }
         let handlers = MacCommandHandlers(
+            correction: { command, id in
+                let original = try await library.meeting(id)
+                let edit = try await library.correctFromAgent(id, commandID: command.commandId,
+                    undo: command.kind == "transcript_correction_undo" ? command.args.operationId : nil,
+                    utterance: command.args.scope == "utterance" ? command.args.utteranceId.map(UtteranceID.init) : nil,
+                    from: command.args.from, to: command.args.to, expectedVersion: command.args.expectedVersion)
+                guard let edit else { throw MacRefusal(command.kind == "transcript_correct" ? "text_not_found" : "not_found") }
+                let corrected = try await library.meeting(id)
+                if original == corrected {
+                    return ["meetingId": .string(id.description), "operationId": .string(command.commandId),
+                            "changedUtterances": .int(0), "replayed": .bool(true)]
+                }
+                todos.carryActionItemState(from: original, to: corrected)
+                queue.meetingDidChange()
+                let ids = MacValue.list(edit.ids.map { .string($0.rawValue) })
+                return ["meetingId": .string(id.description), "operationId": .string(command.commandId),
+                        "changedUtterances": .int(edit.ids.count), command.kind == "transcript_correct" ? "changedIds" : "restored": ids,
+                        "conflicts": .list(edit.conflicts.map { .string($0.rawValue) })]
+            },
             importRoot: paths.root.appending(path: "Imports"),
             recordingImport: { [weak self] file, id in
                 guard let self else { throw MacRefusal("mac_offline") }

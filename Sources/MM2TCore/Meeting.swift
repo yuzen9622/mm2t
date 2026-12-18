@@ -79,6 +79,9 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         kind == .summary ? summaryMarkdown : perPersonMarkdown
     }
 
+    // Saved with the document so a crash cannot separate a correction from its undo data.
+    var importedTaskIDs: Set<UUID>?
+    var agentEdits: [String: AgentEdit]?
     public internal(set) var outputs = LLMOutputs()
     public internal(set) var status: ProcessingStatus = .pending(next: .transcribe)
     public internal(set) var deferredAIStep: ProcessingStep?
@@ -95,7 +98,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         case id, room, metadata, audio, highlights, speakers, mergedSpeakers, remoteSegments, separatedTrack
         case sharedAudioRanges
         case pendingPlaybackWords, micSegments, attribution, transcription, utterances, suggestions, translation
-        case summaryMarkdown, perPersonMarkdown, outputs, status, deferredAIStep
+        case summaryMarkdown, perPersonMarkdown, outputs, status, deferredAIStep, agentEdits, importedTaskIDs
         case backgroundSpeakers, backgroundUtterances, pendingBackgroundSpeakerIDs, deletedSpeakerRanges, deletedSpeakerSharedRanges
     }
 
@@ -125,6 +128,8 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
         translation = try box.decodeIfPresent(TranscriptTranslation.self, forKey: .translation)
         summaryMarkdown = try box.decodeIfPresent(String.self, forKey: .summaryMarkdown)
         perPersonMarkdown = try box.decodeIfPresent(String.self, forKey: .perPersonMarkdown)
+        importedTaskIDs = try box.decodeIfPresent(Set<UUID>.self, forKey: .importedTaskIDs)
+        agentEdits = try box.decodeIfPresent([String: AgentEdit].self, forKey: .agentEdits)
         outputs = try box.decode(LLMOutputs.self, forKey: .outputs)
         status = try box.decode(ProcessingStatus.self, forKey: .status)
         deferredAIStep = try box.decodeIfPresent(ProcessingStep.self, forKey: .deferredAIStep)
@@ -181,6 +186,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
 
     package func cloudDocument(names: [PersonID: String]) -> Self {
         var copy = self
+        copy.agentEdits = nil
         for index in copy.speakers.indices {
             Self.removeVoiceprints(from: &copy.speakers[index], names: names)
         }
@@ -199,6 +205,7 @@ public struct Meeting: Codable, Hashable, Sendable, Identifiable {
     }
 
     mutating func preserveLocalAudioAndVoiceprints(from local: Self) {
+        agentEdits = local.agentEdits
         audio = local.audio
         let priors = local.speakers + local.backgroundSpeakers
         let merged = Dictionary(grouping: priors, by: { resolve($0.id) })
