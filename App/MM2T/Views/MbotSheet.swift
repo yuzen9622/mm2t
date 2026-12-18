@@ -522,7 +522,7 @@ struct MbotInteractions: View {
                     if let date = step.date {
                         Text(date.formatted(date: .omitted, time: .standard)).monospacedDigit().foregroundStyle(Palette.secondary)
                     }
-                    if privateActivity && ["transcript_read", "decisions_list", "artifact_get"].contains(step.tool) {
+                    if privateActivity && ["transcript_read", "decisions_list", "room_read"].contains(step.tool) {
                         Text("Private read").foregroundStyle(Palette.secondary)
                     }
                     Text(verbatim: step.summary).textSelection(.enabled)
