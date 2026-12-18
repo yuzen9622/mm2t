@@ -37,6 +37,22 @@ import Testing
         #expect(!renamed.suggestions.items.contains { $0.speaker == SpeakerID("r3") })
     }
 
+    @Test func aOneMeetingLabelLeavesEveryVoiceprintAsItWas() async throws {
+        let world = try await World()
+        let meeting = try await world.processed()
+        // Bob learns this meeting's samples first, as a named speaker would have.
+        _ = try await world.editing.rename(SpeakerID("r3"), in: meeting.id, to: .existing(world.bobID))
+        let before = await world.voiceprints.allPersons()
+
+        let relabelled = try await world.editing.rename(SpeakerID("r3"), in: meeting.id, to: .newPerson(name: "王經理"),
+                                                        learn: false, keepVoiceprints: true)
+
+        let after = await world.voiceprints.allPersons()
+        #expect(relabelled.speaker(SpeakerID("r3"))?.person == after.first { $0.name == "王經理" }?.id)
+        #expect(after.first { $0.id == world.bobID }?.embeddings == before.first { $0.id == world.bobID }?.embeddings)
+        #expect(after.first { $0.name == "王經理" }?.embeddings.isEmpty == true)
+    }
+
     @Test func acceptingSuggestionsNamesTheSpeaker() async throws {
         let world = try await World()
         let meeting = try await world.processed()

@@ -8,12 +8,16 @@ extension Meeting {
         let translation = currentTranslation
         let positions = Dictionary(utterances.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        func fragmentPosition(_ paragraph: CleanedTranscript.Paragraph) -> Int? {
+        func fragmentPosition(_ paragraph: CleanedTranscript.Paragraph, at paragraphIndex: Int) -> Int? {
             guard paragraph.sources.count == 1, let source = paragraph.sources.first,
                   let index = positions[source], utterances[index].speaker == paragraph.speaker,
                   !paragraph.text.isEmpty, paragraph.text.count <= 45,
                   !paragraph.text.contains(where: \.isNewline),
                   paragraph.text.firstMatch(of: /^\s*(?:[-*•#>]|\d+[.)])\s/) == nil else { return nil }
+            // A translated specification must stay aligned with its own source. Joining it to a
+            // neighboring statement also makes the individual units ambiguous on the next edit.
+            if let rendering = translation?.paragraphs[paragraphIndex],
+               rendering.firstMatch(of: /[0-9]\s*(?:km|cm|mm|μm|nm|m|kg|mg|g)\b/) != nil { return nil }
             return index
         }
 
@@ -22,7 +26,7 @@ extension Meeting {
         var length = 0
         var previous: Int?
         for (index, paragraph) in paragraphs.enumerated() {
-            let position = fragmentPosition(paragraph)
+            let position = fragmentPosition(paragraph, at: index)
             // Keep a reading paragraph within about two lines, with at most a short pause.
             if let position, let previous, position == previous + 1,
                paragraph.speaker == paragraphs[index - 1].speaker,

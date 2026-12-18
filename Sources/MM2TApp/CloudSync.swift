@@ -22,6 +22,7 @@ extension CollabService: CloudSyncHTTP {}
         var version: Int?
         var editedAt: Date?
         var syncedHash: String?
+        var readyHash: String?
         var downloadedHash: String?
         var candidate: Candidate?
         var remoteFolder: UUID?
@@ -69,6 +70,7 @@ extension CollabService: CloudSyncHTTP {}
         var folderStamps: [String: Stamp]?
         var detachedFolders: Set<UUID>?
         var pendingPulls: [String: MeetingChange]?
+        var agentMeetings: Set<String>?
     }
     private struct FolderChange: Decodable {
         let id: UUID
@@ -230,6 +232,15 @@ extension CollabService: CloudSyncHTTP {}
     }
 
     func accountChanged() { trigger() }
+
+    // The relay only signals a change. The normal pull validates and advances the persisted cursor.
+    @ObservationIgnored private var lastSignal: (generation: Int, cursor: Int64)?
+    func remoteChanges(through cursor: Int64, owner: String) {
+        guard owner == state.owner, owner == access()?.owner, cursor > state.cursor else { return }
+        if let lastSignal, lastSignal.generation == accountGeneration, lastSignal.cursor >= cursor { return }
+        lastSignal = (accountGeneration, cursor)
+        trigger()
+    }
 
     private struct ActiveAccount: Codable { let owner: String? }
 
@@ -397,10 +408,25 @@ extension CollabService: CloudSyncHTTP {}
         storeLocalChange()
     }
 
+    /// Keep track only of IDs already known to this account's agent service. The meeting
+    /// itself can stay local while its interaction history needs deletion on the server.
+    func noteAgentActivity(_ id: MeetingID, owner: String) {
+        guard owner == state.owner, owner == access()?.owner, state.agentMeetings?.contains(id.description) != true else { return }
+        if state.agentMeetings == nil { state.agentMeetings = [] }
+        state.agentMeetings?.insert(id.description)
+        do { try save() } catch { report(.network) }
+    }
+
     private func meetingChanged(_ id: MeetingID, deleted: Bool) {
         guard prepareAccount() else { return }
         let key = id.description
-        if deleted, isCloud(folders.folder(of: id)) || state.meetings[key]?.removal == .moved {
+        if deleted, state.agentMeetings?.remove(key) != nil {
+            var record = state.meetings[key] ?? Record()
+            record.mayExistRemotely = true
+            state.meetings[key] = record
+            markRemoval(id, reason: .deleted, at: now())
+            storeLocalChange()
+        } else if deleted, isCloud(folders.folder(of: id)) || state.meetings[key]?.removal == .moved {
             markRemoval(id, reason: .deleted, at: now())
             storeLocalChange()
         } else if !deleted, isCloud(folders.folder(of: id)) {
@@ -534,6 +560,20 @@ extension CollabService: CloudSyncHTTP {}
         try save()
     }
 
+    private func notifyReady(_ key: String, owner: String) async throws {
+        guard let service = http as? any MbotHTTP, let current = state.meetings[key],
+              current.state == .synced, let hash = current.syncedHash, current.readyHash != hash else { return }
+        let body = try JSONEncoder().encode(["revision": hash])
+        let result = try await service.mbotRequest("POST", path: ["mac", "meetings", key, "transcript-ready"],
+                                                   query: [], body: body, owner: owner)
+        try validate(owner)
+        try check(result)
+        if state.meetings[key]?.syncedHash == hash {
+            state.meetings[key]?.readyHash = hash
+            try save()
+        }
+    }
+
     private func push(_ id: MeetingID, folder: UUID, owner: String, names: [PersonID: String]) async throws {
         let local = try await library.indexRecord(id)
         try validate(owner)
@@ -549,6 +589,7 @@ extension CollabService: CloudSyncHTTP {}
                 state.meetings[key]?.candidate = nil
                 try save()
             }
+            try await notifyReady(key, owner: owner)
             return
         }
         if previous.state == .tooLarge && previous.candidate == candidate {
@@ -595,6 +636,7 @@ extension CollabService: CloudSyncHTTP {}
         default: try check(response)
         }
         try save()
+        if response.1 == 200 { try await notifyReady(key, owner: owner) }
     }
 
     private func pull(_ owner: String, names: [PersonID: String]) async throws {

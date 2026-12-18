@@ -66,6 +66,7 @@ public final class AppController {
     public let meetings: MeetingListModel
     public let people: VoiceprintsModel
     public let dashboard: DashboardModel
+    public let mbotPlanner: MbotPlanner
     public let todoStatus: TodoStatus
     public let assistantConversations: AssistantConversations
     public let assistantPreferences: AssistantPreferences
@@ -91,15 +92,20 @@ public final class AppController {
     public private(set) var voiceprintUpdate: VoiceprintUpdate?
     public private(set) var recoveryFailures: [URL: String] = [:]
 
-    @ObservationIgnored private let pipelineSetup: PipelineSetup
+    @ObservationIgnored let pipelineSetup: PipelineSetup
     @ObservationIgnored private let migrateVoiceprints: @Sendable (_ progress: @escaping @Sendable (Int, Int) async -> Void) async -> Void
     private nonisolated static let logger = Logger(subsystem: "dev.mm2t.app", category: "Voiceprints")
     private nonisolated static let captionLogger = Logger(subsystem: "dev.mm2t.app", category: "Captions")
     @ObservationIgnored private var monitor: SystemSignalMonitor?
     @ObservationIgnored private var watchMeetings = false
+    @ObservationIgnored private var registerHotkeys = true
     @ObservationIgnored private var hotkey: GlobalHotkeyMonitor?
     @ObservationIgnored private var voiceHotkey: GlobalHotkeyMonitor?
     @ObservationIgnored private let recordingTitle: String
+    /// Runs agents' commands for this Mac while an account is signed in.
+    @ObservationIgnored private let relayDefaults: UserDefaults
+    public let mbotIdentities = MbotIdentities()
+    @ObservationIgnored private var mbotRelay: MbotRelay?
     /// Set while the shortcut field in Settings is listening, so pressing the current shortcut
     /// there to replace it does not also start or stop a recording.
     public var suspendsRecordShortcut: Bool {
@@ -120,6 +126,19 @@ public final class AppController {
             chat.askPrivately { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
                 try pipelineSetup.buildLLM(settings.settings, accountURL: url)
             }
+        }
+    }
+
+    /// A private assistant for a meeting Mbot is in, answering from what Mbot heard and read there.
+    public func makeMbotAssistant(context: @escaping () -> String) -> LiveAssistant {
+        let chat = LiveAssistant()
+        chat.context = context
+        return chat
+    }
+
+    public func askMbotAssistant(_ chat: LiveAssistant) {
+        chat.askPrivately { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
+            try pipelineSetup.buildLLM(settings.settings, accountURL: url)
         }
     }
 
@@ -160,6 +179,7 @@ public final class AppController {
         assistantConversations = AssistantConversations(directory: paths.assistantConversations)
         assistantPreferences = AssistantPreferences(file: paths.assistantPreferences)
         self.recordingTitle = recordingTitle
+        relayDefaults = defaults
         let settings = SettingsStore(defaults: defaults, machine: machine, installedBreeze: offlineInstallers[.transcription]?.isDownloaded)
         let library = MeetingLibrary(root: paths.meetings)
         let voiceprints = try VoiceprintStore(fileURL: paths.voiceprints)
@@ -168,6 +188,10 @@ public final class AppController {
                           pendingEndsFile: paths.root.appending(path: "collaboration-pending-ends.json"), session: collabSession)
         }
         collabAccount = account
+        mbotPlanner = MbotPlanner(sources: calendars, defaults: defaults, owner: { account?.user?.id }, now: now) {
+            guard let account else { return nil }
+            return MbotAttendances(http: account.service, owner: { account.user?.id }, selection: { settings.settings.mbotSpeech(plan: account.plan?.name) })
+        }
         let accountURL = collabConfiguration?.apiURL
         let pipelineSetup = PipelineSetup(library: library, voiceprints: voiceprints, credentials: credentials, catalog: catalog,
                                           account: account?.service, includesSummaries: includesSummaries)
@@ -192,6 +216,12 @@ public final class AppController {
             },
             makeSpeakerPipeline: { pipelineSetup.speakerSeparationPipeline() },
             makeLLM: { try pipelineSetup.buildLLM(settings.settings, accountURL: accountURL) })
+        if let account {
+            queue.mbotSpeakers = { [weak account] id in
+                guard let account, let owner = account.user else { throw CollabError.notSignedIn }
+                return (try await account.mbotSpeakerTurns(id.description.lowercased(), owner: owner.id), owner.name)
+            }
+        }
         queue.onCompleted = { meeting in
             guard folders.claimRecording(meeting.id), !folders.folders.isEmpty, folders.revision(of: meeting.id) == nil else { return }
             Task {
@@ -307,6 +337,7 @@ public final class AppController {
                     }
                 }, whileValid: { await live.isConfigurationCurrent() })
             })
+        capture.suppressPrompt = mbotPlanner.isAttending
         setup = SetupModel(
             permissions: permissions, installer: installer, offlineInstallers: offlineInstallers,
             translationInstaller: translationInstaller,
@@ -448,9 +479,25 @@ public final class AppController {
     }
 
     /// Imports recordings a crash left behind, then starts watching for meetings.
-    public func launch(watchMeetings: Bool = true) async {
+    public func launch(watchMeetings: Bool = true, registerHotkeys: Bool = true) async {
+        if settings.settings.liveCaptions, settings.settings.hasCompletedOnboarding,
+           let diarizer = pipelineSetup.catalog.localSpeakerModels()?.diarizer as? NemotronDiarizer {
+            Task(priority: .utility) { await diarizer.prepareStreaming() }
+        }
         await cloudSync?.start()
         collabAccount?.observeSignIn()
+        if let account = collabAccount, mbotRelay == nil {
+            let relay = makeMbotRelay(account: account, title: recordingTitle, store: relayDefaults)
+            mbotRelay = relay
+            let previous = account.onUserChanged
+            account.onUserChanged = { [weak mbotPlanner] in
+                previous?()
+                relay.accountChanged()
+                mbotPlanner?.accountChanged()
+            }
+            mbotPlanner.accountChanged()
+            relay.accountChanged()
+        }
         Task(priority: .utility) {
             await prepareCaptionModel()
         }
@@ -475,6 +522,7 @@ public final class AppController {
         }
         reminders.start()
         widget?.start()
+        self.registerHotkeys = registerHotkeys
         self.watchMeetings = watchMeetings
         startMonitorIfReady()
     }
@@ -588,7 +636,13 @@ public final class AppController {
         onboarding.close()
     }
 
+    var importingMbot = Set<MeetingID>()
+
     public func importRecording(_ source: URL) async throws -> MeetingID {
+        try await importRecording(source, id: MeetingID())
+    }
+
+    func importRecording(_ source: URL, id: MeetingID) async throws -> MeetingID {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         let directory = paths.root.appending(path: "Imports").appending(path: UUID().uuidString)
@@ -597,7 +651,6 @@ public final class AppController {
         let recording = try await Task.detached(priority: .userInitiated) {
             try RecordingImport.decode(source, in: directory)
         }.value
-        let id = MeetingID()
         do {
             _ = try await library.create(recording, id: id)
         } catch {
@@ -630,15 +683,24 @@ public final class AppController {
             unlearn: { [settings] term in settings.settings.removeVocabulary(term) })
     }
 
+    public func checkOpenMbotCall(in browsers: [String]) {
+        guard monitor != nil, NSApp.isActive else { return }
+        mbotPlanner.checkOpenCall(in: browsers, activeTab: SystemSignalReader.activeTabURL)
+    }
+
     /// Meetings are not offered for recording until setup is done, and the record shortcut, like
     /// the record buttons, waits for the same.
     private func startMonitorIfReady() {
         guard watchMeetings, monitor == nil, !needsOnboarding else { return }
         let monitor = SystemSignalMonitor()
         monitor.start { [weak self] signals, _ in
-            Task { await self?.capture.handle(signals) }
+            Task {
+                self?.mbotPlanner.observe(signals)
+                await self?.capture.handle(signals)
+            }
         }
         self.monitor = monitor
+        guard registerHotkeys else { return }
         let hotkey = GlobalHotkeyMonitor(hotkey: { [settings] in settings.settings.recordShortcut }) { [weak self] in
             guard let self else { return }
             Task { await self.capture.toggle(title: self.recordingTitle) }

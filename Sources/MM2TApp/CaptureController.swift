@@ -162,11 +162,12 @@ public final class CaptureController {
     @ObservationIgnored private var closingCollaboration: Task<Void, Never>?
     @ObservationIgnored private var captionStream: CaptionStream?
     @ObservationIgnored private var captionTask: Task<Void, Never>?
+    @ObservationIgnored var suppressPrompt: (DetectedMeeting) -> Bool = { _ in false }
     @ObservationIgnored private var detected: DetectedMeeting?
     /// Declined calls by bundle ID, kept out of detection so they neither prompt again nor hide
     /// another meeting. `releasedAt` is when the app last let go of the mic; nil while it holds it.
     @ObservationIgnored private var declined: [String: (meeting: DetectedMeeting, releasedAt: Date?)] = [:]
-    @ObservationIgnored private var recordingID: MeetingID?
+    @ObservationIgnored private(set) var recordingID: MeetingID?
     @ObservationIgnored private var session: (any RecordingSession)?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private let endCountdown: Duration
@@ -225,6 +226,12 @@ public final class CaptureController {
                 declined[bundleID]?.releasedAt = time
             }
         }
+        // Admission can arrive after the prompt, even with the browser in the background.
+        // Don't decline the entire browser: another meeting may start there immediately.
+        if case .prompting(let meeting) = state, suppressPrompt(meeting) {
+            detected = nil
+            state = .idle
+        }
         let (next, events) = MeetingDetector.evaluate(signals, current: detected, declined: Set(declined.keys), rules: rules())
         detected = next
         for event in events {
@@ -237,6 +244,10 @@ public final class CaptureController {
 
     private func detect(_ meeting: DetectedMeeting) {
         guard state == .idle else { return }
+        if suppressPrompt(meeting) {
+            detected = nil
+            return
+        }
         state = .prompting(meeting)
     }
 
@@ -583,6 +594,12 @@ public final class CaptureController {
 
     /// Finishes both tracks, moves them into the library and hands the meeting to processing.
     public func stop() async {
+        await stop(waitForProcessing: true)
+    }
+
+    /// A remote stop is acknowledged after saving and enqueueing. The relay must stay
+    /// available for status requests while other recordings are still being processed.
+    func stop(waitForProcessing: Bool) async {
         guard state.isCapturing, let target = state.target, let session, let recordingID else { return }
         let started = ContinuousClock.now
         countdown?.task.cancel()
@@ -620,6 +637,7 @@ public final class CaptureController {
         let job = enqueueRecording(id, live)
         lastSavedMeeting = id
         state = .idle
+        guard waitForProcessing else { return }
         await closingCollaboration?.value
         await job?.value
         let elapsed = started.duration(to: .now).components

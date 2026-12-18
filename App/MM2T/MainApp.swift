@@ -1,7 +1,6 @@
 import MM2TApp
 import SwiftUI
 
-@main
 struct MainApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 

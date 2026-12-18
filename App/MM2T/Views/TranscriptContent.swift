@@ -101,7 +101,7 @@ struct TranscriptContent: View {
                  state: state,
                  playhead: playhead,
                  isFocused: focused,
-                 canEdit: model.canEditSpeakers && model.trackPreview.isEmpty,
+                 canEdit: line.speaker != .sharedAudio && model.canEditSpeakers && model.trackPreview.isEmpty,
                  play: {
                      followPaused = false
                      if raw, let row = presentation.raw.first(where: { $0.id.rawValue == line.id }) {

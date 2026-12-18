@@ -8,6 +8,7 @@ enum SidebarItem: Hashable, CaseIterable {
     case people
     case vocabulary
     case meetings
+    case integrations
     case settings
 
     var icon: String {
@@ -16,6 +17,7 @@ enum SidebarItem: Hashable, CaseIterable {
         case .meetings: "messages"
         case .people: "users"
         case .vocabulary: "book-2"
+        case .integrations: "plug-connected"
         case .settings: "settings"
         }
     }
@@ -26,6 +28,7 @@ enum SidebarItem: Hashable, CaseIterable {
         case .meetings: "Unfiled"
         case .people: "People"
         case .vocabulary: "Vocabulary"
+        case .integrations: "Mbot & MCP Connections"
         case .settings: "Settings"
         }
     }
@@ -41,11 +44,21 @@ final class MainNavigation {
         let section: SidebarItem
         var meeting: MeetingID?
         var utterance: UtteranceID?
+        var playbackOffset: TimeInterval?
+        var openTranscript = false
         var settingsSection: SettingsSection = .general
     }
 
     static let shared = MainNavigation()
     var request: Request?
+    var mbotLink: URL?
+
+    func inviteMbot(_ url: URL, capture: CaptureController) {
+        capture.dismiss()
+        mbotLink = url
+        WindowOpener.open(WindowID.main)
+    }
+
     /// Settings open as a dialog over the main window, on this section.
     var settingsOpen = false
     var searchOpen = false
@@ -54,6 +67,14 @@ final class MainNavigation {
     /// The live page covers the window's content while a recording runs; closing it returns to
     /// the page underneath.
     var liveOpen = false
+    /// The meeting Mbot is in, shown live like a recording; nil shows the page underneath.
+    var mbotLive: String? = {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "MM2TOpenMbotLive")
+        #else
+        nil
+        #endif
+    }()
     /// The sidebar is hidden and the content takes the whole window. Kept across launches.
     var sidebarCollapsed = UserDefaults.standard.bool(forKey: "MainSidebarCollapsed") {
         didSet { UserDefaults.standard.set(sidebarCollapsed, forKey: "MainSidebarCollapsed") }
@@ -61,8 +82,8 @@ final class MainNavigation {
 
     /// Opens the main window on `section`, or on one meeting. `.settings` opens the settings dialog.
     func open(_ section: SidebarItem, meeting: MeetingID? = nil, utterance: UtteranceID? = nil,
-              settingsSection: SettingsSection = .general) {
-        request = Request(section: section, meeting: meeting, utterance: utterance, settingsSection: settingsSection)
+              playbackOffset: TimeInterval? = nil, openTranscript: Bool = false, settingsSection: SettingsSection = .general) {
+        request = Request(section: section, meeting: meeting, utterance: utterance, playbackOffset: playbackOffset, openTranscript: openTranscript, settingsSection: settingsSection)
         WindowOpener.open(WindowID.main)
     }
 
@@ -112,6 +133,8 @@ enum ContentColumn {
 
 struct MainWindow: View {
     let app: AppController
+    @State private var invitation: URL?
+    @State private var awaitingSpeaker = false
     @State private var liveSidebarCollapsed = true
     @State private var choosingRecording = false
     @State private var importingRecording = false
@@ -127,6 +150,8 @@ struct MainWindow: View {
     @State private var section = SidebarItem.home
     @State private var meeting: MeetingID?
     @State private var utterance: UtteranceID?
+    @State private var playbackOffset: TimeInterval?
+    @State private var openTranscript = false
     @State private var todoKey: String?
     @State private var destinationID = UUID()
     @State private var personEditor: PersonRow?
@@ -163,17 +188,11 @@ struct MainWindow: View {
             // While the frame changes, the ground shows alone: nothing of the app is drawn squashed.
             Palette.window
             if stage == .setup || (stage == .toSetup && arriving) {
-                // Setup shows the account's avatar actions once signed in, which need the crop layer
-                // (macOS 14 traps on the missing presenter as soon as they are drawn).
                 OnboardingView(app: app)
-                    .modifier(AvatarCropLayer())
-                    .environment(app.collabAccount)
                     .transition(arrival)
             }
             if stage == .app || (stage == .toApp && arriving) {
                 appContent
-                    .modifier(AvatarCropLayer())
-                    .environment(app.collabAccount)
                     .task(id: app.queue.revision) { await app.meetings.reload() }
                     // Laid out at the app's size even while the window is still smaller, and clipped.
                     .frame(minWidth: Self.appMinimum.width, minHeight: Self.appMinimum.height)
@@ -182,6 +201,19 @@ struct MainWindow: View {
                     .transition(arrival)
             }
         }
+        .onChange(of: navigation.mbotLink, initial: true) {
+            if let link = navigation.mbotLink {
+                invitation = link
+                navigation.mbotLink = nil
+            }
+        }
+        .sheet(isPresented: Binding(get: { invitation != nil }, set: { if !$0 { invitation = nil } })) {
+            if let invitation {
+                MbotInvitation(app: app, link: invitation) { self.invitation = nil }.id(invitation)
+            }
+        }
+        .modifier(AvatarCropLayer())
+        .environment(app.collabAccount)
         .foregroundStyle(Palette.text)
         .font(Typo.body)
         .background(WindowChrome(close: windowClosed, shouldClose: shouldClose, layout: stage.layout, settled: settled))
@@ -226,7 +258,7 @@ struct MainWindow: View {
         }
         .onChange(of: MainNavigation.shared.request, initial: true) { _, request in
             guard let request else { return }
-            show(request.section, meeting: request.meeting, utterance: request.utterance, settingsSection: request.settingsSection)
+            show(request.section, meeting: request.meeting, utterance: request.utterance, playbackOffset: request.playbackOffset, openTranscript: request.openTranscript, settingsSection: request.settingsSection)
             MainNavigation.shared.request = nil
         }
     }
@@ -295,6 +327,11 @@ struct MainWindow: View {
                             LivePage(app: app, collapse: { navigation.liveOpen = false })
                                 .environment(\.headerLeadingInset, collapsed ? Self.trafficLightsEnd + 32 + 12 - 24 : 0)
                                 .entrance(from: .bottom, distance: 12)
+                        } else if let attendance = navigation.mbotLive {
+                            MbotLivePage(app: app, attendanceId: attendance, collapse: { navigation.mbotLive = nil })
+                                .id(attendance)
+                                .environment(\.headerLeadingInset, collapsed ? Self.trafficLightsEnd + 32 + 12 - 24 : 0)
+                                .entrance(from: .bottom, distance: 12)
                         } else {
                             content
                                 .frame(width: column)
@@ -305,6 +342,7 @@ struct MainWindow: View {
                     }
                     .frame(maxWidth: .infinity)
                     .motion(Motion.page, value: showsLive)
+                    .motion(Motion.page, value: navigation.mbotLive)
                 }
                 .background(Palette.window)
                 .clipped()
@@ -317,7 +355,7 @@ struct MainWindow: View {
                     if collapsed {
                         IconButton("Show Sidebar", icon: "layout-sidebar-left-expand") { setSidebarCollapsed(false) }
                         if !showsLive {
-                            CompactRecordButton(capture: app.capture, mode: app.settings.settings.recordingMode,
+                            CompactRecordButton(capture: app.capture, mbot: mbotRecording, mode: app.settings.settings.recordingMode,
                                                 action: recordOrOpenLive)
                                 .transition(.opacity)
                         }
@@ -408,6 +446,7 @@ struct MainWindow: View {
         } message: { Text(verbatim: importError ?? "") }
         .disabled(navigation.searchOpen)
         .accessibilityHidden(navigation.searchOpen)
+        .modifier(MbotJoinWatcher(app: app))
         .overlay {
             SearchPaletteOverlay(app: app, isOpen: navigation.searchOpen) {
                 navigation.searchOpen = false
@@ -420,9 +459,17 @@ struct MainWindow: View {
         else { MainNavigation.shared.sidebarCollapsed = collapsed }
     }
 
+    private var mbotRecording: MbotAttendances.Attendance? {
+        guard app.capture.state.target == nil else { return nil }
+        return app.mbotPlanner.inCall(preferred: MainNavigation.shared.mbotLive)
+    }
+
     private func recordOrOpenLive() {
         if app.capture.state.isCapturing {
             MainNavigation.shared.liveOpen = true
+        } else if let mbotRecording {
+            MainNavigation.shared.liveOpen = false
+            MainNavigation.shared.mbotLive = mbotRecording.id
         } else if app.capture.state == .idle {
             MainNavigation.shared.liveOpen = true
             Task { await app.capture.startNow(title: String(localized: "Recording")) }
@@ -455,7 +502,7 @@ struct MainWindow: View {
             .padding(.horizontal, 6)
             .padding(.bottom, 18)
 
-            RecordButton(capture: app.capture, mode: Binding(
+            RecordButton(capture: app.capture, mbot: mbotRecording, mode: Binding(
                 get: { app.settings.settings.recordingMode },
                 set: { app.settings.settings.recordingMode = $0 }), importing: importingRecording, upload: { choosingRecording = true }, action: recordOrOpenLive)
                 .padding(.bottom, 18)
@@ -482,6 +529,11 @@ struct MainWindow: View {
                     .padding(.bottom, 12)
                     .transition(.opacity)
             }
+            SidebarRow(item: .integrations, isSelected: section == .integrations, space: sidebarSpace,
+                       bot: MbotStatus(app: app, assistant: assistant, awaitingSpeaker: awaitingSpeaker)) {
+                show(.integrations)
+            }
+            .padding(.bottom, 6)
             AccountMenuButton(app: app)
         }
         .padding(.horizontal, 20)
@@ -644,13 +696,14 @@ struct MainWindow: View {
     }
 
     private func show(_ item: SidebarItem, meeting: MeetingID? = nil, utterance: UtteranceID? = nil, todoKey: String? = nil,
-                      settingsSection: SettingsSection = .general) {
+                      playbackOffset: TimeInterval? = nil, openTranscript: Bool = false, settingsSection: SettingsSection = .general) {
         if item == .settings {
             MainNavigation.shared.settingsSection = settingsSection
             MainNavigation.shared.settingsOpen = true
             return
         }
         MainNavigation.shared.liveOpen = false
+        MainNavigation.shared.mbotLive = nil
         if meeting != nil {
             MainNavigation.shared.settingsOpen = false
             vocabularyEditor = nil
@@ -658,9 +711,12 @@ struct MainWindow: View {
         }
         let order = SidebarItem.allCases
         movedUp = order.firstIndex(of: item)! < order.firstIndex(of: section)!
+        awaitingSpeaker = false
         section = item
         self.meeting = meeting
         self.utterance = utterance
+        self.playbackOffset = playbackOffset
+        self.openTranscript = openTranscript
         self.todoKey = todoKey
         destinationID = UUID()
     }
@@ -692,11 +748,16 @@ struct MainWindow: View {
     @ViewBuilder private var content: some View {
         ZStack {
             switch section {
+            case .integrations:
+                MbotConnectionsPage(app: app, assistant: assistant)
+                    .id(app.collabAccount?.user?.id)
+                    .transition(.opacity)
             case .home, .settings:
                 HomeView(app: app, open: { show(.meetings, meeting: $0, todoKey: $1) }).transition(.opacity)
             case .meetings:
                 if let meeting {
-                    MeetingDetailView(app: app, id: meeting, utterance: utterance, todoKey: todoKey, back: { self.meeting = nil })
+                    MeetingDetailView(app: app, id: meeting, utterance: utterance, todoKey: todoKey, playbackOffset: playbackOffset, openTranscript: openTranscript, back: { awaitingSpeaker = false; self.meeting = nil })
+                        .onPreferenceChange(SpeakerReviewPending.self) { awaitingSpeaker = $0 }
                         .id(destinationID)
                         .entrance(from: .trailing, distance: 28)
                 } else {
@@ -718,14 +779,19 @@ struct SidebarRow: View {
     let item: SidebarItem
     let isSelected: Bool
     let space: Namespace.ID
+    var bot: MbotStatus?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Icon(item.icon, size: 16)
-                    .foregroundStyle(isSelected ? Palette.orange : Palette.secondary)
+                if let bot {
+                    MbotAvatar(status: bot, size: 26).frame(width: 20).accessibilityHidden(true)
+                } else {
+                    Icon(item.icon, size: 16)
+                        .foregroundStyle(isSelected ? Palette.orange : Palette.secondary)
+                }
                 Text(item.title)
                     .font(isSelected ? Typo.bodyStrong : Typo.body)
                     .foregroundStyle(isSelected ? Palette.text : Palette.secondary)
@@ -1025,6 +1091,10 @@ private extension RecordingMode {
     }
 }
 
+private extension MbotAttendances.Attendance {
+    var recordingLabel: LocalizedStringKey { capture == "paused" ? "Paused" : "Recording in progress" }
+}
+
 /// Starts a recording or opens the current live page.
 private struct RecordButton: View {
     private enum Choice: Hashable {
@@ -1033,6 +1103,7 @@ private struct RecordButton: View {
     }
 
     let capture: CaptureController
+    let mbot: MbotAttendances.Attendance?
     @Binding var mode: RecordingMode
     let importing: Bool
     let upload: () -> Void
@@ -1040,7 +1111,7 @@ private struct RecordButton: View {
     @State private var hovering = false
 
     var body: some View {
-        let idle = capture.state == .idle
+        let idle = capture.state == .idle && mbot == nil
         HStack(spacing: 0) {
             Button(action: action) {
                 HStack(spacing: 8) {
@@ -1049,7 +1120,7 @@ private struct RecordButton: View {
                     } else {
                         Circle().fill(.white).frame(width: 7, height: 7)
                     }
-                    Text(idle ? "Start Recording" : "Recording").font(Typo.bodyStrong)
+                    Text(mbot?.recordingLabel ?? (idle ? "Start Recording" : "Recording")).font(Typo.bodyStrong)
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(.white)
@@ -1058,7 +1129,7 @@ private struct RecordButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(SegmentPress(hovering: hovering && idle))
-            .disabled(!idle && !capture.state.isCapturing)
+            .disabled(!idle && mbot == nil && !capture.state.isCapturing)
             .onHover { hovering = $0 }
             .motion(Motion.touch, value: hovering)
 
@@ -1119,12 +1190,13 @@ extension EnvironmentValues {
 /// The record button reduced to an icon, for the window's top row while the sidebar is hidden.
 private struct CompactRecordButton: View {
     let capture: CaptureController
+    let mbot: MbotAttendances.Attendance?
     let mode: RecordingMode
     let action: () -> Void
 
     var body: some View {
-        let recording = capture.state.isCapturing
-        IconButton(recording ? "Recording" : "Start Recording (\(mode.title))", icon: mode.icon,
+        let recording = capture.state.isCapturing || mbot != nil
+        IconButton(mbot?.recordingLabel ?? (recording ? "Recording" : "Start Recording (\(mode.title))"), icon: mode.icon,
                    isOn: recording, tint: Palette.orange, action: action)
         .disabled(capture.state != .idle && !recording)
     }

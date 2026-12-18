@@ -53,9 +53,14 @@ public struct CalendarEvent: Hashable, Sendable, Identifiable {
     public let source: CalendarSourceKind
     /// The iCalendar UID, shared by every copy of the same meeting across services.
     public let uid: String?
+    /// Only an accepted invitation or the organizer’s own event is eligible for automatic attendance.
+    public let accepted: Bool
+    public let seriesID: String?
+    public let originalStart: Date?
 
     public init(id: String, title: String, start: Date, end: Date, isAllDay: Bool, calendar: String, link: URL?,
-                source: CalendarSourceKind, uid: String? = nil) {
+                source: CalendarSourceKind, uid: String? = nil, accepted: Bool = false,
+                seriesID: String? = nil, originalStart: Date? = nil) {
         self.id = id
         self.title = title
         self.start = start
@@ -65,11 +70,14 @@ public struct CalendarEvent: Hashable, Sendable, Identifiable {
         self.link = link
         self.source = source
         self.uid = uid
+        self.accepted = accepted
+        self.seriesID = seriesID
+        self.originalStart = originalStart
     }
 
     func with(link: URL?) -> CalendarEvent {
         CalendarEvent(id: id, title: title, start: start, end: end, isAllDay: isAllDay, calendar: calendar, link: link,
-                      source: source, uid: uid)
+                      source: source, uid: uid, accepted: accepted, seriesID: seriesID, originalStart: originalStart)
     }
 }
 
@@ -164,8 +172,10 @@ public final class SystemCalendar: CalendarSource, @unchecked Sendable {
     public func events(from start: Date, to end: Date) async throws -> [CalendarEvent] {
         guard await status() == .connected else { return [] }
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
-        return store.events(matching: predicate).map { event in
-            CalendarEvent(
+        return store.events(matching: predicate).compactMap { event in
+            let me = event.attendees?.first(where: { $0.isCurrentUser })
+            guard event.status != .canceled, me?.participantStatus != .declined else { return nil }
+            return CalendarEvent(
                 id: "apple:\(event.calendarItemIdentifier)-\(event.startDate.timeIntervalSince1970)",
                 title: event.title ?? "", start: event.startDate,
                 // EventKit may end an all-day event at 23:59:59 of its last day; make it the next midnight.
@@ -174,7 +184,11 @@ public final class SystemCalendar: CalendarSource, @unchecked Sendable {
                     : event.endDate,
                 isAllDay: event.isAllDay, calendar: event.calendar?.title ?? "",
                 link: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes].compactMap { $0 }),
-                source: .apple, uid: event.calendarItemExternalIdentifier)
+                source: .apple, uid: event.calendarItemExternalIdentifier,
+                accepted: event.organizer?.isCurrentUser == true || me?.participantStatus == .accepted,
+                seriesID: event.hasRecurrenceRules || event.isDetached
+                    ? event.calendar.map { $0.calendarIdentifier + "/" + (event.calendarItemExternalIdentifier ?? event.calendarItemIdentifier) } : nil,
+                originalStart: event.occurrenceDate)
         }
     }
 }

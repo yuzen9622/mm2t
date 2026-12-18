@@ -2,6 +2,11 @@ import MM2TApp
 import MM2TCore
 import SwiftUI
 
+struct SpeakerReviewPending: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 /// Rename, accept a suggestion, merge (stories 37-43). Disabled while the pipeline owns the meeting.
 struct SpeakerPanel: View {
     let model: MeetingDetailModel
@@ -12,6 +17,10 @@ struct SpeakerPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if model.meeting?.hasOnlySharedAudio == true {
+                Label("Only screen share audio was detected. There are no speakers to edit.", systemImage: "rectangle.on.rectangle")
+                    .font(Typo.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(model.speakers) { speaker in
                 SpeakerRowView(speaker: speaker, appearance: model.appearance(for: speaker.id), others: model.speakers.filter { $0.id != speaker.id && !$0.isMe },
                                canClaim: model.canClaimAsMe(speaker.id),
@@ -23,6 +32,7 @@ struct SpeakerPanel: View {
                                accept: { Task { await model.acceptSuggestion(for: speaker.id) } },
                                delete: { Task { await model.delete(speaker.id) } })
             }
+            .preference(key: SpeakerReviewPending.self, value: model.speakers.contains { $0.suggestion != nil })
             if let background = model.meeting?.backgroundSpeakers, !background.isEmpty {
                 Button { showsBackground.toggle() } label: {
                     HStack(spacing: 6) {

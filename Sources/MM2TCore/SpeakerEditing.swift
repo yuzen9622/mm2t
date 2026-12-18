@@ -35,9 +35,11 @@ public struct SpeakerEditing: Sendable {
 
     /// Renaming touches no LLM output: names are substituted when views render. With `learn` off
     /// the speaker is only labelled. A speaker moved off another person takes back what this
-    /// meeting taught that person, so a wrong name does not stay in their voiceprint.
+    /// meeting taught that person, so a wrong name does not stay in their voiceprint, unless
+    /// `keepVoiceprints` asks for a label in this meeting only (an agent's one-meeting rename).
     @discardableResult
-    public func rename(_ speaker: SpeakerID, in meetingID: MeetingID, to target: Target, learn: Bool = true) async throws -> Meeting {
+    public func rename(_ speaker: SpeakerID, in meetingID: MeetingID, to target: Target, learn: Bool = true,
+                       keepVoiceprints: Bool = false) async throws -> Meeting {
         var meeting = try await editableMeeting(meetingID)
         let index = try speakerIndex(speaker, in: meeting)
         let previous = meeting.speakers[index].person
@@ -50,12 +52,17 @@ public struct SpeakerEditing: Sendable {
         case .newPerson(let name):
             person = try await voiceprints.addPerson(name: name, embeddings: embeddings)
         }
-        if let previous, previous != person {
+        if let previous, previous != person, !keepVoiceprints {
             try await voiceprints.removeEmbeddings(meeting.speakers[index].learnableEmbeddings, from: previous)
         }
         let id = meeting.speakers[index].id
-        meeting.speakers[index].person = person
-        meeting.suggestions.items.removeAll { $0.speaker == id }
+        if meeting.hasMbotSpeakers, await voiceprints.person(person)?.isUser == true {
+            meeting.mergeIntoOwner([id])
+            meeting.invalidateSpeakerOutputs()
+        } else {
+            meeting.speakers[index].person = person
+            meeting.suggestions.items.removeAll { $0.speaker == id }
+        }
         try await library.save(meeting)
         return meeting
     }
@@ -137,23 +144,8 @@ public struct SpeakerEditing: Sendable {
         else { throw SpeakerEditError.notHeardOnMic(claimed.id) }
         try await voiceprints.addUserEmbeddings(claimed.learnableEmbeddings)
 
-        meeting.speakers.remove(at: index)
-        meeting.mergedSpeakers[claimed.id] = .me
-        for index in meeting.utterances.indices where meeting.utterances[index].speaker == claimed.id {
-            meeting.utterances[index].speaker = .me
-        }
-        meeting.remoteSegments = meeting.remoteSegments.map {
-            $0.speaker == claimed.id ? SpeakerSegment(speaker: .me, range: $0.range, requiresOverlap: $0.requiresOverlap) : $0
-        }
-        meeting.micSegments = meeting.micSegments?.map {
-            $0.speaker == claimed.id ? SpeakerSegment(speaker: .me, range: $0.range, requiresOverlap: $0.requiresOverlap) : $0
-        }
-        meeting.suggestions.items.removeAll { $0.speaker == claimed.id }
-        meeting.suggestions.isStale = true
-        let outputs = meeting.outputs
-        if outputs.cleaned != nil || outputs.digests != nil || outputs.summary != nil {
-            meeting.outputs.isStale = true
-        }
+        meeting.mergeIntoOwner([claimed.id])
+        meeting.invalidateSpeakerOutputs()
         try await library.save(meeting)
         return meeting
     }

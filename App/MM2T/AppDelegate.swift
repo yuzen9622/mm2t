@@ -1,5 +1,6 @@
 import AppKit
 import MM2TApp
+import MM2TCore
 import MM2TLocal
 import MM2TProviders
 import MM2TSystem
@@ -21,9 +22,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var credentials: any CredentialStoring = Self.credentials
             var includesSummaries = true
             var fixture = false
+            var calendars: [any CalendarSource]?
             #if DEBUG
             if let isolated = try AssistantScenarioRunner.fixtureDefaults() { defaults = isolated; fixture = true }
-            if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { credentials = ReplayCredentials() }
+            if fixture {
+                calendars = []
+                if UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { credentials = ReplayCredentials() }
+                if UserDefaults.standard.bool(forKey: "MM2TFixtureCalendars") { calendars = nil }
+                if UserDefaults.standard.bool(forKey: "MM2TReplayCalendar") { calendars = [ReplayCalendar()] }
+            }
             if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureIntel") {
                 machine = MachineProfile(isAppleSilicon: false, memoryBytes: machine.memoryBytes)
             }
@@ -47,13 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     settings.transcriptionService = service
                     settings.captionService = .local
                 }
-                settings.liveCaptions = true
+                settings.liveCaptions = !UserDefaults.standard.bool(forKey: "MM2TReplaySkipCaptions")
                 settings.captionTranslation = .off
                 SettingsStore(defaults: defaults).settings = settings
             }
             #endif
             app = try AppController.live(defaults: defaults, credentials: credentials, signedInPage: signedIn,
-                                         calendars: fixture ? [] : nil, recordingTitle: String(localized: "Recording"),
+                                         calendars: calendars, recordingTitle: String(localized: "Recording"),
                                          recorder: recorder, permissions: LivePermissions(), shareWidget: !fixture, machine: machine, includesSummaries: includesSummaries)
             #if DEBUG
             if fixture && UserDefaults.standard.bool(forKey: "MM2TFixtureNoKeychain") { app?.settings.settings.hidesFromScreenCapture = false }
@@ -99,9 +106,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         if !fixture { Updates.start() }
         app.meetings.meLabel = Copy.presentationLabels.me
-        Task { await app.launch(watchMeetings: !fixture) }
+        var watchMeetings = !fixture
+        #if DEBUG
+        if fixture { watchMeetings = UserDefaults.standard.bool(forKey: "MM2TFixtureDetectMeetings") }
+        #endif
+        Task { await app.launch(watchMeetings: watchMeetings, registerHotkeys: !fixture) }
         #if DEBUG
         if ReplayBenchmarkRunner.output != nil { Task { await ReplayBenchmarkRunner.run(app) } }
+        // Replay meeting links in the isolated app even when Launch Services points at a release build.
+        if fixture, let raw = UserDefaults.standard.string(forKey: "MM2TReplayMeetingURL"),
+           let url = URL(string: raw), url.scheme == "mm2t", url.host == "meeting" || MbotPlanner.meetLink(url) != nil {
+            application(NSApp, open: [url])
+        }
         #endif
         // Opening the app shows its window; without this a launch leaves only the menu bar icon.
         // While setup is unfinished the window shows setup and nothing else.
@@ -117,7 +133,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A desktop widget's Join click arrives as an `mm2t:` link naming an event; the app opens that
     /// event's call. Recording is left to the usual prompt once the call is live.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls { app?.widget?.open(url) }
+        for url in urls {
+            if let meeting = MbotPlanner.meetLink(url) {
+                MainNavigation.shared.mbotLink = meeting
+                WindowOpener.open(WindowID.main)
+            } else if url.scheme == "mm2t", url.host == "meeting", url.pathComponents.count == 2,
+               let uuid = UUID(uuidString: url.lastPathComponent), let app {
+                let id = MeetingID(uuid)
+                Task {
+                    guard let meeting = try? await app.library.meeting(id) else { return }
+                    let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    let source = query.first { $0.name == "utterance" }?.value.flatMap { meeting.utterance(UtteranceID($0)) }
+                    // Live caption IDs are replaced when the final transcript is segmented.
+                    let offset = query.first { $0.name == "seconds" }?.value.flatMap(Double.init)
+                    let fallback = offset.flatMap { $0.isFinite && $0 >= 0 && $0 < meeting.metadata.duration ? $0 : nil }
+                    MainNavigation.shared.open(.meetings, meeting: id, utterance: source?.id,
+                                               playbackOffset: source == nil ? fallback : nil, openTranscript: true)
+                }
+            } else {
+                app?.widget?.open(url)
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

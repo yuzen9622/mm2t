@@ -3,6 +3,47 @@ import Testing
 @testable import MM2TCore
 
 @Suite struct TranscriptEditingTests {
+    @Test func sharedAudioKeepsTextButHasNoEditableSpeakerOrTranscript() async throws {
+        let world = try await World()
+        var meeting = try await world.processed()
+        let text = meeting.utterances.map(\.text)
+        for i in meeting.utterances.indices { meeting.utterances[i].speaker = SpeakerID("r1") }
+        meeting.useMeetingSpeakers([MeetingSpeakerTurn(speakerId: SpeakerID.sharedAudioWireID, name: "Host",
+                                                       startMs: 0, endMs: 999999, avatar: Data([1]))])
+        #expect(meeting.speakers.isEmpty)
+        #expect(meeting.utterances.map(\.text) == text)
+        #expect(meeting.utterances.allSatisfy { $0.speaker == .sharedAudio })
+        meeting.outputs.cleaned = CleanedTranscript(paragraphs: [
+            .init(speaker: .sharedAudio, text: text[0], sources: [meeting.utterances[0].id])
+        ])
+        try await world.library.save(meeting)
+        let editing = TranscriptEditing(library: world.library)
+        await #expect(throws: TranscriptEditError.readOnlySharedAudio) {
+            try await editing.edit(meeting.utterances[0].id, in: meeting.id, to: "X")
+        }
+        await #expect(throws: TranscriptEditError.readOnlySharedAudio) {
+            try await editing.editCleaned(paragraph: 0, in: meeting.id, to: "X")
+        }
+        await #expect(throws: SpeakerEditError.unknownSpeaker(.sharedAudio)) {
+            _ = try await world.editing.rename(.sharedAudio, in: meeting.id, to: .newPerson(name: "X"))
+        }
+    }
+
+    @Test func legacyMeetPresentationIsReadOnlyOnReopenAndRealParticipantsSurvive() async throws {
+        let world = try await World()
+        var meeting = try await world.processed()
+        let id = SpeakerID("mbot-123")
+        let originals = meeting.speakers.map(\.id)
+        meeting.speakers.append(RemoteSpeaker(id: id, label: "689 的簡報", person: nil, embeddings: []))
+        meeting.utterances[0].speaker = id
+        let saved = try JSONDecoder().decode(Meeting.self, from: JSONEncoder().encode(meeting))
+        #expect(saved.speakers.map(\.id) == originals)
+        #expect(saved.utterances[0].speaker == .sharedAudio)
+        #expect(saved.resolve(id) == .sharedAudio)
+        #expect(saved.savedShareTurns.count == 1)
+        #expect(!SpeakerID.isPresentation(id: "abc", label: "簡報講師"))
+    }
+
     @Test func aCorrectedUtteranceAndParagraphAreSaved() async throws {
         let world = try await World()
         let meeting = try await world.processed()
@@ -44,6 +85,42 @@ import Testing
         #expect(reopened.currentTranslation?.paragraphs == [0: "Hello. Tomorrow. Voting.", 1: "Really?"])
         let again = try JSONDecoder().decode(Meeting.self, from: JSONEncoder().encode(reopened))
         #expect(again.outputs.cleaned == cleaned)
+    }
+
+    @Test func meetingCorrectionsAndUndoIncludeInferredNamesButLeaveVoiceprintsAlone() async throws {
+        let world = try await World()
+        var meeting = try await world.processed()
+        let voice = NameSuggestion(speaker: SpeakerID("r2"), source: .voiceprint(PersonID(), similarity: 0.8))
+        meeting.suggestions.items = [
+            NameSuggestion(speaker: SpeakerID("r1"), source: .inferred(name: "小林", reason: "由小林負責")),
+            voice
+        ]
+        try await world.library.save(meeting)
+        let editing = TranscriptEditing(library: world.library)
+        let change = try await editing.propagate([.init(incorrect: "小林", correct: "林經理")], in: meeting.id)
+        #expect(change.meeting.suggestions.items.first?.source == .inferred(name: "林經理", reason: "由林經理負責"))
+        #expect(change.meeting.suggestions.items.last == voice)
+        #expect(change.meeting.speakers == meeting.speakers)
+        let reverted = try await editing.revert(change, in: meeting.id)
+        #expect(reverted.suggestions == meeting.suggestions)
+    }
+
+    @Test func anAddedActionItemJoinsTheListWithoutSourceAndKeepsTheRest() async throws {
+        let world = try await World()
+        let meeting = try await world.processed()
+        let before = try #require(meeting.outputs.summary)
+        let editing = TranscriptEditing(library: world.library)
+        let due = ActionDeadline(date: Date(timeIntervalSince1970: 1_800_000_000), hasTime: false, timeZoneIdentifier: "Asia/Taipei")
+
+        try await editing.addActionItem(" 週五前寄新版報價給客戶 ", owner: nil, due: due, in: meeting.id)
+        let saved = try #require(try await world.library.meeting(meeting.id).outputs.summary)
+
+        #expect(saved.actionItems.dropLast() == before.actionItems[...])
+        #expect(saved.actionItems.last == Summary.ActionItem(text: "週五前寄新版報價給客戶", owner: nil, sources: [], due: due))
+        #expect(saved.decisions == before.decisions && saved.headline == before.headline)
+        await #expect(throws: TranscriptEditError.meetingIsProcessing) {
+            try await editing.addActionItem("x", owner: nil, due: nil, in: try await world.record().id)
+        }
     }
 
     @Test func aMeetingBeingProcessedCannotBeEdited() async throws {

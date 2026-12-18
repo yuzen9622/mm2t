@@ -10,6 +10,7 @@ public struct HostedTranscription: TranscriptionProvider {
     /// `…/v1/hosted/stt`.
     public static let recordingPieceSeconds = 30
     public static let offlinePieceSeconds = 110
+    package var mbotAttendance: String? = nil
     let baseURL: URL
     let authorization: HostedAuthorization
     let languageCode: String?
@@ -152,9 +153,9 @@ public struct HostedTranscription: TranscriptionProvider {
             audio = encoded
             await leases.remember(audio, for: id)
         }
-        let response = try await upload(audio, piece: id, form: form)
         // AAC padding can put a returned timestamp beyond the PCM that was submitted.
         let duration = min(Double(pieces.seconds), Double(pieces.frames) / pieces.sampleRate - Double(start))
+        let response = try await upload(audio, piece: id, duration: duration, form: form)
         let words = try SelfHostedTranscription.parse(response.body, service: .mm2tPlan).map { word in
             TimedWord(word.text, min(word.range.start, duration), min(word.range.end, duration))
         }
@@ -166,12 +167,24 @@ public struct HostedTranscription: TranscriptionProvider {
         words.map { TimedWord($0.text, $0.range.start + Double(seconds), $0.range.end + Double(seconds)) }
     }
 
-    private func upload(_ audio: Data, piece: HostedLeases.Piece, form: Form) async throws -> HTTPResponse {
+    private func upload(_ audio: Data, piece: HostedLeases.Piece, duration: Double, form: Form) async throws -> HTTPResponse {
         var reopened = false
         var retries = 0
         while true {
             try await leases.waitForUpload()
             let lease = try await leases.lease(for: piece.meeting) { try await open(meeting: piece.meeting) }
+            if let mbotAttendance, await leases.mayResume(lease, at: piece.start) {
+                // Only the original immutable recording may reuse a prior Mac's completed window.
+                let url = sessionsURL.appending(component: lease).appending(path: "recorded")
+                    .appending(component: mbotAttendance).appending(component: piece.track == .me ? "mic" : "system")
+                    .appending(component: String(piece.start)).appending(component: String(Int((duration * 1000).rounded())))
+                let cached = try await authorization.send(session) { token in
+                    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+                    request.setValue("Bearer \(token.revealed)", forHTTPHeaderField: "Authorization")
+                    return request
+                }
+                if cached.status == 200 { return cached }
+            }
             let response = try await authorization.send(session) { token in
                 var multipart = MultipartForm()
                 if let previous = form.previousText { multipart.add("previous_text", previous) }
@@ -254,6 +267,9 @@ public struct HostedTranscription: TranscriptionProvider {
     private func post(_ url: URL) async throws -> HTTPResponse {
         try await authorization.send(session) { token in
             var request = URLRequest(url: url, timeoutInterval: 30)
+            if url == sessionsURL, let mbotAttendance {
+                request.setValue(mbotAttendance, forHTTPHeaderField: "X-MM2T-Mbot")
+            }
             request.httpMethod = "POST"
             request.setValue("Bearer \(token.revealed)", forHTTPHeaderField: "Authorization")
             return request
@@ -295,7 +311,7 @@ struct HostedPieces: Sendable {
             input.framePosition = first
             try input.read(into: buffer, frameCount: AVAudioFrameCount(last - first))
             guard !Self.isSilent(buffer) else { return nil }
-            return try Self.aac(buffer)
+            return try aac(buffer)
         } catch let error as ProviderError {
             throw error
         } catch {
@@ -313,10 +329,14 @@ struct HostedPieces: Sendable {
         return true
     }
 
-    private static func aac(_ buffer: AVAudioPCMBuffer) throws -> Data {
-        let out = FileManager.default.temporaryDirectory.appending(path: "mm2t-piece-\(UUID().uuidString).m4a")
-        defer { try? FileManager.default.removeItem(at: out) }
-        try write(buffer, to: out)
+    private func aac(_ buffer: AVAudioPCMBuffer) throws -> Data {
+        // Put temporary audio on the recording volume even when macOS has little free space.
+        let files = FileManager.default
+        let directory = try? files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                       appropriateFor: url, create: true)
+        let out = (directory ?? files.temporaryDirectory).appending(path: "mm2t-piece-\(UUID().uuidString).m4a")
+        defer { try? files.removeItem(at: directory ?? out) }
+        try Self.write(buffer, to: out)
         return try Data(contentsOf: out)
     }
 
@@ -339,6 +359,7 @@ struct HostedPieces: Sendable {
 struct HostedSessionFeatures: Decodable, Sendable {
     let liveCaptions: Bool
     let suppressTrackBleed: Bool?
+    let resumeThrough: Int?
 }
 
 /// The plan's leases on this Mac, and what each meeting's pieces got back. One lives for the app's
@@ -375,6 +396,7 @@ public actor HostedLeases {
     private var sessionFeatures: [String: HostedSessionFeatures] = [:]
     func setFeatures(_ features: HostedSessionFeatures, for id: String) { sessionFeatures[id] = features }
     func suppressesTrackBleed(_ id: String) -> Bool { sessionFeatures[id]?.suppressTrackBleed == true }
+    func mayResume(_ id: String, at start: Int) -> Bool { start <= (sessionFeatures[id]?.resumeThrough ?? -1) }
     func allowsCaptions(_ id: String) -> Bool { sessionFeatures[id]?.liveCaptions ?? true }
 
     // Only a lease opened for ASR has a known budget. An adopted caption lease may already have spent it.

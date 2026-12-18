@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreAudio
 import MM2TCore
+import ScriptingBridge
 
 /// Reads the raw inputs for `MeetingDetector` from the system. Each source degrades on its own:
 ///
@@ -20,7 +21,7 @@ public enum SystemSignalReader {
             clients: clients,
             frontmostBundleID: bundleID,
             frontmostWindowTitle: frontmost.flatMap { focusedWindowTitle(pid: $0.processIdentifier) },
-            browserURL: bundleID.flatMap(activeTabURL))
+            browserURL: frontmost.flatMap { app in app.bundleIdentifier.flatMap { activeTabURL(bundleID: $0, pid: app.processIdentifier) } })
     }
 
     /// The name Finder shows for an installed app; nil when no app has `bundleID`.
@@ -45,11 +46,42 @@ public enum SystemSignalReader {
 
     /// nil for non-browsers, for browsers without a scripting URL, and when Automation is not granted.
     public static func activeTabURL(bundleID: String) -> URL? {
-        guard let script = BrowserScripting.activeTabScript(bundleID),
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        // A browser driven by automation (such as the Mbot worker's) shares the user's bundle ID; ask the user's own.
+        let app = running.first { $0 == NSWorkspace.shared.frontmostApplication }
+            ?? running.first { !isAutomated($0.processIdentifier) } ?? running.first
+        return activeTabURL(bundleID: bundleID, pid: app?.processIdentifier)
+    }
+
+    /// The active tab of one running instance. Apple Events sent by bundle ID reach whichever instance
+    /// launched first, so they go to the process itself.
+    public static func activeTabURL(bundleID: String, pid: pid_t?) -> URL? {
+        guard BrowserScripting.scriptableBrowsers.contains(bundleID),
               Permissions.automation(of: bundleID) == .granted else { return nil }
-        var error: NSDictionary?
-        let result = NSAppleScript(source: script)?.executeAndReturnError(&error)
-        return result?.stringValue.flatMap(URL.init(string:))
+        if bundleID == "com.apple.Safari" || pid == nil {
+            guard let script = BrowserScripting.activeTabScript(bundleID) else { return nil }
+            var error: NSDictionary?
+            let result = NSAppleScript(source: script)?.executeAndReturnError(&error)
+            return result?.stringValue.flatMap(URL.init(string:))
+        }
+        guard let pid, let browser = SBApplication(processIdentifier: pid) else { return nil }
+        browser.timeout = 60
+        // A process can return a plain SBApplication without Chromium's KVC
+        // accessors. Use its dictionary codes (cwin, acTa, URL ) directly.
+        guard let window = browser.elementArray(withCode: 0x6377696E).firstObject as? SBObject else { return nil }
+        let tab = window.property(withCode: 0x61635461)
+        return (tab.property(withCode: 0x55524C20).get() as? String).flatMap(URL.init(string:))
+    }
+
+    /// True for a browser started by test or bot automation, from its launch arguments.
+    static func isAutomated(_ pid: pid_t) -> Bool {
+        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return false }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return false }
+        let text = String(decoding: buffer.prefix(size), as: UTF8.self)
+        return text.contains("--enable-automation") || text.contains("--remote-debugging-pipe")
     }
 }
 

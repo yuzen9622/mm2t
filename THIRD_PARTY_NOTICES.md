@@ -4,6 +4,10 @@ mm2t separates speakers on the Mac with the software and models below. The SDK i
 
 ## Software
 
+### Open Bot Avatar 0.5.2
+
+The Mac app bundles the [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) renderer and animation frames for Mbot. Copyright (c) 2026 Dominik Scholz. The [MIT License](App/MM2T/OpenBotAvatar-LICENSE.txt) is included with the app.
+
 ### OpenCC Taiwan character variants
 
 The on-device Nemotron formatter uses the TWVariants character pairs from [OpenCC 1.1.9](https://github.com/BYVoid/OpenCC/blob/ver.1.1.9/data/dictionary/TWVariants.txt), Copyright the OpenCC contributors, under the [Apache License 2.0](https://github.com/BYVoid/OpenCC/blob/ver.1.1.9/LICENSE). The pairs have been adapted into a Swift dictionary.
@@ -902,7 +906,7 @@ The CPU extractor uses ONNX Runtime 1.28.2 (MIT), kaldi-native-fbank 1.23.1 (Apa
 
 ## Model brand icons
 
-The model picker uses [Lobe Icons 2.13.0](https://github.com/lobehub/lobe-icons) from @lobehub/icons-static-png, plus the [Soniox](https://soniox.com/icons/favicon-96x96.png) and [MediaTek](https://www.mediatek.com/hubfs/fav-icon.ico) website icons. Brand marks belong to their respective owners.
+The model picker uses [Lobe Icons 2.13.0](https://github.com/lobehub/lobe-icons) from @lobehub/icons-static-png, plus the [Soniox](https://soniox.com/icons/favicon-96x96.png), [Hermes Agent](https://hermesagent.com/docs/img/apple-touch-icon.png) and [MediaTek](https://www.mediatek.com/hubfs/fav-icon.ico) website icons. Brand marks belong to their respective owners.
 
 MIT License
 

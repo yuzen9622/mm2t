@@ -45,11 +45,17 @@ public final class ProcessingQueue {
     public private(set) var jobs: [MeetingID: JobState] = [:]
     /// The final result and its revision let observers present it once, even if queue changes coalesce.
     public private(set) var lastResult: (revision: Int, outcome: Outcome)?
+    /// A short-lived visual cue. Opening an old, completed meeting must not replay it.
+    public private(set) var summaryFinishedAt: Date?
     /// Bumped whenever a meeting document may have changed, so open views reload.
     public private(set) var revision = 0
 
+    /// Relay edits change the same documents as queued jobs, without starting a new job.
+    func meetingDidChange() { revision += 1 }
+
     /// Called with each meeting a job finished processing.
     @ObservationIgnored public var onCompleted: (@MainActor (Meeting) -> Void)?
+    @ObservationIgnored var mbotSpeakers: ((MeetingID) async throws -> (turns: [MeetingSpeakerTurn], owner: String))?
     @ObservationIgnored var onJobFinished: (@MainActor () -> Void)?
     @ObservationIgnored private let makePipeline: @MainActor () throws -> PipelineBuild
     @ObservationIgnored private let makeSpeakerPipeline: @MainActor () throws -> PipelineBuild
@@ -196,6 +202,7 @@ public final class ProcessingQueue {
 
     private func execute(_ operation: ProcessingOperation, on id: MeetingID, using prepared: MeetingProcessingPipeline?) async {
         lastResult = nil
+        summaryFinishedAt = nil
         defer {
             if case .failed(_, let reason) = jobs[id] {
                 lastResult = (revision, .failed(id, reason: reason))
@@ -239,10 +246,22 @@ public final class ProcessingQueue {
             case .regenerate: meeting = try await pipeline.regenerateLLMOutputs(id, progress: progress)
             case .reseparate:
                 jobs[id] = .running(.diarize)
-                meeting = try await pipeline.reseparateSpeakers(id)
+                var separation = pipeline
+                if let mbotSpeakers, pipeline.meetingSpeakers == nil, try await pipeline.library.meeting(id).hasMbotSpeakers {
+                    let source = try await mbotSpeakers(id)
+                    guard !source.turns.isEmpty else { throw URLError(.cannotDecodeContentData) }
+                    separation.meetingSpeakers = source.turns
+                    separation.meetingOwnerName = source.owner
+                    try Task.checkCancellation()
+                }
+                meeting = try await separation.reseparateSpeakers(id)
             }
             switch meeting.status {
             case .completed:
+                if operation != .reseparate, meeting.deferredAIStep == nil, !meeting.outputs.isStale,
+                   meeting.outputs.summary != nil || meeting.summaryMarkdown?.isEmpty == false {
+                    summaryFinishedAt = Date()
+                }
                 lastResult = (revision, .completed(meeting.id, title: meeting.metadata.title))
                 jobs[id] = .completed
                 onCompleted?(meeting)

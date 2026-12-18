@@ -3,6 +3,25 @@ import AppKit
 import MM2TApp
 import MM2TCore
 
+/// Opt-in UI fixture with no connection to real calendars or accepted invitations.
+actor ReplayCalendar: CalendarSource {
+    nonisolated let kind = CalendarSourceKind.google
+    private var connected = true
+    private let date = Date()
+    func status() -> CalendarConnection { connected ? .connected : .disconnected }
+    func connect() { connected = true }
+    func disconnect() { connected = false }
+    func events(from start: Date, to end: Date) -> [CalendarEvent] {
+        guard connected else { return [] }
+        return [("Test · Design review", "https://meet.google.com/abc-defg-hij", -300.0),
+                ("Test · Weekly planning", "https://teams.live.com/meet/123456789", 3600.0)].map { title, link, offset in
+            CalendarEvent(id: link, title: title, start: date.addingTimeInterval(offset),
+                          end: date.addingTimeInterval(offset + 1800), isAllDay: false, calendar: "Test",
+                          link: URL(string: link), source: kind)
+        }
+    }
+}
+
 @MainActor
 enum AssistantScenarioRunner {
     static var requested: Bool { UserDefaults.standard.string(forKey: "MM2TAssistantScenario") != nil }

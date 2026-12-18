@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "mm2t for Google Meet",
+  "version": "1.0.0",
+  "description": "Open the current Google Meet in mm2t to add your Mbot.",
+  "content_scripts": [{
+    "matches": ["https://meet.google.com/*"],
+    "js": ["add-mbot.js"],
+    "run_at": "document_idle"
+  }]
+}

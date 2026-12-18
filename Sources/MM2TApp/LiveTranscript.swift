@@ -223,6 +223,7 @@ public final class LiveTranscript {
         let oldest = captions.segments.first?.id ?? captions.partialID
         streamIdentities = streamIdentities.filter { $0.key >= oldest }
         let turns = captions.timedTurns
+        var previousTurn: Int?
         func add(_ span: CaptionSpan, id: Int, translation: String?) {
             guard let start = wallClock(ofRecordingSecond: span.range.start) else { return }
             let turn = turns.last { $0.id <= id && $0.source == span.speaker }
@@ -233,7 +234,9 @@ public final class LiveTranscript {
             var owner = cached?.source == span.speaker && (cached?.voice.range.overlap(with: interval) ?? 0) > 0
                 ? cached?.voice : nil
             var candidate: CaptionVoice?
-            for voice in voices where voice.range.overlap(with: interval) > 0 {
+            for voice in owner == nil ? voices : [] {
+                guard voice.range.overlap(with: interval) > 0 else { continue }
+                if let captionID = voice.captionID, captionID != turnID { continue }
                 if voice.sourceKey.hasPrefix("stream-"), voice.sourceKey != span.speaker { continue }
                 if let candidate, candidate.sourceKey != voice.sourceKey || candidate.speaker != voice.speaker {
                     owner = nil
@@ -251,7 +254,8 @@ public final class LiveTranscript {
             }
             let bubble = Bubble(id: .caption(id), speaker: owner?.speaker, appearance: owner?.appearance,
                                 source: span.speaker, text: text, translation: translation)
-            append(bubble, to: &rows, start: start, previousEnd: previous)
+            append(bubble, to: &rows, start: start, previousEnd: previousTurn == turnID ? previous : nil)
+            previousTurn = turnID
             previous = wallClock(ofRecordingSecond: span.range.end)
         }
         for item in captions.segments {

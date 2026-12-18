@@ -1,4 +1,5 @@
 import Foundation
+import MM2TCore
 import Observation
 
 @MainActor @Observable
@@ -57,6 +58,18 @@ public final class TodoStatus {
         if write(id, done: value, anchor: anchor) {
             onLocalChange?(id)
             onToggle?(id, value)
+        }
+    }
+
+    func carryActionItemState(from old: Meeting, to new: Meeting) {
+        guard old.id == new.id, let before = old.outputs.summary?.actionItems, let after = new.outputs.summary?.actionItems,
+              before.count == after.count else { return }
+        for index in before.indices where before[index] != after[index] {
+            let oldPrint = AssistantTaskRef.fingerprint(before[index]), newPrint = AssistantTaskRef.fingerprint(after[index])
+            carry(Self.id(meeting: old.id, index: index),
+                  marksFrom: AssistantTaskRef.markKey(in: old, at: index, fingerprint: oldPrint),
+                  to: AssistantTaskRef.markKey(in: new, at: index, fingerprint: newPrint),
+                  anchor: newPrint, replacing: oldPrint)
         }
     }
 

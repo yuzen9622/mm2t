@@ -727,7 +727,7 @@ package struct LLMTasks: Sendable {
             actionItems: output.actionItems.map { item in
                 // An owner outside this meeting is dropped rather than failing the whole summary.
                 let owner = item.owner.map(SpeakerID.init).flatMap { speakers.contains($0) ? $0 : nil }
-                let due = ActionDeadline.parse(item.dueDate, timeZoneIdentifier: request.timeZoneIdentifier)
+                let due = request.actionDeadline(item.dueDate, sources: item.sources)
                 return .init(text: item.text, owner: owner, sources: Self.sources(item.sources, within: ids), due: due)
             })
     }

@@ -62,9 +62,11 @@ public struct CaptionVoice: Sendable, Equatable {
     /// nil while the microphone cluster has too little audio to check enrollment.
     public let speaker: LiveTranscriptLine.Speaker?
     public let sourceKey: String
+    public let captionID: Int?
     public let appearance: SpeakerAppearance
 
-    public init(range: TimeRange, speaker: LiveTranscriptLine.Speaker?, appearance: SpeakerAppearance, sourceKey: String? = nil) {
+    public init(range: TimeRange, speaker: LiveTranscriptLine.Speaker?, appearance: SpeakerAppearance, sourceKey: String? = nil, captionID: Int? = nil) {
+        self.captionID = captionID
         self.sourceKey = sourceKey ?? appearance.key
         self.range = range
         self.speaker = speaker
