@@ -24,6 +24,8 @@ xcodebuild -project App/MM2T.xcodeproj -scheme mm2t -configuration Debug \
 open .build/xcode/Build/Products/Debug/mm2t.app
 ```
 
+ad-hoc 簽章沒有 Team ID，hardened runtime 的 library validation 會拒絕載入同樣是 ad-hoc 簽章的 llama、whisper、Sparkle 等 framework。所以 Debug 版改用 `App/Config/MM2TDebug.entitlements`，多加了 `com.apple.security.cs.disable-library-validation`；`crispasr` 在 ad-hoc 建置時則不開 hardened runtime。
+
 macOS 依程式碼簽章記住權限。用 ad-hoc 簽章時，每次重新建置都可能需要重新授權。如果你有 Apple Development 憑證，改傳 `CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM=<你的 Team ID>`，權限就能保留。
 
 Debug 版的 bundle id 是 `dev.mm2t.app.debug`（名稱顯示為「mm2t Dev」，app group 為 `<Team ID>.dev.mm2t.debug`），和正式版的 `dev.mm2t.app` 分開，所以系統權限、偏好設定和 widget 資料互不影響。兩者仍共用 `~/Library/Application Support/mm2t` 資料夾和 `mm2t://` 網址。
