@@ -231,6 +231,15 @@ extension CollabService: CloudSyncHTTP {}
 
     func accountChanged() { trigger() }
 
+    // The relay only signals a change. The normal pull validates and advances the persisted cursor.
+    @ObservationIgnored private var lastSignal: (generation: Int, cursor: Int64)?
+    func remoteChanges(through cursor: Int64, owner: String) {
+        guard owner == state.owner, owner == access()?.owner, cursor > state.cursor else { return }
+        if let lastSignal, lastSignal.generation == accountGeneration, lastSignal.cursor >= cursor { return }
+        lastSignal = (accountGeneration, cursor)
+        trigger()
+    }
+
     private struct ActiveAccount: Codable { let owner: String? }
 
     private func accountFile(_ owner: String) -> URL {

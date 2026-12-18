@@ -172,6 +172,7 @@ package struct MacRefusal: Error, Equatable {
     /// Reports the backend has not confirmed yet; they are sent again before the next claim.
     private var unreported: [String] = []
     var speechSettings: (() -> [String: String])?
+    var syncChanged: ((Int64, String) -> Void)?
     private var syncedSpeech: [String: String]?
 
     /// One round: resend unconfirmed reports, claim the waiting commands and report each result.
@@ -193,8 +194,10 @@ package struct MacRefusal: Error, Equatable {
         guard let (data, status) = try? await http.mbotRequest("GET", path: ["mac", "commands"],
                                                                 query: [URLQueryItem(name: "device", value: device)], body: nil, owner: owner),
               status == 200,
-              let page = try? JSONDecoder().decode(Page.self, from: data) else { return }
+              let page = try? JSONDecoder().decode(Page.self, from: data), self.owner() == owner else { return }
+        if let cursor = page.syncCursor { syncChanged?(cursor, owner) }
         for command in page.commands {
+            guard self.owner() == owner else { return }
             if ["meetings_search", "transcript_read"].contains(command.kind) {
                 let (outcome, result) = await run(command)
                 guard self.owner() == owner else { return }
@@ -378,7 +381,10 @@ package struct MacRefusal: Error, Equatable {
         }
     }
 
-    private struct Page: Decodable { let commands: [MacCommand] }
+    private struct Page: Decodable {
+        let commands: [MacCommand]
+        let syncCursor: Int64?
+    }
     private struct Report: Encodable { let status: String; let result: MacResult }
 }
 
@@ -548,6 +554,7 @@ extension AppController {
             },
             folder: { folders.folder(of: $0) })
         let relay = MbotRelay(http: account.service, owner: { account.user?.id }, handlers: handlers, store: store)
+        relay.syncChanged = { [weak self] cursor, owner in self?.cloudSync?.remoteChanges(through: cursor, owner: owner) }
         let macKey = "mbot.recordingMac"
         let mac = store.string(forKey: macKey) ?? UUID().uuidString
         store.set(mac, forKey: macKey)
