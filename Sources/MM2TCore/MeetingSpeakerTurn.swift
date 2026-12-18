@@ -38,7 +38,12 @@ package struct MeetingSpeakerTurn: Decodable, Sendable {
             guard line.speaker != .me, !line.isOverlapping, line.words.count > 1,
                   Set(candidates.map(\.source)).count > 1 else { result.append(line); continue }
             // A word spanning multiple turns keeps its local speaker without hiding its neighbours.
-            let ids = line.words.map { singleSpeaker(candidates, during: $0.range)?.source }
+            var ids = line.words.map { singleSpeaker(candidates, during: $0.range)?.source }
+            // A trailing punctuation token can lie past a speaker boundary but has no voice.
+            for i in line.words.indices.dropFirst() where line.words[i].range.duration == 0 &&
+                line.words[i].text.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)).isEmpty {
+                ids[i] = ids[i - 1]
+            }
             guard Set(ids).count > 1 else { result.append(line); continue }
             var start = 0
             for end in 1...ids.count where end == ids.count || ids[end] != ids[start] {

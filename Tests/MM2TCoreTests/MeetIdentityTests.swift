@@ -35,6 +35,15 @@ import Testing
         #expect(await world.voiceprints.allPersons() == original)
     }
 
+    @Test func punctuationCannotCreateAnotherSpeakerDuringOverlap() {
+        let words = [TimedWord("Hi", 1.96, 2.28), TimedWord("。", 2.28, 2.28)]
+        let lines = Alignment.utterances(me: [], remote: words, segments: [.init(speaker: .remote(1),
+            range: .init(start: 1, end: 3))], overlaps: [])
+        let turns = [MeetingSpeakerTurn(speakerId: "a", name: "A", startMs: 1469, endMs: 2219, avatar: nil),
+                     MeetingSpeakerTurn(speakerId: "b", name: "B", startMs: 1810, endMs: 2560, avatar: nil)]
+        #expect(MeetingSpeakerTurn.split(lines, using: turns) == lines)
+    }
+
     @Test func liveConfirmationIsLimitedToTheOwnerAndNonconflictingLocalVoice() async throws {
         let world = try await World()
         try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 1, 0])])
