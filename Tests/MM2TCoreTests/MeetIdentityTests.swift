@@ -35,6 +35,24 @@ import Testing
         #expect(await world.voiceprints.allPersons() == original)
     }
 
+    @Test func selectingMyProfileForAMeetSpeakerMergesInsteadOfRenaming() async throws {
+        let world = try await World()
+        try await world.voiceprints.enrollUser(name: "Me", embeddings: [Embedding([0, 1, 0])])
+        let owner = try #require(await world.voiceprints.user())
+        var pipeline = world.pipeline
+        pipeline.meetingSpeakers = [early]
+        let meeting = try await pipeline.process(world.record().id)
+        let before = await world.voiceprints.allPersons()
+        _ = try await world.editing.rename(early.source, in: meeting.id, to: .existing(owner.id), learn: false)
+        let saved = try await world.library.meeting(meeting.id)
+        #expect(saved.resolve(early.source) == .me)
+        #expect(!saved.speakers.contains { $0.person == owner.id })
+        #expect(saved.utterances.first?.speaker == .me)
+        #expect(!saved.remoteSegments.contains { $0.speaker == early.source })
+        #expect(saved.outputs.isStale)
+        #expect(await world.voiceprints.allPersons() == before)
+    }
+
     @Test func punctuationCannotCreateAnotherSpeakerDuringOverlap() {
         let words = [TimedWord("Hi", 1.96, 2.28), TimedWord("。", 2.28, 2.28)]
         let lines = Alignment.utterances(me: [], remote: words, segments: [.init(speaker: .remote(1),

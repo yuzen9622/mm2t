@@ -55,7 +55,9 @@ public final class MeetingListModel {
             let directory = SpeakerAppearanceDirectory(people)
             let meetings = try await library.list()
             var loaded: [MeetingRow] = []
-            for meeting in meetings {
+            let owner = people.first { $0.isUser == true }?.id
+            for stored in meetings {
+                let meeting = stored.displayingMbotOwner(owner)
                 let presentation = MeetingPresentation(meeting: meeting, names: names, labels: Self.labels(me: meLabel))
                 let status = Self.status(meeting.status, job: queue.jobs[meeting.id])
                 let canProcess = await library.canProcess(meeting)

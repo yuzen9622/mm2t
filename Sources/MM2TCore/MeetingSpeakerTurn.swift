@@ -134,6 +134,21 @@ extension Meeting {
         return clusters
     }
 
+    package var hasMbotSpeakers: Bool {
+        speakers.contains { $0.id.rawValue.hasPrefix("mbot-") } || mergedSpeakers.keys.contains { $0.rawValue.hasPrefix("mbot-") }
+    }
+
+    // Older imports could link a Meet speaker to the user's Person without
+    // merging the speaker. Normalize a display copy without rewriting the file.
+    package func displayingMbotOwner(_ owner: PersonID?) -> Meeting {
+        guard let owner, hasMbotSpeakers else { return self }
+        let linked = speakers.filter { $0.person == owner }
+        guard !linked.isEmpty else { return self }
+        var copy = self
+        copy.mergeIntoOwner(Set(linked.map(\.id)))
+        return copy
+    }
+
     mutating func mergeIntoOwner(_ ids: Set<SpeakerID>) {
         guard !ids.isEmpty else { return }
         for id in ids { mergedSpeakers[id] = .me }

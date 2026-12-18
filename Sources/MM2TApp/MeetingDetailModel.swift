@@ -113,11 +113,11 @@ public final class MeetingDetailModel {
                 || self.meeting?.utterances.isEmpty != meeting.utterances.isEmpty || self.meeting?.metadata.duration != meeting.metadata.duration {
                 trackPreview = meeting.rawTrackPreview
             }
-            self.meeting = meeting
             hasAudio = await library.hasAudio(meeting)
             canProcess = await library.canProcess(meeting)
             names = await voiceprints.names()
             people = await voiceprints.allPersons().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            self.meeting = meeting.displayingMbotOwner(people.first { $0.isUser == true }?.id)
             if audioLoad == nil, let playback {
                 // Sync can restart the view task while the audio device is opening. All
                 // callers must wait for the same players before seeking to a source.

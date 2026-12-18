@@ -56,8 +56,13 @@ public struct SpeakerEditing: Sendable {
             try await voiceprints.removeEmbeddings(meeting.speakers[index].learnableEmbeddings, from: previous)
         }
         let id = meeting.speakers[index].id
-        meeting.speakers[index].person = person
-        meeting.suggestions.items.removeAll { $0.speaker == id }
+        if meeting.hasMbotSpeakers, await voiceprints.person(person)?.isUser == true {
+            meeting.mergeIntoOwner([id])
+            meeting.invalidateSpeakerOutputs()
+        } else {
+            meeting.speakers[index].person = person
+            meeting.suggestions.items.removeAll { $0.speaker == id }
+        }
         try await library.save(meeting)
         return meeting
     }
@@ -139,23 +144,8 @@ public struct SpeakerEditing: Sendable {
         else { throw SpeakerEditError.notHeardOnMic(claimed.id) }
         try await voiceprints.addUserEmbeddings(claimed.learnableEmbeddings)
 
-        meeting.speakers.remove(at: index)
-        meeting.mergedSpeakers[claimed.id] = .me
-        for index in meeting.utterances.indices where meeting.utterances[index].speaker == claimed.id {
-            meeting.utterances[index].speaker = .me
-        }
-        meeting.remoteSegments = meeting.remoteSegments.map {
-            $0.speaker == claimed.id ? SpeakerSegment(speaker: .me, range: $0.range, requiresOverlap: $0.requiresOverlap) : $0
-        }
-        meeting.micSegments = meeting.micSegments?.map {
-            $0.speaker == claimed.id ? SpeakerSegment(speaker: .me, range: $0.range, requiresOverlap: $0.requiresOverlap) : $0
-        }
-        meeting.suggestions.items.removeAll { $0.speaker == claimed.id }
-        meeting.suggestions.isStale = true
-        let outputs = meeting.outputs
-        if outputs.cleaned != nil || outputs.digests != nil || outputs.summary != nil {
-            meeting.outputs.isStale = true
-        }
+        meeting.mergeIntoOwner([claimed.id])
+        meeting.invalidateSpeakerOutputs()
         try await library.save(meeting)
         return meeting
     }
