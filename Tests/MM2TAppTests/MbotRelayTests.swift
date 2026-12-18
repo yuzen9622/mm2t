@@ -4,6 +4,20 @@ import Foundation
 import Testing
 
 @MainActor @Suite struct MbotRelayTests {
+    @Test func everyLocalMbotCaptionStreamHintsTheAssistantName() async throws {
+        let provider = FakeStreamingSTT()
+        let chain = StreamingTranscriptionChain([.init(.local, provider)])
+        let socket = URLSession.shared.webSocketTask(with: try #require(URL(string: "wss://localhost")))
+        defer { socket.cancel() }
+        for stream in ["first", "resumed"] {
+            let count = provider.requests.get.count
+            let input = MbotLocalSpeech.Input(socket: socket, stream: stream, provider: chain)
+            defer { input.stop() }
+            #expect(await eventually { provider.requests.get.count > count })
+            #expect(provider.requests.get.last == StreamingTranscriptionRequest(languageCode: nil, hints: ["Mbot"], sampleRate: 16_000))
+        }
+    }
+
     @Test func lateCaptionPhotoIsScopedToTheParticipantAndAttendance() throws {
         let rows = #"""
         [

@@ -105,7 +105,7 @@ import Observation
         }
     }
 
-    @MainActor private final class Input {
+    @MainActor final class Input {
         private let frames = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(32))
         private var job: Task<Void, Never>?
         private var timeout: Task<Void, Never>?
@@ -113,7 +113,7 @@ import Observation
         init(socket: URLSessionWebSocketTask, stream: String, provider: any StreamingTranscriptionProvider) {
             job = Task { [frames] in
                 do {
-                    let session = try await provider.open(.init(languageCode: nil, hints: [], sampleRate: 16000))
+                    let session = try await provider.open(.init(languageCode: nil, hints: ["Mbot"], sampleRate: 16_000))
                     let reader = Task {
                         for try await event in session.events {
                             let text: String
