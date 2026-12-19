@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-20
+
 ### Added
 
 - 共享會議預設開啟「依字幕自動更新」。助理會使用主持人的 AI 額度，依定稿字幕更新白板、甘特圖、待辦或文件，並在需要時公開留言。主持人可在開始共享前或會議中關閉。
@@ -488,7 +490,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/yuzen9622/mm2t/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/yuzen9622/mm2t/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/yuzen9622/mm2t/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/yuzen9622/mm2t/compare/v1.7.0...v1.8.1
