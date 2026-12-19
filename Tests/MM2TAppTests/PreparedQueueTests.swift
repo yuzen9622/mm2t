@@ -44,6 +44,7 @@ import Testing
         queue.onJobFinished = { finished += 1 }
         await queue.run(.process, on: id)
         guard case .failed(_, let reason) = queue.jobs[id] else { Issue.record("expected pipeline failure"); return }
+        #expect(queue.summaryFinishedAt == nil)
         #expect(queue.lastResult?.outcome == .failed(id, reason: reason))
         #expect(finished == 1)
     }
@@ -102,6 +103,7 @@ import Testing
         let result = try await world.library.meeting(second.id)
         #expect(queue.lastResult?.outcome == .completed(second.id, title: result.metadata.title))
         #expect(result.status == .completed)
+        #expect(queue.summaryFinishedAt != nil)
         #expect(result.outputs.cleaned != nil && result.outputs.digests != nil && result.outputs.summary != nil)
     }
 }

@@ -58,7 +58,7 @@ public final class MeetingDetailModel {
     public private(set) var hasAudio = false
     public private(set) var canProcess = false
     public var playback: (any MeetingPlayback)? { hasAudio ? player : nil }
-    @ObservationIgnored private var loadedAudio = false
+    @ObservationIgnored private var audioLoad: Task<Void, Never>?
     @ObservationIgnored private let learn: @MainActor (String) -> Bool
     /// Brief confirmations of what a correction changed beyond the line the user edited, oldest first.
     public private(set) var notices: [EditNotice] = []
@@ -113,17 +113,20 @@ public final class MeetingDetailModel {
                 || self.meeting?.utterances.isEmpty != meeting.utterances.isEmpty || self.meeting?.metadata.duration != meeting.metadata.duration {
                 trackPreview = meeting.rawTrackPreview
             }
-            self.meeting = meeting
             hasAudio = await library.hasAudio(meeting)
             canProcess = await library.canProcess(meeting)
             names = await voiceprints.names()
             people = await voiceprints.allPersons().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            if !loadedAudio, let playback {
-                // Queue updates can reenter load while playback is still opening its tracks.
-                loadedAudio = true
-                await playback.load(mic: await library.audioURL(meeting, track: .me),
-                              remote: await library.audioURL(meeting, track: .remote))
+            self.meeting = meeting.displayingMbotOwner(people.first { $0.isUser == true }?.id)
+            if audioLoad == nil, let playback {
+                // Sync can restart the view task while the audio device is opening. All
+                // callers must wait for the same players before seeking to a source.
+                audioLoad = Task { [library] in
+                    await playback.load(mic: await library.audioURL(meeting, track: .me),
+                                        remote: await library.audioURL(meeting, track: .remote))
+                }
             }
+            await audioLoad?.value
             await reminders?.fillMissingDeadlines(reminderDrafts())
             if !Task.isCancelled, let utterance, let source = meeting.utterance(utterance) {
                 jump(to: JumpTarget(utterance: source.id, time: source.range.start))
@@ -172,7 +175,10 @@ public final class MeetingDetailModel {
         }
     }
 
-    public var canReseparate: Bool { hasAudio && meeting?.transcription != nil && meeting?.status == .completed && canEditSpeakers }
+    public var canReseparate: Bool {
+        guard let meeting, !meeting.hasOnlySharedAudio else { return false }
+        return hasAudio && meeting.transcription != nil && meeting.status == .completed && canEditSpeakers
+    }
 
     /// Re-separation rebuilds speakers, dropping names the user assigned and merges they made.
     public var reseparationDiscardsEdits: Bool {
@@ -618,7 +624,7 @@ public final class MeetingDetailModel {
 
     /// Shows `new`, a version of the meeting saved by carrying or taking back a correction.
     private func replaceMeeting(_ old: Meeting, with new: Meeting) {
-        carryActionItemState(from: old, to: new)
+        todos?.carryActionItemState(from: old, to: new)
         meeting = new
         // A draft begun meanwhile was based on the older document; the user's words win.
         for kind in documentDrafts.keys {
@@ -674,18 +680,6 @@ public final class MeetingDetailModel {
             } catch {
                 errorMessage = error.localizedDescription
             }
-        }
-    }
-
-    private func carryActionItemState(from old: Meeting, to new: Meeting) {
-        guard let todos, let before = old.outputs.summary?.actionItems, let after = new.outputs.summary?.actionItems,
-              before.count == after.count else { return }
-        for index in before.indices where before[index] != after[index] {
-            let oldPrint = AssistantTaskRef.fingerprint(before[index]), newPrint = AssistantTaskRef.fingerprint(after[index])
-            todos.carry(TodoStatus.id(meeting: id, index: index),
-                        marksFrom: AssistantTaskRef.markKey(in: old, at: index, fingerprint: oldPrint),
-                        to: AssistantTaskRef.markKey(in: new, at: index, fingerprint: newPrint),
-                        anchor: newPrint, replacing: oldPrint)
         }
     }
 

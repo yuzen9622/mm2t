@@ -50,6 +50,12 @@ struct CollabGeneration: Sendable {
     private mutating func route(_ op: CollabOp) -> CollabOp? {
         if case .create(let id, let kind, let title, _) = op {
             guard target == nil, case .command(let newID, let source) = mode, !title.isEmpty else { rejected += 1; return nil }
+            if kind == .whiteboard, let board = components.first(where: { $0.kind == .whiteboard }) {
+                guard source == .command else { rejected += 1; return nil }
+                select(board)
+                modelID = id
+                return nil
+            }
             modelID = id
             target = newID
             self.kind = kind
@@ -112,6 +118,9 @@ struct CollabGeneration: Sendable {
             case (.whiteboard, .nodes), (.whiteboard, .edges), (.poll, .options), (.gantt, .tasks), (.actions, .rows): return true
             default: return false
             }
+        case .pin(_, let module):
+            guard case .command(_, .command) = mode, kind == .whiteboard else { return false }
+            return components.contains { $0.id == module && !$0.building && [.actions,.poll,.gantt,.document].contains($0.kind) }
         case .setElement, .removeElement:
             if case .command(_, .command) = mode { return kind == .whiteboard && !created }
             return false

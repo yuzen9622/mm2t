@@ -5,6 +5,23 @@ import Testing
 
 /// Stub responses verify prompt delivery and output preservation, not model compliance.
 @Suite struct SummaryFidelityTests {
+    @Test(arguments: ["00:00:00", "23:59:59", "18:09:38"])
+    func weekdayAloneDoesNotCreateATimedReminder(_ clock: String) async throws {
+        let output = #"{"decisions":[],"discussionPoints":[],"actionItems":[{"text":"星期五交稿","owner":null,"sources":["u1"],"dueDate":"2026-12-18T\#(clock)+08:00"}]}"#
+        let server = StubServer { _ in .status(200, Fixture.gemini(output)) }
+        let llm = GeminiLLM(apiKey: "test", session: server.session)
+        let lines = [utterance("u1", "r1", 0, "我們決定星期五交稿由小林負責"),
+                     utterance("u2", "r2", 10, "晚上十一點五十九分關門")]
+        let summary = try await llm.summarize(request(lines))
+        let due = try #require(summary.actionItems.first?.due)
+        #expect(!due.hasTime)
+        #expect(due.dateComponents.day == 18)
+        #expect(due.dateComponents.hour == nil)
+        let explicit = [utterance("u1", "r1", 0, "星期五 " + clock + " 交稿")]
+        let timed = try await llm.summarize(request(explicit))
+        #expect(timed.actionItems.first?.due?.hasTime == true)
+    }
+
     private let initial = [
         utterance("u1", "r1", 0, "如果需要範例我可以提供，現在先不要列固定交付"),
         utterance("u2", "r2", 10, "我會在下次會議前整理測試報告"),

@@ -18,7 +18,10 @@ install -m 644 "$stage/LICENSE" "$stage/THIRD_PARTY_NOTICES.txt" "$notices/"
 install_name_tool -change @rpath/libc2pa_c.dylib @executable_path/../Frameworks/libc2pa_c.dylib "$exe"
 identity=${EXPANDED_CODE_SIGN_IDENTITY:--}
 for code in "$lib" "$exe"; do
-    if [ "$CONFIGURATION" = Release ] && [ "$identity" != - ]; then
+    if [ "$identity" = - ]; then
+        # Library validation rejects ad-hoc libraries, which have no Team ID.
+        codesign --force --sign - "$code"
+    elif [ "$CONFIGURATION" = Release ]; then
         codesign --force --options runtime --timestamp --sign "$identity" "$code"
     else
         codesign --force --options runtime --sign "$identity" "$code"

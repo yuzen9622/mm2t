@@ -140,7 +140,8 @@ struct WholeMeetingTests {
     @Test func hostedMeetingKeepsValidResultsWhenOptionalDetailsAreInvalid() async throws {
         let content = #"""
         {"summary":{"headline":"驗收","title":"報告","decisions":[],"discussionPoints":[],"actionItems":[
-            {"text":"明天交報告","owner":"me","dueDate":"明天","sources":["u0"]}]},
+            {"text":"明天交報告","owner":"me","dueDate":"明天","sources":["u0"]},
+            {"text":"星期五交付驗收報告","owner":"me","dueDate":"2026-12-18T18:09:38+08:00","sources":["u1499"]}]},
          "people":{"digests":[{"speaker":"unknown","points":[]},{"speaker":"me","points":[{"text":"交報告","sources":["u0"]}]}]},
          "edits":[{"source":"u0","text":"正確修訂"},{"source":"u1","text":"甲"},{"source":"u1","text":"乙"},
                   {"source":"u9999","text":"不存在"},{"source":"u2","text":" "}]}
@@ -153,6 +154,9 @@ struct WholeMeetingTests {
         let action = try #require(meeting.outputs.summary?.actionItems.first)
         #expect(action.text == "明天交報告")
         #expect(action.due == nil)
+        let friday = try #require(meeting.outputs.summary?.actionItems.last?.due)
+        #expect(!friday.hasTime)
+        #expect(friday.dateComponents.hour == nil)
         #expect(meeting.outputs.digests?.map(\.speaker) == [.me])
         let paragraphs = try #require(meeting.outputs.cleaned?.paragraphs)
         #expect(paragraphs[0].text == "正確修訂")

@@ -5,6 +5,7 @@ public struct SpeakerAppearance: Hashable, Sendable {
     public let key: String
     public let portraitID: String?
     public let isUser: Bool
+    public fileprivate(set) var meetingPhoto: Data?
 
     public static let me = SpeakerAppearance(key: SpeakerID.me.rawValue, isUser: true)
 
@@ -45,6 +46,9 @@ public struct SpeakerAppearanceDirectory: Sendable {
         let id = meeting.resolve(speaker)
         if id == .me { return user }
         let linked = meeting.speaker(id)?.person.flatMap { known[$0] }
-        return linked ?? SpeakerAppearance(key: id.rawValue)
+        if let linked { return linked }
+        var appearance = SpeakerAppearance(key: id.rawValue)
+        appearance.meetingPhoto = meeting.speaker(id)?.meetingPhoto
+        return appearance
     }
 }

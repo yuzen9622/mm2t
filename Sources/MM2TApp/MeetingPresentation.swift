@@ -15,12 +15,14 @@ public struct PresentationLabels: Sendable {
     public var discussionPoints: String
     public var actionItems: String
     public var owner: @Sendable (String) -> String
+    public var unassignedOwner: String
 
     public init(
         me: String, viewTitle: @escaping @Sendable (TranscriptView) -> String, overlapping: String,
         notGenerated: String, stale: String, decisions: String, discussionPoints: String,
         actionItems: String, owner: @escaping @Sendable (String) -> String,
-        microphone: String = "Microphone", remoteAudio: String = "Remote audio"
+        microphone: String = "Microphone", remoteAudio: String = "Remote audio",
+        unassignedOwner: String = "Awaiting confirmation"
     ) {
         self.me = me
         self.microphone = microphone
@@ -33,6 +35,7 @@ public struct PresentationLabels: Sendable {
         self.discussionPoints = discussionPoints
         self.actionItems = actionItems
         self.owner = owner
+        self.unassignedOwner = unassignedOwner
     }
 }
 
@@ -141,7 +144,7 @@ public struct MeetingPresentation: Sendable {
 
     public var digests: [DigestSection]? {
         meeting.outputs.digests.map { digests in
-            digests.map { digest in
+            digests.filter { meeting.resolve($0.speaker) != .sharedAudio }.map { digest in
                 DigestSection(id: digest.speaker, speakerName: speakerName(digest.speaker),
                               points: rows(digest.points, section: "digest-\(digest.speaker.rawValue)"))
             }
@@ -154,7 +157,8 @@ public struct MeetingPresentation: Sendable {
                 decisions: rows(summary.decisions, section: "decision"),
                 discussionPoints: rows(summary.discussionPoints, section: "discussion"),
                 actionItems: summary.actionItems.enumerated().map { index, item in
-                    SourcedRow(id: "action-\(index)", speakerName: item.owner.map(speakerName), speakerID: item.owner,
+                    let owner = item.owner.flatMap { meeting.resolve($0) == .sharedAudio ? nil : $0 }
+                    return SourcedRow(id: "action-\(index)", speakerName: owner.map(speakerName), speakerID: owner,
                                text: substitute(item.text), jump: jump(item.sources),
                                due: item.due)
                 })
@@ -186,6 +190,19 @@ public struct MeetingPresentation: Sendable {
 
     // MARK: Export
 
+    private var summaryHeadline: String? {
+        guard let summary = meeting.outputs.summary, let raw = summary.headline else { return nil }
+        let text = substitute(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text != meeting.metadata.title.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        // The task list owns visibility and completion marks. A generated preview can
+        // otherwise bring back a deleted task or repeat a completed task as still open.
+        for item in summary.actionItems {
+            let task = substitute(item.text).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !task.isEmpty && text.contains(task) { return nil }
+        }
+        return text
+    }
+
     /// The same editable source feeds the document page, Markdown download and Word layout.
     public func documentMarkdown(_ kind: MeetingDocumentKind, actionItems: [SourcedRow]? = nil, completed: Set<String> = []) -> String {
         if let edited = meeting.editedMarkdown(kind) { return edited }
@@ -193,11 +210,12 @@ public struct MeetingPresentation: Sendable {
         var out = ExportText(format: .markdown)
         out.heading(1, labels.viewTitle(kind.view))
         out.line(meeting.metadata.title)
-        func section(_ title: String, _ rows: [SourcedRow]) {
+        func section(_ title: String, _ rows: [SourcedRow], showOwner: Bool = false) {
             guard !rows.isEmpty else { return }
             out.heading(2, title)
             for row in rows {
                 var details = row.speakerName.map { [labels.owner($0)] } ?? []
+                if showOwner && row.speakerName == nil { details.append(labels.owner(labels.unassignedOwner)) }
                 if let due = row.due {
                     details.append(due.date.formatted(Date.FormatStyle(date: .abbreviated,
                         time: due.hasTime ? .shortened : .omitted, timeZone: TimeZone(identifier: due.timeZoneIdentifier) ?? .current)))
@@ -209,9 +227,10 @@ public struct MeetingPresentation: Sendable {
         switch kind {
         case .summary:
             if let summary {
+                if let summaryHeadline { out.line(summaryHeadline) }
                 section(labels.decisions, summary.decisions)
                 section(labels.discussionPoints, summary.discussionPoints)
-                section(labels.actionItems, actionItems ?? summary.actionItems)
+                section(labels.actionItems, actionItems ?? summary.actionItems, showOwner: true)
             }
         case .perPerson:
             for digest in digests ?? [] { section(digest.speakerName, digest.points) }
@@ -255,6 +274,7 @@ public struct MeetingPresentation: Sendable {
         case .summary:
             guard let summary else { return out.finished(labels.notGenerated) }
             if meeting.outputs.isStale { out.line(labels.stale) }
+            if let summaryHeadline { out.line(summaryHeadline) }
             for (title, items) in [(labels.decisions, summary.decisions), (labels.discussionPoints, summary.discussionPoints)] {
                 out.heading(2, title)
                 for item in items { out.bullet(item.text) }

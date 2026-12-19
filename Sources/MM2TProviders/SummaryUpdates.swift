@@ -128,9 +128,29 @@ struct SummaryDelta: Decodable, Sendable {
             actionItems: actionItems.applying(to: previous.actionItems, malformed: malformed) { action in
                 let owner = action.owner.map(SpeakerID.init)
                 guard owner.map(speakers.contains) ?? true else { throw malformed }
-                let parsed = ActionDeadline.parse(action.dueDate, timeZoneIdentifier: request.timeZoneIdentifier)
+                let parsed = request.actionDeadline(action.dueDate, sources: action.sources)
                 if action.dueDate != nil, parsed == nil { throw malformed }
                 return try Summary.ActionItem(text: text(action.text), owner: owner, sources: sources(action.sources), due: parsed)
             })
+    }
+}
+
+extension SummaryRequest {
+    /// Models sometimes attach the meeting time or midnight to a bare weekday. Only the
+    /// cited speech can establish whether the user actually requested a timed reminder.
+    func actionDeadline(_ value: String?, sources: [String]) -> ActionDeadline? {
+        guard let due = ActionDeadline.parse(value, timeZoneIdentifier: timeZoneIdentifier) else { return nil }
+        guard due.hasTime else { return due }
+        let ids = Set(sources.map(UtteranceID.init))
+        let speech = transcript.utterances.filter { ids.contains($0.id) }.map(\.text).joined(separator: " ")
+        let weekday = #"(?:星期|禮拜|礼拜|週|周)[一二三四五六日天]"#
+        let time = #"\d{1,2}\s*[:：]\s*\d{2}|[零〇一二三四五六七八九十兩两\d]+\s*[點点時时]"#
+            + #"|(?:上午|下午|早上|晚上|中午|凌晨)\s*[零〇一二三四五六七八九十兩两\d]"#
+            + #"|午夜|子夜|正午|半夜|midnight|noon|\d+\s*[ap]\.?m\.?"#
+        guard speech.range(of: weekday, options: .regularExpression) != nil,
+              speech.range(of: time, options: [.regularExpression, .caseInsensitive]) == nil else { return due }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .current
+        return ActionDeadline(date: calendar.startOfDay(for: due.date), hasTime: false, timeZoneIdentifier: due.timeZoneIdentifier)
     }
 }

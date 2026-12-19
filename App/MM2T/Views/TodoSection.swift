@@ -86,6 +86,10 @@ private struct TodoRowView: View {
                     .foregroundStyle(done ? Palette.muted : Palette.text)
                     .onTapGesture { model.toggleDone(row) }
                     .fixedSize(horizontal: false, vertical: true)
+                if row.speakerName == nil {
+                    Text(verbatim: Copy.presentationLabels.owner(Copy.presentationLabels.unassignedOwner))
+                        .font(Typo.caption).foregroundStyle(Palette.secondary)
+                }
                 if let due = row.due {
                     Text(due.date, format: Date.FormatStyle(date: .abbreviated,
                         time: due.hasTime ? .shortened : .omitted,

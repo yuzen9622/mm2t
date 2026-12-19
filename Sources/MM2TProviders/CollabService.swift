@@ -108,12 +108,23 @@ public struct CollabRoomComponents: Decodable, Sendable {
     public enum Status: String, Decodable, Sendable { case live, ended }
     public let status: Status
     public let components: [CollabComponent]
+    package let version: String?
 }
 
 public struct CollabOpBatch: Encodable, Equatable, Sendable {
     static let byteLimit = 262_144
     public let batchId: UUID
     public let ops: [CollabOp]
+    package struct Agent: Encodable, Equatable, Sendable {
+        let version: String
+        let comment: String?
+    }
+    package private(set) var agent: Agent?
+
+    package init(_ ops: [CollabOp], batchId: UUID, version: String, comment: String?) {
+        self.init(ops, batchId: batchId)
+        agent = Agent(version: version, comment: comment)
+    }
 
     public init(_ ops: [CollabOp], batchId: UUID = UUID()) {
         self.batchId = batchId
@@ -434,6 +445,39 @@ public actor CollabService {
                                      query: query, gzip: gzip, rawStatus: true), owner: owner)
     }
 
+    /// Mbot and Mac-command endpoints: any status comes back to the caller, like sync.
+    package func downloadMbotRecording(_ id: String, owner: String, to destination: URL) async throws {
+        let token = try await accessToken()
+        guard signedInUser?.id == owner else { throw CollabError.notSignedIn }
+        var request = URLRequest(url: url(["mbot", "attendances", id, "recording"]), timeoutInterval: 600)
+        request.setValue("Bearer " + token.revealed, forHTTPHeaderField: "Authorization")
+        let (file, response) = try await session.download(for: request)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard signedInUser?.id == owner else { throw CollabError.notSignedIn }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.mimeType == "audio/wav" else {
+            throw URLError(.badServerResponse)
+        }
+        try FileManager.default.moveItem(at: file, to: destination)
+    }
+
+    package func mbotSocket(owner: String, channel: String = "stream", voices: Bool = false) async throws -> URLSessionWebSocketTask {
+        let token = try await accessToken()
+        guard owner == signedInUser?.id else { throw CollabError.notSignedIn }
+        var parts = URLComponents(url: url(["mbot", channel]), resolvingAgainstBaseURL: true)
+        parts?.scheme = baseURL.scheme == "https" ? "wss" : "ws"
+        if voices { parts?.queryItems = [URLQueryItem(name: "voices", value: "1")] }
+        guard let endpoint = parts?.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: endpoint)
+        request.setValue("Bearer " + token.revealed, forHTTPHeaderField: "Authorization")
+        return session.webSocketTask(with: request)
+    }
+
+    package func mbotRequest(_ method: String, path: [String], query: [URLQueryItem],
+                             body: Data?, owner: String) async throws -> (Data, Int) {
+        try await authorized(Request(path: path, method: method, body: body,
+                                     query: query, gzip: false, rawStatus: true), owner: owner)
+    }
+
     private func authorized(_ request: Request, owner: String? = nil) async throws -> (Data, Int) {
         let original = try currentTokens()
         if let owner, owner != signedInUser?.id { throw CollabError.notSignedIn }
@@ -506,6 +550,7 @@ package struct RoomTurn: Codable, Sendable, Identifiable, Equatable {
     package var answer: String?
     package var failed: Bool
     package var stopped: Bool?
+    package var host: Bool?
     package var thoughtSeconds: Int?
     package var readTranscript: Bool?
 
@@ -533,6 +578,11 @@ extension CollabService {
     package func ask(in room: String, owner: String, id: UUID, question: String) async throws {
         let request = try Request(post: ["rooms", room, "assistant", "ask"],
                                   body: ["action": "ask", "id": id.uuidString.lowercased(), "question": question])
+        _ = try parse(RoomChatSnapshot.self, from: await authorized(request, owner: owner))
+    }
+
+    package func activity(in room: String, owner: String, stage: String) async throws {
+        let request = try Request(post: ["rooms", room, "assistant"], body: ["action": "activity", "stage": stage])
         _ = try parse(RoomChatSnapshot.self, from: await authorized(request, owner: owner))
     }
 

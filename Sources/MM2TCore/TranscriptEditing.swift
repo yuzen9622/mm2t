@@ -1,6 +1,7 @@
 import Foundation
 
 public enum TranscriptEditError: Error, Equatable {
+    case readOnlySharedAudio
     case unknownUtterance(UtteranceID)
     case unknownParagraph(Int)
     /// The pipeline saves its own copy of the meeting after each step, so an edit made meanwhile would be lost.
@@ -11,6 +12,7 @@ extension TranscriptEditError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .meetingIsProcessing: InterfaceLanguage.localized("This meeting hasn’t finished processing. Edit it after it finishes.", table: nil, bundle: nil, comment: nil)
+        case .readOnlySharedAudio: SpeakerID.sharedAudioLabel
         case .unknownUtterance, .unknownParagraph: nil
         }
     }
@@ -22,15 +24,34 @@ public struct TranscriptEditing: Sendable {
 
     public init(library: MeetingLibrary) { self.library = library }
 
-    /// Views generated from the old wording are not regenerated: a corrected typo is not a reason to
-    /// pay for it. `propagate` carries a corrected term into them instead.
+    /// Update quotes tied to this utterance without changing identical words in unrelated sources.
     @discardableResult
     public func edit(_ utterance: UtteranceID, in meetingID: MeetingID, to text: String) async throws -> Meeting {
         var meeting = try await editable(meetingID)
         guard let index = meeting.utterances.firstIndex(where: { $0.id == utterance }) else {
             throw TranscriptEditError.unknownUtterance(utterance)
         }
-        meeting.utterances[index].text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard meeting.resolve(meeting.utterances[index].speaker) != .sharedAudio else { throw TranscriptEditError.readOnlySharedAudio }
+        let old = meeting.utterances[index].text
+        let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        meeting.correctReferences(to: utterance, from: old, to: new)
+        meeting.utterances[index].text = new
+        try await library.save(meeting)
+        return meeting
+    }
+
+    /// Adds a follow-up the meeting itself did not produce, e.g. one an agent was asked to add afterwards. It has
+    /// no source line; a missing owner or deadline stays empty and shows as unassigned. A user-edited summary
+    /// document is left as written; the item joins the meeting's action list.
+    @discardableResult
+    public func addActionItem(_ text: String, owner: SpeakerID?, due: ActionDeadline?, in meetingID: MeetingID) async throws -> Meeting {
+        var meeting = try await editable(meetingID)
+        if let owner, meeting.resolve(owner) == .sharedAudio { throw TranscriptEditError.readOnlySharedAudio }
+        let item = Summary.ActionItem(text: text.trimmingCharacters(in: .whitespacesAndNewlines), owner: owner, sources: [], due: due)
+        let summary = meeting.outputs.summary
+        meeting.outputs.summary = Summary(headline: summary?.headline, title: summary?.title, terms: summary?.terms,
+                                          formattedMarkdown: summary?.formattedMarkdown, decisions: summary?.decisions ?? [],
+                                          discussionPoints: summary?.discussionPoints ?? [], actionItems: (summary?.actionItems ?? []) + [item])
         try await library.save(meeting)
         return meeting
     }
@@ -41,6 +62,7 @@ public struct TranscriptEditing: Sendable {
         guard var cleaned = meeting.outputs.cleaned, cleaned.paragraphs.indices.contains(index) else {
             throw TranscriptEditError.unknownParagraph(index)
         }
+        guard meeting.resolve(cleaned.paragraphs[index].speaker) != .sharedAudio else { throw TranscriptEditError.readOnlySharedAudio }
         cleaned.paragraphs[index].text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         meeting.outputs.cleaned = cleaned
         try await library.save(meeting)
@@ -67,32 +89,21 @@ public struct TranscriptEditing: Sendable {
                           leaving: Set<MeetingDocumentKind> = []) async throws -> TermPropagation {
         var meeting = try await editable(meetingID)
         let original = meeting
-        var texts: [TermPropagation.Text] = []
-        meeting.replaceTerms(with: { text in
-            let fixed = TermReplacement.apply(corrections, to: text)
-            texts.append(.init(before: text, after: fixed))
-            return fixed
-        }, leaving: leaving)
-        let propagation = TermPropagation(meeting: meeting, texts: texts, leaving: leaving)
-        guard meeting != original else { return propagation }
-        try await library.save(meeting)
+        let changes = meeting.transformText(leaving: leaving) { _, text in
+            TermReplacement.apply(corrections, to: text)
+        }
+        let propagation = TermPropagation(meeting: meeting, changes: changes)
+        if meeting != original { try await library.save(meeting) }
         return propagation
     }
 
-    /// Takes back what `propagation` changed. A text edited since keeps the newer wording; if the
-    /// meeting's shape changed meanwhile (lines added or removed), nothing is reverted.
+    /// Revert only fields which still have the exact value written by this operation.
     @discardableResult
     public func revert(_ propagation: TermPropagation, in meetingID: MeetingID) async throws -> Meeting {
         var meeting = try await editable(meetingID)
-        let current = meeting
-        var index = 0
-        meeting.replaceTerms(with: { text in
-            defer { index += 1 }
-            guard propagation.texts.indices.contains(index), text == propagation.texts[index].after else { return text }
-            return propagation.texts[index].before
-        }, leaving: propagation.leaving)
-        guard index == propagation.texts.count, meeting != current else { return current }
-        try await library.save(meeting)
+        guard meetingID == propagation.meeting.id else { return meeting }
+        let changed = meeting.undo(propagation.changes)
+        if !changed.isEmpty { try await library.save(meeting) }
         return meeting
     }
 
@@ -105,7 +116,7 @@ public struct TranscriptEditing: Sendable {
 
 /// The video-call address in a calendar event.
 public enum MeetingLink {
-    static let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com", "meet.jit.si"]
+    static let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft", "webex.com", "whereby.com", "meet.jit.si"]
 
     /// The first address of a known meeting service in `texts` (an event's URL, location and notes, in that order).
     public static func find(in texts: [String]) -> URL? {
@@ -124,52 +135,107 @@ public enum MeetingLink {
 
 /// A correction carried through a meeting by `TranscriptEditing.propagate`, kept so it can be taken back.
 public struct TermPropagation: Sendable {
-    struct Text: Sendable {
-        let before: String
-        let after: String
-    }
-
     public let meeting: Meeting
-    /// Every text the propagation passed through, in the order `replaceTerms` visits them.
-    let texts: [Text]
-    let leaving: Set<MeetingDocumentKind>
+    let changes: [MeetingTextChange]
+}
+
+struct MeetingTextChange: Codable, Hashable, Sendable {
+    struct Field: Codable, Hashable, Sendable {
+        let area: String
+        let sources: [UtteranceID]
+        let index: Int
+    }
+    let field: Field
+    let before: String
+    let after: String
 }
 
 extension Meeting {
-    /// Visits every text in the same order each time, so `TranscriptEditing.revert` can pair them up.
-    mutating func replaceTerms(with fix: (String) -> String, leaving: Set<MeetingDocumentKind>) {
-        metadata.title = fix(metadata.title)
-        for index in utterances.indices { utterances[index].text = fix(utterances[index].text) }
+    /// IDs keep a later insertion in a different section from shifting the undo targets.
+    @discardableResult
+    mutating func transformText(leaving: Set<MeetingDocumentKind> = [],
+                                _ transform: (MeetingTextChange.Field, String) -> String) -> [MeetingTextChange] {
+        var changes: [MeetingTextChange] = []
+        var counts: [MeetingTextChange.Field: Int] = [:]
+        func fix(_ area: String, _ text: String, _ sources: [UtteranceID] = []) -> String {
+            let group = MeetingTextChange.Field(area: area, sources: sources, index: 0)
+            let field = MeetingTextChange.Field(area: area, sources: sources, index: counts[group, default: 0])
+            counts[group, default: 0] += 1
+            let new = transform(field, text)
+            if text != new { changes.append(.init(field: field, before: text, after: new)) }
+            return new
+        }
+        func points(_ area: String, _ values: [SourcedText]) -> [SourcedText] {
+            values.map { .init(text: fix(area, $0.text, $0.sources), sources: $0.sources) }
+        }
+        metadata.title = fix("title", metadata.title)
+        for i in utterances.indices where resolve(utterances[i].speaker) != .sharedAudio {
+            utterances[i].text = fix("utterance", utterances[i].text, [utterances[i].id])
+        }
+        suggestions.items = suggestions.items.map { item in
+            guard case let .inferred(name, reason) = item.source else { return item }
+            let key = item.speaker.rawValue
+            return NameSuggestion(speaker: item.speaker, source: .inferred(name: fix("name/" + key, name), reason: fix("reason/" + key, reason)))
+        }
         if var cleaned = outputs.cleaned {
             let translated = currentTranslation
-            for index in cleaned.paragraphs.indices { cleaned.paragraphs[index].text = fix(cleaned.paragraphs[index].text) }
-            outputs.cleaned = cleaned
-            // A Latin term the translation kept verbatim is misheard there too; keep the translation current.
-            if let translated {
-                translation = TranscriptTranslation(target: translated.target, source: cleaned,
-                                                    paragraphs: Dictionary(uniqueKeysWithValues: translated.paragraphs
-                                                        .sorted { $0.key < $1.key }.map { ($0.key, fix($0.value)) }))
+            var translations = translated?.paragraphs ?? [:]
+            for i in cleaned.paragraphs.indices where resolve(cleaned.paragraphs[i].speaker) != .sharedAudio {
+                let paragraph = cleaned.paragraphs[i]
+                cleaned.paragraphs[i].text = fix("cleaned", paragraph.text, paragraph.sources)
+                if let value = translations[i], let translated {
+                    translations[i] = fix("translation/" + translated.target, value, paragraph.sources)
+                }
             }
+            outputs.cleaned = cleaned
+            if let translated { translation = .init(target: translated.target, source: cleaned, paragraphs: translations) }
         }
         if !leaving.contains(.summary) {
-            summaryMarkdown = summaryMarkdown.map(fix)
+            summaryMarkdown = summaryMarkdown.map { fix("summaryMarkdown", $0) }
             outputs.summary = outputs.summary.map { summary in
-                Summary(headline: summary.headline.map(fix), title: summary.title.map(fix), terms: summary.terms?.map(fix),
-                        formattedMarkdown: summary.formattedMarkdown.map(fix),
-                        decisions: summary.decisions.map { $0.fixed(fix) },
-                        discussionPoints: summary.discussionPoints.map { $0.fixed(fix) },
+                Summary(headline: summary.headline.map { fix("headline", $0) }, title: summary.title.map { fix("summaryTitle", $0) },
+                        terms: summary.terms?.map { fix("term", $0) }, formattedMarkdown: summary.formattedMarkdown.map { fix("formatted", $0) },
+                        decisions: points("decision", summary.decisions), discussionPoints: points("discussion", summary.discussionPoints),
                         actionItems: summary.actionItems.map {
-                            .init(text: fix($0.text), owner: $0.owner, sources: $0.sources, due: $0.due)
+                            .init(text: fix("action", $0.text, $0.sources), owner: $0.owner, sources: $0.sources, due: $0.due)
                         })
             }
         }
         if !leaving.contains(.perPerson) {
-            perPersonMarkdown = perPersonMarkdown.map(fix)
-            outputs.digests = outputs.digests?.map { PersonDigest(speaker: $0.speaker, points: $0.points.map { $0.fixed(fix) }) }
+            perPersonMarkdown = perPersonMarkdown.map { fix("perPersonMarkdown", $0) }
+            outputs.digests = outputs.digests?.map { .init(speaker: $0.speaker, points: points("digest/" + $0.speaker.rawValue, $0.points)) }
+        }
+        return changes
+    }
+
+    func conflicts(_ changes: [MeetingTextChange]) -> Set<UtteranceID> {
+        Set(changes.compactMap { change in
+            guard change.field.area == "utterance", let id = change.field.sources.first,
+                  utterance(id)?.text != change.after else { return nil }
+            return id
+        })
+    }
+
+    @discardableResult
+    mutating func undo(_ changes: [MeetingTextChange]) -> [MeetingTextChange] {
+        let conflicts = conflicts(changes)
+        let lookup = Dictionary(uniqueKeysWithValues: changes.map { ($0.field, $0) })
+        return transformText { field, current in
+            guard let change = lookup[field], current == change.after,
+                  conflicts.isDisjoint(with: field.sources) else { return current }
+            return change.before
         }
     }
-}
 
-private extension SourcedText {
-    func fixed(_ fix: (String) -> String) -> SourcedText { SourcedText(text: fix(text), sources: sources) }
+    @discardableResult
+    mutating func correctReferences(to id: UtteranceID, from old: String, to new: String) -> [MeetingTextChange] {
+        guard old != new, !old.isEmpty else { return [] }
+        let correction = SourceCorrection(old: old, new: new)
+        return transformText { field, value in
+            guard field.sources.contains(id), field.area != "utterance" else { return value }
+            if value.contains(old) { return value.replacingOccurrences(of: old, with: new) }
+            guard field.sources == [id] else { return value }
+            return correction.apply(to: value, translated: field.area.hasPrefix("translation/"))
+        }
+    }
 }

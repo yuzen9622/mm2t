@@ -21,6 +21,7 @@ struct LivePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+                .background(WindowTitleBar())
             if capture.meters.writeFailed || capture.meters.lowStorage {
                 Banner(icon: "alert-triangle", tone: .danger) {
                     if capture.meters.writeFailed {
@@ -42,6 +43,9 @@ struct LivePage: View {
                 .padding(.bottom, 10)
                 if selected == .shared {
                     HStack {
+                        Toggle("Auto-update from captions", isOn: Binding(
+                            get: { collaboration.automaticUpdates }, set: { collaboration.automaticUpdates = $0 }))
+                            .toggleStyle(.switch).controlSize(.small)
                         if collaboration.hostBrowserFailed { Text("Couldn’t open the host page.") }
                         Spacer()
                         PillButton("Open in Browser as Host", icon: "external-link") {

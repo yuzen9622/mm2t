@@ -25,6 +25,15 @@ public actor VoiceprintEmbedder: RecordingVoiceprintFactory {
         RecordingMicEmbedder(model: self)
     }
 
+    /// One isolated, mono 16 kHz participant sample. Keep live audio in memory.
+    package func participantVoice(_ samples: [Float]) async throws -> [Embedding] {
+        let cluster = ClusterID("participant")
+        let segment = Diarization.Segment(cluster: cluster, range: .init(start: 0, end: Double(samples.count) / 16000))
+        let result = try await incrementalVoiceprints(audio: ArrayAudioSampleSource(samples: samples), segments: [segment],
+                                                      includingBrief: false, cache: VoiceprintCache())
+        return result.kept[cluster] ?? []
+    }
+
     public func embeddings(track: URL, segments: [Diarization.Segment]) async throws -> [ClusterID: [Embedding]] {
         try await voiceprints(track: track, segments: segments, includingBrief: false).kept
     }

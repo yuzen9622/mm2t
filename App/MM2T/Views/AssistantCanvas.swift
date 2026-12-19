@@ -81,7 +81,6 @@ private struct AssistantTurnView: View {
     let toggle: () -> Void
     let retry: () -> Void
     let setUp: () -> Void
-    @State private var questionHover = false
     @State private var unavailableSource = false
 
     var body: some View {
@@ -90,8 +89,9 @@ private struct AssistantTurnView: View {
             if let author = turn.author {
                 Text(verbatim: author).font(Typo.captionStrong).foregroundStyle(Palette.secondary).padding(.bottom, 6)
             }
-            Text(verbatim: turn.question).font(Typo.title).foregroundStyle(Palette.text).lineLimit(3)
-                .onHover { questionHover = $0 }.tip(verbatim: turn.question, show: questionHover)
+            // A long question, such as a chat message from a meeting, is read in full at body size.
+            Text(verbatim: turn.question).font(turn.question.count > 60 ? Typo.bodyStrong : Typo.title)
+                .foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
             if turn.state == .needsSetup {
                 HStack {
                     Text("Set up a language model to ask questions.").foregroundStyle(Palette.secondary)

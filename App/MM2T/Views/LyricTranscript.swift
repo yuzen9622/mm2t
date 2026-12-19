@@ -140,7 +140,12 @@ struct LyricRow: View {
     var body: some View {
         TranscriptBubble(mine: line.speaker == .me, width: width, joinsAbove: joinsAbove, joinsBelow: joinsBelow,
                          fill: state == .current || isFocused ? Palette.orangeSoft : hovering ? Palette.hover : nil) {
-            Avatar(name: line.speakerName, size: 28, appearance: line.appearance).accessibilityHidden(true)
+            if line.speaker == .sharedAudio {
+                Image(systemName: "rectangle.on.rectangle").foregroundStyle(Palette.secondary)
+                    .frame(width: 28, height: 28).accessibilityHidden(true)
+            } else {
+                Avatar(name: line.speakerName, size: 28, appearance: line.appearance).accessibilityHidden(true)
+            }
         } header: {
             Text(verbatim: line.speakerName)
         } content: {

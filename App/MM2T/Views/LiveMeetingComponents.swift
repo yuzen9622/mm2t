@@ -31,6 +31,8 @@ struct LiveBubble: View {
     let speaker: LiveTranscriptLine.Speaker?
     let unidentified: Bool
     let speakerNumber: Int?
+    var photo: Data? = nil
+    var sharedAudio = false
     var appearance: SpeakerAppearance? = nil
     let text: String
     let translation: String?
@@ -62,7 +64,13 @@ struct LiveBubble: View {
 
     var body: some View {
         TranscriptBubble(mine: mine, width: width, joinsAbove: joinsAbove, joinsBelow: joinsBelow) {
-            if speaker != nil {
+            if sharedAudio {
+                Image(systemName: "rectangle.on.rectangle").foregroundStyle(Palette.secondary)
+                    .frame(width: 28, height: 28).accessibilityHidden(true)
+            } else if let photo, photo.count <= 12000, let image = NSImage(data: photo) {
+                Image(nsImage: image).resizable().scaledToFill().frame(width: 28, height: 28)
+                    .clipShape(Circle()).accessibilityHidden(true)
+            } else if speaker != nil {
                 badge
             } else {
                 Image(systemName: "waveform").font(.system(size: 17, weight: .light))
@@ -167,6 +175,20 @@ struct LiveAssistantPanel: View {
             if chat.shared {
                 Text("Everyone in the room can see this conversation.")
                     .font(Typo.caption).foregroundStyle(Palette.secondary)
+                if let step = chat.agentStep {
+                    Text(verbatim: step).font(Typo.caption).lineLimit(3).help(step)
+                }
+                Group {
+                    switch chat.agentStage {
+                    case "reviewing": Text("Checking transcript and workspace…")
+                    case "saving": Text("Saving workspace changes…")
+                    case "saved": Text("Workspace changes saved.")
+                    case "failed": Text("Couldn’t confirm updates. Check the workspace.")
+                    case "paused": Text("Automatic updates paused.")
+                    case "unchanged": Text("Checked. No changes.")
+                    default: EmptyView()
+                    }
+                }.font(Typo.caption).foregroundStyle(Palette.secondary)
             }
             ZStack(alignment: .topLeading) {
                 if layout.active {
@@ -219,7 +241,7 @@ struct LiveRecordingBar: View {
             case .starting: Text("Starting…")
             case .stopping: Text("Saving…")
             default:
-                Circle().fill(paused ? Palette.secondary : Palette.danger).frame(width: 7, height: 7)
+                RecordingMbot(capture: capture, size: 28)
                 Text(Duration.seconds(capture.meters.elapsed), format: .time(pattern: .minuteSecond))
                     .monospacedDigit()
             }

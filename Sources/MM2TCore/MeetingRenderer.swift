@@ -39,6 +39,7 @@ public struct MeetingRenderer: Sendable {
 
     public func displayName(_ id: SpeakerID) -> String {
         let id = meeting.resolve(id)
+        if id == .sharedAudio { return SpeakerID.sharedAudioLabel }
         if id == .me { return "Me" }
         guard let speaker = meeting.speaker(id) else { return id.rawValue }
         return speaker.person.flatMap { names[$0] } ?? speaker.label
@@ -80,7 +81,7 @@ public struct MeetingRenderer: Sendable {
     private func perPerson(_ out: inout Output) {
         guard let digests = meeting.outputs.digests else { return out.line("Not generated yet.") }
         staleNotice(&out)
-        for digest in digests {
+        for digest in digests where meeting.resolve(digest.speaker) != .sharedAudio {
             out.heading(2, displayName(digest.speaker))
             for point in digest.points { out.bullet(substitute(point.text)) }
         }

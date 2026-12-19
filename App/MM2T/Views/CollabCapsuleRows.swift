@@ -47,6 +47,9 @@ struct CollabCapsuleRows: View {
         case .confirmingStart:
             Text("Everyone can ask about the meeting using your AI quota and see the answers.")
                 .font(Typo.caption).fixedSize(horizontal: false, vertical: true)
+            Toggle("Use AI quota to update the workspace and post comments from live captions.", isOn: Binding(
+                get: { session.automaticUpdates }, set: { session.automaticUpdates = $0 }))
+                .toggleStyle(.switch).controlSize(.small).font(Typo.caption)
             if let usage = session.hostingUsage { Text(verbatim: usage).font(Typo.caption) }
             HStack(spacing: 10) {
                 Text("Start sharing for this meeting?")

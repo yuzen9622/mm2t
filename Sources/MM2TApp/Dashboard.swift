@@ -60,6 +60,7 @@ public struct CalendarSourceState: Hashable, Sendable, Identifiable {
     public let kind: CalendarSourceKind
     public var connection: CalendarConnection
     public var problem: CalendarProblem?
+    public var meetingAccountID: String?
     public var id: CalendarSourceKind { kind }
 }
 
@@ -137,10 +138,34 @@ public final class DashboardModel {
         await reloadCalendar()
     }
 
+    public var canLinkGoogleMeet: Bool {
+        calendars.contains { ($0 as? LinkedGoogleCalendar)?.signedIn == true }
+    }
+
+    func calendarOwnerChanged() {
+        guard let index = calendars.firstIndex(where: { $0 is LinkedGoogleCalendar }) else { return }
+        calendarSources[index] = CalendarSourceState(kind: .google, connection: .disconnected)
+        calendarLoad += 1
+        monthEvents.removeAll { $0.source == .google }
+        Task { await reloadCalendar() }
+    }
+
+    private func updateConnection(_ index: Int, refresh: Bool = false) async {
+        let source = calendars[index]
+        if let google = source as? LinkedGoogleCalendar {
+            let state = refresh ? await google.refreshStatus() : await google.status()
+            if refresh && calendarSources[index].connection == .connecting { return }
+            calendarSources[index].connection = state
+            calendarSources[index].meetingAccountID = google.meetingID
+        } else {
+            calendarSources[index].connection = await source.status()
+        }
+    }
+
     /// Re-reads every source's connection, then the events of the month on screen.
     public func reloadCalendar() async {
-        for (index, source) in calendars.enumerated() where calendarSources[index].connection != .connecting {
-            calendarSources[index].connection = await source.status()
+        for index in calendars.indices where calendarSources[index].connection != .connecting {
+            await updateConnection(index, refresh: true)
         }
         await loadEvents()
     }
@@ -198,15 +223,24 @@ public final class DashboardModel {
         } catch {
             calendarSources[index].problem = .signInFailed
         }
-        calendarSources[index].connection = await calendars[index].status()
+        await updateConnection(index)
         await loadEvents()
     }
 
     public func disconnect(_ kind: CalendarSourceKind) async {
         guard let index = calendars.firstIndex(where: { $0.kind == kind }) else { return }
+        let previous = calendarSources[index].meetingAccountID
+        if let google = calendars[index] as? LinkedGoogleCalendar, google.meetingID != previous {
+            await reloadCalendar()
+            return
+        }
         await calendars[index].disconnect()
+        if let previous, (calendars[index] as? LinkedGoogleCalendar)?.meetingID == previous {
+            calendarSources[index].problem = .unreachable
+            return
+        }
         calendarSources[index].problem = nil
-        calendarSources[index].connection = await calendars[index].status()
+        await updateConnection(index)
         // Reloaded rather than filtered: a merged-away copy from another source has to come back.
         await loadEvents()
     }
@@ -252,7 +286,7 @@ public final class DashboardModel {
         for (index, source) in calendars.enumerated() {
             guard let problem = problems[source.kind] else { continue }
             calendarSources[index].problem = problem
-            if problem == .signedOut { calendarSources[index].connection = await source.status() }
+            if problem == .signedOut { await updateConnection(index) }
         }
     }
 

@@ -35,6 +35,18 @@ import Testing
         }
     }
 
+    @Test func mbotLeaseUsesTheAttendanceOnlyOnOpen() async throws {
+        let server = StubServer { request in
+            if request.url.path == "/v1/hosted/sessions" { return .status(201, #"{"id":"lease"}"#) }
+            return .status(200, Self.word)
+        }
+        var stt = provider(server)
+        stt.mbotAttendance = "attendance"
+        _ = try await run(stt, try tone(seconds: 2))
+        #expect(server.requests.compactMap { $0.headers["X-MM2T-Mbot"] } == ["attendance"])
+        #expect(uploads(server).first?.headers["X-MM2T-Session"] == "lease")
+    }
+
     @Test func opensOneLeaseAndSendsEachPieceWithItsHeaders() async throws {
         let server = StubServer { request in
             if request.url.path == "/v1/hosted/sessions" { return .status(201, #"{"id":"lease-1","expiresAt":"x","maxSeconds":3600}"#) }

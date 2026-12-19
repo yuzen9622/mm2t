@@ -50,9 +50,11 @@ extension View {
     func windowSharingNone() -> some View { background(WindowSharingGuard()) }
 }
 
-/// Lets AppKit code open SwiftUI windows: the always-present menu bar label registers the action.
+/// The menu bar label registers the action when the foreground interface is ready.
 @MainActor
 enum WindowOpener {
+    static weak var mainWindow: NSWindow?
+    static var onPromote: (() -> Void)?
     private static var action: OpenWindowAction?
     private static var pending: [String] = []
 
@@ -63,6 +65,11 @@ enum WindowOpener {
     }
 
     static func open(_ id: String) {
+        if NSApp.activationPolicy() == .accessory {
+            NSApp.setActivationPolicy(.regular)
+        }
+        onPromote?()
+        onPromote = nil
         if let action { action(id: id) } else { pending.append(id) }
         NSApp.activate()
     }

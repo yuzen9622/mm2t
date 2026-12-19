@@ -178,7 +178,11 @@ public struct NemotronTranscription: TranscriptionProvider, StreamingTranscripti
     }
 
     public func open(_ request: StreamingTranscriptionRequest) async throws -> any StreamingTranscriptionSession {
-        try await NemotronSession(manager: manager(language: request.languageCode), rate: request.sampleRate, language: request.languageCode)
+        let manager = try await manager(language: request.languageCode)
+        if !request.hints.isEmpty {
+            await manager.setCustomVocabulary(request.hints.map { CustomVocabularyTerm(text: $0) })
+        }
+        return NemotronSession(manager: manager, rate: request.sampleRate, language: request.languageCode)
     }
 }
 

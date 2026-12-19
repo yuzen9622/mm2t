@@ -148,7 +148,8 @@ public actor CaptionStream {
             do {
                 let previous = await captions.segments.last?.text
                 let request = StreamingTranscriptionRequest(
-                    languageCode: languageCode, hints: hints, sampleRate: sampleRate, previousText: previous)
+                    languageCode: languageCode, hints: hints, sampleRate: sampleRate, previousText: previous,
+                    recordingOffsetMs: (receivedFrames - pending.count) * 1000 / sampleRate)
                 let session: any StreamingTranscriptionSession
                 let isLocal: Bool
                 if let chain = provider as? StreamingTranscriptionChain {

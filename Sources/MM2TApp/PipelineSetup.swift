@@ -130,9 +130,14 @@ public struct PipelineSetup: Sendable {
 
     /// Throws only when the Keychain cannot be read.
     public func build(_ settings: AppSettings, accountURL: URL? = nil,
-                      hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds) throws -> PipelineBuild {
+                      hostedPieceSeconds: Int = HostedTranscription.offlinePieceSeconds, mbotAttendance: String? = nil) throws -> PipelineBuild {
         var issues: [SetupIssue] = []
-        let route = try transcriptionRoute(settings, accountURL: accountURL, hostedPieceSeconds: hostedPieceSeconds)
+        var route = try transcriptionRoute(settings, accountURL: accountURL, hostedPieceSeconds: hostedPieceSeconds)
+        if let mbotAttendance, settings.transcriptionService == .mm2t {
+            guard var hosted = route?.provider as? HostedTranscription else { return .needsSetup([.transcriptionServiceNotConfigured(.mm2t)]) }
+            hosted.mbotAttendance = mbotAttendance
+            route = .init(.selfHosted, hosted)
+        }
         if route == nil { issues.append(.transcriptionServiceNotConfigured(settings.transcriptionService)) }
 
         let llm: (any LLMProvider)?

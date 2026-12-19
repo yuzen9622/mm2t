@@ -172,6 +172,7 @@ struct FakeLLM: LLMProvider, StructuredGenerator {
     let requestGroups = Box<[UUID?]>([])
     let scopeDirective = Box("keep")
     let memoryJSON = Box(#"{"preference":null}"#)
+    var answerForInput: (@Sendable (String) -> String?)?
     let answerChunks = Box(["Answer [m1] [m1.u1] [m99]"])
     let resumedAnswerChunks = Box<[String]>([])
     let answerInputs = Box<[String]>([])
@@ -198,7 +199,8 @@ struct FakeLLM: LLMProvider, StructuredGenerator {
         answerInputs.update { $0.append(input) }
         return AsyncThrowingStream { continuation in
             let task = Task {
-                for text in answerChunks.get { continuation.yield(text) }
+                let chunks = answerForInput?(input).map { [$0] } ?? answerChunks.get
+                for text in chunks { continuation.yield(text) }
                 if let gate = holds.get["answer"] { _ = await gate.wait() }
                 for text in resumedAnswerChunks.get { continuation.yield(text) }
                 if holdsStream.get {

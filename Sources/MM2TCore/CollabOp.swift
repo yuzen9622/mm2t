@@ -151,8 +151,11 @@ public enum CollabOp: Codable, Equatable, Sendable {
             let optional: [String: Check]
             switch self {
             case .nodes:
-                required = ["label": string, "shape": choice(["box", "ellipse", "diamond", "note"])]
-                optional = ["group": string]
+                required = ["label": string, "shape": choice(["box", "ellipse", "diamond", "note", "card", "group"])]
+                optional = ["group": string, "budget": {
+                    guard case .number(let value) = $0 else { return false }
+                    return value.isFinite && value >= 0
+                }]
             case .edges:
                 required = ["from": identifier, "to": identifier]
                 optional = ["label": string]
@@ -181,6 +184,7 @@ public enum CollabOp: Codable, Equatable, Sendable {
     public enum ElementShape: String, Codable, Sendable { case rectangle, ellipse, diamond }
     case setElement(id: String, elementId: String, shape: ElementShape?, text: String?, strokeColor: String?, backgroundColor: String?)
     case removeElement(id: String, elementId: String)
+    case pin(id: String, moduleId: String)
     case appendText(id: String, field: TextField, text: String)
     case replaceText(id: String, field: TextField, text: String)
     case done(id: String)
@@ -189,7 +193,7 @@ public enum CollabOp: Codable, Equatable, Sendable {
     public var id: String {
         switch self {
         case .create(let id, _, _, _), .set(let id, _, _), .upsertItem(let id, _, _), .removeItem(let id, _, _),
-             .setElement(let id, _, _, _, _, _), .removeElement(let id, _), .appendText(let id, _, _), .replaceText(let id, _, _), .done(let id), .remove(let id): id
+             .setElement(let id, _, _, _, _, _), .removeElement(let id, _), .pin(let id, _), .appendText(let id, _, _), .replaceText(let id, _, _), .done(let id), .remove(let id): id
         }
     }
 
@@ -201,6 +205,7 @@ public enum CollabOp: Codable, Equatable, Sendable {
         case .removeItem(_, let c, let i): .removeItem(id: id, collection: c, itemId: i)
         case .setElement(_, let elementID, let shape, let text, let stroke, let background):
             .setElement(id: id, elementId: elementID, shape: shape, text: text, strokeColor: stroke, backgroundColor: background)
+        case .pin(_, let module): .pin(id: id, moduleId: module)
         case .removeElement(_, let elementID): .removeElement(id: id, elementId: elementID)
         case .appendText(_, let f, let t): .appendText(id: id, field: f, text: t)
         case .replaceText(_, let f, let t): .replaceText(id: id, field: f, text: t)
@@ -209,12 +214,13 @@ public enum CollabOp: Codable, Equatable, Sendable {
         }
     }
 
-    private enum Key: String, CodingKey { case op, id, kind, title, source, field, value, collection, item, itemId, text, elementId, shape, strokeColor, backgroundColor }
+    private enum Key: String, CodingKey { case op, id, moduleId, kind, title, source, field, value, collection, item, itemId, text, elementId, shape, strokeColor, backgroundColor }
     private enum Tag: String, Codable {
-        case create, set, upsertItem, removeItem, setElement, removeElement, appendText, replaceText, done, remove
+        case create, pin, set, upsertItem, removeItem, setElement, removeElement, appendText, replaceText, done, remove
 
         var payloadKeys: [Key] {
             switch self {
+            case .pin: [.moduleId]
             case .create: [.kind, .title, .source]
             case .set: [.field, .value]
             case .upsertItem: [.collection, .item]
@@ -239,6 +245,10 @@ public enum CollabOp: Codable, Equatable, Sendable {
         func invalid(_ key: Key) -> DecodingError { .dataCorruptedError(forKey: key, in: c, debugDescription: "Invalid collaboration operation") }
         guard id.wholeMatch(of: /[a-z0-9-]{1,40}/) != nil else { throw invalid(.id) }
         switch tag {
+        case .pin:
+            let module = try c.decode(String.self, forKey: .moduleId)
+            guard module.wholeMatch(of: /[a-z0-9-]{1,40}/) != nil else { throw invalid(.moduleId) }
+            self = .pin(id: id, moduleId: module)
         case .create:
             self = try .create(id: id, kind: c.decode(CollabComponentKind.self, forKey: .kind),
                                title: c.decode(String.self, forKey: .title), source: c.decode(CollabSource.self, forKey: .source))
@@ -290,6 +300,9 @@ public enum CollabOp: Codable, Equatable, Sendable {
         try c.encode(id, forKey: .id)
         let tag: Tag
         switch self {
+        case .pin(_, let module):
+            tag = .pin
+            try c.encode(module, forKey: .moduleId)
         case .create(_, let kind, let title, let source):
             tag = .create
             try c.encode(kind, forKey: .kind)

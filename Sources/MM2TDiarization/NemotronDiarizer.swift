@@ -16,13 +16,33 @@ public actor NemotronDiarizer: MM2TCore.Diarizer, StreamingDiarizerFactory {
     public let models: DiarizationModels
     public let embedder: VoiceprintEmbedder
     private var diarizer: Nemotron3Diarizer?
+    private var preparing: Task<NemotronStreamingSession, Error>?
 
     public init(models: DiarizationModels, embedder: VoiceprintEmbedder) {
         self.models = models
         self.embedder = embedder
     }
 
+    /// Let Core ML compile installed weights before the first caption arrives.
+    /// A recording that starts during the load can claim this session exactly once.
+    /// Otherwise release the buffers after warming the compiled model cache.
+    public func prepareStreaming() async {
+        guard preparing == nil, models.isDownloaded else { return }
+        let task = Task { try await newStreamingSession() }
+        preparing = task
+        _ = await task.result
+        if preparing == task { preparing = nil }
+    }
+
     public func makeStreamingSession() async throws -> any StreamingDiarizationSession {
+        if let task = preparing {
+            preparing = nil
+            if let session = try? await task.value { return session }
+        }
+        return try await newStreamingSession()
+    }
+
+    private func newStreamingSession() async throws -> NemotronStreamingSession {
         // Each meeting gets its own model input/output backings. The session serializes both
         // tracks against those backings while keeping independent speaker histories.
         let loaded = try await models.loadNemotron()

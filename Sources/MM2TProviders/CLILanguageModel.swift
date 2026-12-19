@@ -20,7 +20,7 @@ public enum AssistantCLI: String, Sendable {
         }
     }
 
-    private var searchPath: String {
+    package static var searchPath: String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [ProcessInfo.processInfo.environment["PATH"] ?? "", home + "/.local/bin", home + "/.npm-global/bin",
                 home + "/.volta/bin", home + "/Library/pnpm",
@@ -28,7 +28,7 @@ public enum AssistantCLI: String, Sendable {
     }
 
     public var executable: URL? {
-        searchPath.split(separator: ":").filter { $0.hasPrefix("/") }.lazy
+        Self.searchPath.split(separator: ":").filter { $0.hasPrefix("/") }.lazy
             .map { URL(filePath: String($0)).appending(component: command) }
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
@@ -148,7 +148,7 @@ public enum AssistantCLI: String, Sendable {
         process.arguments = arguments
         process.currentDirectoryURL = directory
         var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        environment["PATH"] = Self.searchPath
         process.environment = environment
         process.standardInput = handles[0]
         process.standardOutput = handles[1]

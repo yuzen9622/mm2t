@@ -24,6 +24,8 @@ public final class LiveAssistant {
     public private(set) var ready = true
     public private(set) var needsModel = false
     public private(set) var providerError: ProviderError?
+    public internal(set) var agentStep: String?
+    public internal(set) var agentStage: String?
     public var shared: Bool { room != nil }
     public var canSend: Bool {
         ready && !sending && !offline && (shared || generation == nil) &&
@@ -33,12 +35,56 @@ public final class LiveAssistant {
     private var room: String?
     private var generation: Task<Void, Never>?
     @ObservationIgnored private var polling: Task<Void, Never>?
+    @ObservationIgnored private var pollDelay: Task<Void, Never>?
     @ObservationIgnored private var submission: Task<Void, Never>?
     @ObservationIgnored private var enqueue: ((UUID, String) async throws -> Void)?
     @ObservationIgnored private var retry: (id: UUID, question: String)?
+    typealias PrivateOperation = @MainActor (UUID, String) async throws -> String
+    @ObservationIgnored private var operation: PrivateOperation?
     @ObservationIgnored private var completed: RoomTurn?
     @ObservationIgnored private var preview: ((UUID, String) async throws -> Void)?
+    @ObservationIgnored var agent: LiveRoomAgent?
     @ObservationIgnored var context: () -> String = { "" }
+
+    /// A line typed in a meeting's chat, with Mbot's reply when it answered one.
+    public struct MeetingTurn: Sendable {
+        public let key: String
+        public let author: String
+        public let text: String
+        public let reply: String?
+        public let at: Date
+        public init(key: String, author: String, text: String, reply: String?, at: Date) {
+            self.key = key; self.author = author; self.text = text; self.reply = reply; self.at = at
+        }
+    }
+
+    @ObservationIgnored private var meetingTurns: [String: UUID] = [:]
+
+    /// Shows the meeting's chat in this thread: each line as its author's question, Mbot's reply as the answer.
+    /// New lines go at the end, so an answer being written here keeps its place.
+    public func showMeeting(_ items: [MeetingTurn]) {
+        for item in items.sorted(by: { $0.at < $1.at }) {
+            let answer = item.reply ?? ""
+            if let id = meetingTurns[item.key], let index = timeline.turns.firstIndex(where: { $0.id == id }) {
+                guard timeline.turns[index].answer.text != answer else { continue }
+                timeline.turns[index].answer = AssistantBatcher()
+                timeline.turns[index].answer.append(answer)
+                timeline.turns[index].answer.flush(at: Date(), force: true)
+                continue
+            }
+            let id = UUID()
+            meetingTurns[item.key] = id
+            var turn = AssistantTurn(id: id, author: item.author, question: item.text)
+            turn.createdAt = item.at
+            if !answer.isEmpty {
+                turn.answer.append(answer)
+                turn.answer.flush(at: Date(), force: true)
+            }
+            turn.state = .finished
+            turn.activityExpanded = false
+            timeline.turns.append(turn)
+        }
+    }
 
     public func stopAnswer() {
         guard generation != nil else { return }
@@ -52,7 +98,8 @@ public final class LiveAssistant {
         guard ready, !sending, !offline, !isRunning, let last = turns.last else { return }
         if !shared {
             turns.removeLast()
-            timeline.turns.removeLast()
+            timeline.turns.removeAll { $0.id == last.id }
+            if operation != nil && last.failed { retry = (last.id, last.question) }
         }
         let saved = draft
         draft = last.question
@@ -61,7 +108,9 @@ public final class LiveAssistant {
     }
 
     func stop() {
+        agent?.stop()
         polling?.cancel()
+        pollDelay?.cancel()
         stopAnswer()
         submission?.cancel()
         ready = false
@@ -86,9 +135,12 @@ public final class LiveAssistant {
         }
     }
 
-    func askPrivately(build: @escaping () throws -> LLMBuild) {
+    func askPrivately(operation: PrivateOperation? = nil, build: @escaping () throws -> LLMBuild) {
         guard canSend, !shared else { return }
-        let value = RoomTurn(author: "", question: question)
+        self.operation = operation
+        let id = retry.flatMap { $0.question == question ? $0.id : nil } ?? UUID()
+        retry = nil
+        let value = RoomTurn(id: id, author: "", question: question)
         draft = ""
         turns.append(Turn(value: value))
         timeline.turns.append(AssistantTurn(id: value.id, question: value.question))
@@ -126,6 +178,7 @@ public final class LiveAssistant {
                             generation = Task {
                                 completed = await answer(next, build: build)
                                 generation = nil
+                                pollDelay?.cancel()
                             }
                         }
                     }
@@ -137,7 +190,12 @@ public final class LiveAssistant {
                         return
                     }
                 }
-                try? await Task.sleep(for: self?.offline == true ? .seconds(5) : .seconds(1))
+                guard !Task.isCancelled else { return }
+                let delay = self?.offline == true ? 5 : 1
+                let timer = Task<Void, Never> { try? await Task.sleep(for: .seconds(delay)) }
+                self?.pollDelay = timer
+                await timer.value
+                self?.pollDelay = nil
             }
         }
     }
@@ -193,6 +251,24 @@ public final class LiveAssistant {
         providerError = nil
         do {
             try Task.checkCancellation()
+            if turn.host == true, let control = agent?.control(turn.question) {
+                timeline.receive(.answerDelta(control), at: index)
+                timeline.receive(.finished(sources: []), at: index)
+                reply.answer = control
+                reply.failed = false
+                return reply
+            }
+            if !shared, let operation {
+                timeline.receive(.planStarted, at: index)
+                let text = try await operation(turn.id, turn.question)
+                try Task.checkCancellation()
+                timeline.receive(.planFinished(reasoning: "", duration: Date().timeIntervalSince(started)), at: index)
+                timeline.receive(.answerDelta(text), at: index)
+                timeline.receive(.finished(sources: []), at: index)
+                reply.answer = text
+                reply.failed = false
+                return reply
+            }
             guard case .ready(let llm) = try build() else {
                 needsModel = true
                 timeline.turns[index].state = .needsSetup
@@ -219,8 +295,17 @@ public final class LiveAssistant {
             timeline.receive(.toolFinished(id: read, summary: .init(count: transcript.isEmpty ? 0 : 1)), at: index)
             var text = ""
             let input = AssistantGeneration.liveInput(transcript: transcript, history: history.reversed(), question: turn.question)
-            let stream = HostedRequestGroup.$current.withValue(UUID()) {
-                provider.streamText(system: AssistantGeneration.livePrompt, input: input)
+            let stream: AsyncThrowingStream<String, Error>
+            if turn.host == true, let agent, !LiveRoomAgent.readOnlyQuestion(turn.question) {
+                let message = try await HostedRequestGroup.$current.withValue(UUID()) {
+                    try await agent.request(id: turn.id, question: turn.question, context: input, provider: provider)
+                }
+                stream = AsyncThrowingStream { $0.yield(message); $0.finish() }
+            } else {
+                let rules = shared && turn.host != true ? "\n只能回答問題。若要求改工作空間或留言，請說明需要由主持人提出，禁止聲稱已修改。" : ""
+                stream = HostedRequestGroup.$current.withValue(UUID()) {
+                    provider.streamText(system: AssistantGeneration.livePrompt + rules, input: input)
+                }
             }
             for try await chunk in stream {
                 try Task.checkCancellation()
