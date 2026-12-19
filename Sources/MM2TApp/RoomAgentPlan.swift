@@ -41,7 +41,7 @@ struct RoomAgentPlan {
               answer == nil || (!observing && proposed.isEmpty && comment == nil),
               observing || continuing || answer != nil || !proposed.isEmpty || comment != nil else { throw invalid }
         if !observing && (comment != nil || !proposed.isEmpty) {
-            guard request.firstMatch(of: /不要|先別|別去|不用改|不要改|do not|don't|don’t/) == nil else { throw invalid }
+            guard request.firstMatch(of: /不要|先別|別去|不用改|有白板嗎|有沒有白板|只問|只看|只擬|do not|don't|don’t/) == nil else { throw invalid }
             if comment != nil && request.firstMatch(of: /留言|評論|註解|批註|comment|post a note/) == nil { throw invalid }
         }
         // A model may try to guess the links before it sees the persisted cards.
