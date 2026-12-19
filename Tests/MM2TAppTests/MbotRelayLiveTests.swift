@@ -41,7 +41,7 @@ import Testing
         let (service, owner) = try await signIn()
         let model = MbotAttendances(http: service, owner: { owner })
         let accounts = await model.meetAccounts()
-        #expect(accounts?.accounts.isEmpty == true)
+        #expect(accounts?.linked == ["google"])
         let pending = await model.approvals(attendance)
         let item = try #require(pending.first)
         #expect(pending.count == 1 && item.question == "Mbot，打開白板")

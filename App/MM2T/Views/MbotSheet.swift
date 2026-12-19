@@ -8,6 +8,7 @@ import SwiftUI
 struct MbotMeetingsSection: View {
     let app: AppController
     let model: MbotAttendances
+    let accounts: MbotAttendances.MeetingAccounts
     @State private var calendars = false
     @State private var consent = false
     @State private var selectedSeries: MbotPlanner.Meeting?
@@ -23,6 +24,7 @@ struct MbotMeetingsSection: View {
     private var live: [MbotAttendances.Attendance] { model.items.filter(\.live) }
     private var choices: [MbotPlanner.Meeting] {
         planner.choices(at: now, excluding: Set(live.compactMap { URL(string: $0.meetingUrl).flatMap(MbotPlanner.key) }))
+            .filter { accounts.linked.contains($0.key.hasPrefix("meet:") ? "google" : "teams") }
     }
 
     private var availableBrowsers: [String] {
@@ -64,15 +66,18 @@ struct MbotMeetingsSection: View {
                 Spacer(minLength: 0)
                 if planner.loading || model.busy { ProgressView().controlSize(.small) }
                 detection
-                PillButton("Meet shortcut", icon: "external-link") { extensionHelp.toggle() }
-                    .popover(isPresented: $extensionHelp) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Add the Mbot").font(Typo.bodyStrong)
-                            Text("In Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked. Select the folder shown in Finder, then reload Meet.").fixedSize(horizontal: false, vertical: true)
-                            PillButton("Show extension folder", icon: "external-link") { revealExtension() }
-                            if extensionFailed { Text("Could not prepare the extension.").foregroundStyle(Palette.danger) }
-                        }.font(Typo.body).padding(16).frame(width: 336)
-                    }
+                MeetAccounts(model: model, accounts: accounts)
+                if accounts.linked.contains("google") {
+                    PillButton("Meet shortcut", icon: "external-link") { extensionHelp.toggle() }
+                        .popover(isPresented: $extensionHelp) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Add the Mbot").font(Typo.bodyStrong)
+                                Text("In Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked. Select the folder shown in Finder, then reload Meet.").fixedSize(horizontal: false, vertical: true)
+                                PillButton("Show extension folder", icon: "external-link") { revealExtension() }
+                                if extensionFailed { Text("Could not prepare the extension.").foregroundStyle(Palette.danger) }
+                            }.font(Typo.body).padding(16).frame(width: 336)
+                        }
+                }
                 if !app.dashboard.calendarSources.isEmpty {
                     PillButton("Calendars", icon: "calendar-event") { calendars.toggle() }
                         .popover(isPresented: $calendars, arrowEdge: .bottom) {
@@ -356,6 +361,8 @@ struct MbotMeetingsSection: View {
         case "cancelled": String(localized: "Cancelled")
         case "failed":
             switch item.reason {
+            case "meeting_account_required": item.platform == "teams" ? String(localized: "Connect Microsoft Teams first.") : String(localized: "Connect Google Meet first.")
+            case "provider_not_configured": String(localized: "Meeting account connections are unavailable.")
             case "meet_account_required": String(localized: "Sign in to Google Meet with the Mbot account.")
             case "meet_account_mismatch": String(localized: "Meet is signed in to a different Google account.")
             case "meet_account_unverified": String(localized: "Could not verify the Mbot account on Meet.")
@@ -585,19 +592,18 @@ struct MbotInvitation: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else { Text("Sign in to send your Mbot.") }
-            if let error = model?.error { Text(verbatim: error).foregroundStyle(Palette.danger) }
-            HStack {
-                Spacer()
-                PillButton("Close", action: dismiss).keyboardShortcut(.cancelAction)
-                if app.collabAccount?.user != nil && !sent {
+            if let model, !sent, app.collabAccount?.user != nil {
+                MbotAccountGate(model: model, provider: MbotAttendances.MeetingAccounts.provider(for: link)) { _ in
+                    if let error = model.error { Text(verbatim: error).foregroundStyle(Palette.danger) }
                     PillButton("Add Mbot", kind: .primary) {
-                        guard let request = app.makeMbotAttendances() else { return }
-                        model = request
-                        Task { sent = await request.dispatch(url: link.absoluteString, instructions: "") }
+                        Task { sent = await model.dispatch(url: link.absoluteString, instructions: "") }
                     }
-                }
-            }.disabled(model?.busy == true)
+                }.disabled(model.busy)
+            }
+            PillButton("Close", action: dismiss).keyboardShortcut(.cancelAction)
+                .frame(maxWidth: .infinity).disabled(model?.busy == true)
         }
+        .task(id: app.collabAccount?.user?.id) { model = app.makeMbotAttendances() }
         .onChange(of: app.collabAccount?.user?.id) { previous, _ in if previous != nil { dismiss() } }
         .interactiveDismissDisabled(model?.busy == true)
         .font(Typo.body).padding(22).frame(width: 410).background(Palette.window)

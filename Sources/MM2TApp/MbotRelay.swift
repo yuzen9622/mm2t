@@ -748,6 +748,19 @@ extension AppController {
             actionError = Self.message("zoom_authorization_required")
             return false
         }
+        guard let url = URL(string: link), let provider = MeetingAccounts.provider(for: url) else {
+            actionError = Self.message("unsupported_meeting_url")
+            return false
+        }
+        // A shortcut or calendar task can run without the connections page, or after a disconnect.
+        busy = true
+        let accounts = await meetAccounts()
+        busy = false
+        guard let accounts, !Task.isCancelled else { return false }
+        guard accounts.linked.contains(provider) else {
+            actionError = provider == "google" ? String(localized: "Connect Google Meet first.") : String(localized: "Connect Microsoft Teams first.")
+            return false
+        }
         var dispatch = Dispatch(meetingUrl: link, instructions: text.isEmpty ? nil : text, afterMeeting: job.isEmpty ? nil : job,
                                 joinAt: joinAt.map { ISO8601DateFormatter().string(from: $0) })
         dispatch.speech = selection?()
@@ -1051,10 +1064,31 @@ extension AppController {
     public struct MeetingAccounts: Decodable, Sendable {
         public let accounts: [MeetAccount]
         public let providers: [String]
+
+        public var linked: Set<String> {
+            Set(accounts.map(\.provider)).intersection(providers).intersection(["google", "teams"])
+        }
+
+        @MainActor public static func provider(for url: URL) -> String? {
+            guard let key = MbotPlanner.key(url) else { return nil }
+            return key.hasPrefix("meet:") ? "google" : "teams"
+        }
     }
 
+    public private(set) var meetingAccounts: MeetingAccounts?
+    public private(set) var accountsFailed = false
+    private var accountsRevision = 0
+
+    @discardableResult
     public func meetAccounts() async -> MeetingAccounts? {
-        await call("GET", ["mbot", "accounts"], nil)
+        accountsRevision += 1
+        let revision = accountsRevision
+        let user = owner()
+        let result: MeetingAccounts? = await call("GET", ["mbot", "accounts"], nil)
+        guard revision == accountsRevision, !Task.isCancelled, user == owner() else { return nil }
+        meetingAccounts = result
+        accountsFailed = result == nil
+        return result
     }
 
     public func connectMeet(_ provider: String) async -> URL? {
@@ -1069,7 +1103,9 @@ extension AppController {
     public func disconnectMeet(_ id: String) async {
         guard !busy else { return }
         struct Result: Decodable { let ok: Bool }
-        let _: Result? = await call("DELETE", ["mbot", "accounts", id], nil)
+        guard let _: Result = await call("DELETE", ["mbot", "accounts", id], nil) else { return }
+        meetingAccounts = nil
+        await meetAccounts()
     }
 
     public func confirmNotice(_ id: String) async {
@@ -1085,6 +1121,7 @@ extension AppController {
 
     private func call<T: Decodable>(_ method: String, _ path: [String], _ body: Data?, query: [URLQueryItem] = []) async -> T? {
         func fail(_ message: String) {
+            if path == ["mbot", "accounts"] { return }
             if method == "GET" { refreshError = message } else { actionError = message }
         }
         guard let owner = owner() else { fail(String(localized: "Sign in to send your Mbot.")); return nil }

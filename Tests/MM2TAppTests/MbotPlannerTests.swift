@@ -8,6 +8,8 @@ import Testing
         let admission: Gate<Void>?
         init(admission: Gate<Void>? = nil) { self.admission = admission }
         var requests: [Data] = []
+        var linked: [String]? = ["google", "teams"]
+        func setLinked(_ providers: [String]?) { linked = providers }
         var leaves: [String] = []
         var failLeave = false
         func rejectLeave(_ reject: Bool) { failLeave = reject }
@@ -15,6 +17,11 @@ import Testing
         func set(_ status: String) { self.status = status }
         func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int) {
             await admission?.wait()
+            if path == ["mbot", "accounts"] {
+                guard let linked else { return (Data(), 503) }
+                let accounts = linked.map { ["id": $0, "provider": $0, "email": "test@example.org"] }
+                return (try JSONSerialization.data(withJSONObject: ["accounts": accounts, "providers": ["google", "teams"]]), 200)
+            }
             let state = status == "multiple" ? "in_call" : status ?? "scheduled"
             let item = #"{"attendanceId":"test","platform":"meet","meetingUrl":"https://meet.google.com/abc-defg-hij","botName":"Mbot","status":"\#(state)","capture":"recording","joinAt":"2026-12-14T02:00:00.000Z"}"#
             if path.last == "leave" {
@@ -181,6 +188,35 @@ import Testing
             #expect(planner.meetings.map(\.platform) == ["Microsoft Teams", "Google Meet", "Google Meet"])
             #expect(Set(planner.meetings.map(\.id)).count == 3)
             #expect(await api.requests.isEmpty)
+        }
+    }
+
+    @Test func dispatchRequiresTheMatchingAccountEvenAfterDisconnect() async {
+        let api = Backend()
+        let model = MbotAttendances(http: api, owner: { "first" })
+        await api.setLinked(["teams"])
+        #expect(await !model.dispatch(url: meet, instructions: ""))
+        #expect(await model.dispatch(url: "https://teams.live.com/meet/123", instructions: ""))
+        await api.setLinked(["google"])
+        #expect(await model.dispatch(url: meet, instructions: ""))
+        await api.setLinked([])
+        #expect(await !model.dispatch(url: meet, instructions: "", joinAt: start))
+        await api.setLinked(nil)
+        #expect(await !model.dispatch(url: meet, instructions: ""))
+        #expect(await api.requests.count == 2)
+    }
+
+    @Test func automaticJoinWaitsForTheMatchingAccount() async {
+        await run([event(meet)]) { planner, api, date, _, _ in
+            await api.setLinked(["teams"])
+            planner.setAutoJoin(true)
+            date.set(start)
+            await planner.refresh()
+            #expect(await eventually { !planner.loading })
+            #expect(await api.requests.isEmpty)
+            await api.setLinked(["google"])
+            await planner.refresh()
+            #expect(await api.requests.count == 1)
         }
     }
 
