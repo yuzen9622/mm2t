@@ -82,7 +82,7 @@ import Testing
 
     @Test func sharedAudioIdentityIsOnlyAppliedToCaptions() {
         func entry(_ kind: String) -> MbotAttendances.Entry {
-            .init(speakerId: nil, avatar: nil, startMs: nil, endMs: nil, seq: 1, kind: kind,
+            .init(isOwner: nil, speakerId: nil, avatar: nil, startMs: nil, endMs: nil, seq: 1, kind: kind,
                   sender: "689 的簡報", text: "Hello", at: "")
         }
         #expect(entry("caption").sourceName == SpeakerID.sharedAudioLabel)

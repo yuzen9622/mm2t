@@ -35,6 +35,21 @@ import Testing
         return (service, owner)
     }
 
+    @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_APPROVAL_ATTENDANCE"] != nil))
+    func allowOnceThroughLiveAPI() async throws {
+        let attendance = try #require(ProcessInfo.processInfo.environment["MBOT_APPROVAL_ATTENDANCE"])
+        let (service, owner) = try await signIn()
+        let model = MbotAttendances(http: service, owner: { owner })
+        let accounts = await model.meetAccounts()
+        #expect(accounts?.accounts.isEmpty == true)
+        let pending = await model.approvals(attendance)
+        let item = try #require(pending.first)
+        #expect(pending.count == 1 && item.question == "Mbot，打開白板")
+        #expect(await model.decide(item, attendance: attendance, allow: true))
+        #expect(await model.approvals(attendance).isEmpty)
+        #expect(await !model.decide(item, attendance: attendance, allow: true))
+    }
+
     @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_IMPORT_TEST"] == "1"))
     func mbotCatchUpThroughLiveAPI() async throws {
         let (service, owner) = try await signIn()

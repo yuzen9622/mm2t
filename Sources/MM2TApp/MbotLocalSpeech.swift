@@ -69,7 +69,7 @@ import Observation
                             guard case .string(let json) = message, self?.current == owner else { return }
                             let frame = try JSONDecoder().decode(Frame.self, from: Data(json.utf8))
                             if let id = frame.speakerId {
-                                self?.identify(frame, speaker: id, owner: owner)
+                                self?.identify(frame, speaker: id, owner: owner, socket: socket)
                                 continue
                             }
                             if streams[frame.stream] == nil, let provider = self?.provider() {
@@ -83,7 +83,7 @@ import Observation
         }
     }
 
-    func identify(_ frame: Frame, speaker: String, owner: String) {
+    func identify(_ frame: Frame, speaker: String, owner: String, socket: URLSessionWebSocketTask) {
         let key = frame.stream + ":" + speaker
         guard speaker != SpeakerID.sharedAudioWireID, frame.pcm.count == 384000, matching.count < 4,
               matching[key] == nil, identities.profile(meeting: frame.stream, speaker: speaker) == nil,
@@ -94,6 +94,11 @@ import Observation
                   case .autoName(let id, _) = await setup.voiceprints.matchParticipant(vectors, thresholds: setup.catalog.thresholds),
                   let person = await setup.voiceprints.person(id), !Task.isCancelled, self?.current == owner else { return }
             self?.identities.remember(person, meeting: frame.stream, speaker: speaker)
+            // Only the owner match goes back on the socket that delivered this sample.
+            // Names, comparison scores and voiceprint vectors stay on this Mac.
+            if person.isUser == true, let result = try? JSONEncoder().encode(["stream": frame.stream, "selfSpeaker": speaker]) {
+                try? await socket.send(.string(String(decoding: result, as: UTF8.self)))
+            }
         }
     }
 

@@ -24,6 +24,7 @@ struct MbotConnectionsPage: View {
                             }.frame(height: 212)
                         if let connections, let attendances {
                             MbotMeetingsSection(app: app, model: attendances)
+                            MeetAccounts(model: attendances)
                             MCPIntegrations(model: connections, folders: app.folders.folders).id("mcp")
                         } else if let account = app.collabAccount, account.user == nil {
                             VStack(spacing: 14) {
@@ -53,6 +54,57 @@ struct MbotConnectionsPage: View {
             connections = app.makeMCPConnections()
             attendances = app.makeMbotAttendances()
         }
+    }
+}
+
+private struct MeetAccounts: View {
+    let model: MbotAttendances
+    @State private var accounts: MbotAttendances.MeetingAccounts?
+    @State private var removing: MbotAttendances.MeetAccount?
+
+    private func connect(_ provider: String) {
+        Task { if let url = await model.connectMeet(provider) { NSWorkspace.shared.open(url) } }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let accounts, !accounts.providers.isEmpty || !accounts.accounts.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Meeting accounts").font(Typo.bodyStrong)
+                    Text("Connect the accounts you use to join calls so Mbot can recognize you.")
+                        .font(Typo.caption).foregroundStyle(Palette.secondary)
+                    ForEach(accounts.accounts) { account in
+                        HStack {
+                            Text(verbatim: (account.provider == "teams" ? "Teams · " : "Meet · ") + account.email).lineLimit(1)
+                            Spacer()
+                            Button("Disconnect") { removing = account }
+                        }
+                    }
+                    HStack {
+                        if accounts.providers.contains("google") {
+                            Button("Connect Google Meet") { connect("google") }
+                        }
+                        if accounts.providers.contains("teams") {
+                            Button("Connect Microsoft Teams") { connect("teams") }
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(model.busy)
+        .task { accounts = await model.meetAccounts() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { accounts = await model.meetAccounts() }
+        }
+        .alert("Disconnect this meeting account?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { account in
+            Button("Cancel", role: .cancel) {}
+            Button("Disconnect", role: .destructive) {
+                Task {
+                    await model.disconnectMeet(account.id)
+                    accounts = await model.meetAccounts()
+                }
+            }
+        } message: { account in Text(verbatim: account.email) }
     }
 }
 

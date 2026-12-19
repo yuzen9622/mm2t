@@ -80,8 +80,7 @@ struct MbotLivePage: View {
     @State private var follow = AssistantFollowScroll()
     @State private var showsAssistant = false
     @State private var showsRecord = false
-    @State private var showsPairing = false
-    @State private var copiedPairing = false
+    @State private var approvals: [MbotAttendances.Approval] = []
     @Environment(\.headerLeadingInset) private var headerLeadingInset
 
     init(app: AppController, attendanceId: String, collapse: @escaping () -> Void) {
@@ -114,6 +113,9 @@ struct MbotLivePage: View {
                             if let error = app.mbotPlanner.leaveErrors[attendanceId] ?? model.error {
                                 Text(verbatim: error).font(Typo.caption).foregroundStyle(Palette.danger)
                             }
+                            if let approval = approvals.first {
+                                approvalView(approval, model: model)
+                            }
                             MbotLiveBar(app: app, model: model, attendance: attendance, started: feed.started) {
                                 Task {
                                     if await app.mbotPlanner.leave(attendanceId), MainNavigation.shared.mbotLive == attendanceId { collapse() }
@@ -144,11 +146,47 @@ struct MbotLivePage: View {
                         collapse()
                         return
                     }
+                    approvals = attendance.status == "in_call" ? await model.approvals(attendanceId) : []
                     await feed.update(from: model)
                     await feed.updateCalls(from: model)
                     chat?.showMeeting(feed.chatTurns(bot: attendance.botName))
                     if !attendance.live { return }
                 }
+            }
+        }
+    }
+
+    private func approvalView(_ item: MbotAttendances.Approval, model: MbotAttendances) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Allow this meeting request once?").font(Typo.bodyStrong)
+            Text("The speaker’s account is unknown. The response will appear in the meeting chat.")
+                .font(Typo.caption).foregroundStyle(Palette.secondary)
+            ScrollView {
+                Text(verbatim: item.sender + " — " + item.question)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 76)
+            HStack {
+                Spacer()
+                Button("Decline") { decide(item, model: model, allow: false) }
+                Button("Allow once") { decide(item, model: model, allow: true) }
+                    .buttonStyle(.borderedProminent)
+            }.disabled(model.busy)
+        }
+        .padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16)
+        .task(id: item.id) {
+            let delay = max(0, item.expiration?.timeIntervalSinceNow ?? 0)
+            try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { approvals.removeAll { $0.id == item.id } }
+        }
+    }
+
+    private func decide(_ item: MbotAttendances.Approval, model: MbotAttendances, allow: Bool) {
+        Task {
+            if await model.decide(item, attendance: attendanceId, allow: allow) {
+                approvals.removeAll { $0.id == item.id }
+            } else {
+                approvals = await model.approvals(attendanceId)
             }
         }
     }
@@ -176,31 +214,6 @@ struct MbotLivePage: View {
                         }
                     }
                     .disabled(model.busy)
-                }
-                if attendance.status == "in_call" {
-                    IconButton("Pair with Mbot", icon: "key") {
-                        copiedPairing = false
-                        showsPairing.toggle()
-                    }
-                    .popover(isPresented: $showsPairing, arrowEdge: .bottom) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Pair with Mbot").font(Typo.bodyStrong)
-                            Text("Paste the command into this meeting’s chat within two minutes. It links your meeting identity to this account for this call only.")
-                                .fixedSize(horizontal: false, vertical: true)
-                            PillButton(copiedPairing ? "Copied" : "Copy command", icon: copiedPairing ? "check" : "copy") {
-                                Task {
-                                    guard let message = await model.pairingMessage(attendanceId), showsPairing else { return }
-                                    NSPasteboard.general.clearContents()
-                                    copiedPairing = NSPasteboard.general.setString(message, forType: .string)
-                                    try? await Task.sleep(for: .seconds(2))
-                                    copiedPairing = false
-                                }
-                            }
-                            .disabled(model.busy || copiedPairing)
-                            if let error = model.error { Text(verbatim: error).foregroundStyle(.red) }
-                        }
-                        .font(Typo.body).frame(width: 300).padding(16)
-                    }
                 }
                 IconButton("Interaction record", icon: "checklist") { showsRecord.toggle() }
                     .popover(isPresented: $showsRecord, arrowEdge: .bottom) {
@@ -282,7 +295,7 @@ private struct MbotBubbleList: View {
                 let above = index > 0 && entries[index - 1].groupingKey == entry.groupingKey
                 let below = index + 1 < entries.count && entries[index + 1].groupingKey == entry.groupingKey
                 // Keep the same LiveBubble alive so its mine animation sees the change.
-                let mine = profile?.appearance.isUser == true
+                let mine = !entry.isSharedAudio && (entry.isOwner == true || profile?.appearance.isUser == true)
                 LiveBubble(speaker: mine ? .me : .person(name), unidentified: false, speakerNumber: nil,
                            photo: entry.isSharedAudio || profile != nil ? nil : photo, sharedAudio: entry.isSharedAudio,
                            appearance: profile?.appearance, text: entry.displayText, translation: nil,

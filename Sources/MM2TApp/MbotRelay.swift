@@ -607,6 +607,7 @@ extension AppController {
     }
 
     public struct Entry: Decodable, Identifiable, Sendable {
+        public let isOwner: Bool?
         public let speakerId: String?
         public let avatar: Data?
         public let startMs: Int?
@@ -890,10 +891,56 @@ extension AppController {
         return room.hostUrl
     }
 
-    public func pairingMessage(_ id: String) async -> String? {
-        struct Challenge: Decodable { let message: String }
-        let response: Challenge? = await call("POST", ["mbot", "attendances", id, "pair"], Data("{}".utf8))
-        return response?.message
+    public struct Approval: Identifiable, Decodable, Sendable {
+        public let id: String
+        public let sender: String
+        public let question: String
+        public let expiresAt: String
+        public var expiration: Date? { MbotAttendances.date(expiresAt) }
+    }
+
+    public func approvals(_ id: String) async -> [Approval] {
+        struct Page: Decodable { let approvals: [Approval] }
+        let page: Page? = await call("GET", ["mbot", "attendances", id, "approvals"], nil)
+        return page?.approvals ?? []
+    }
+
+    public func decide(_ approval: Approval, attendance id: String, allow: Bool) async -> Bool {
+        guard !busy, let expiration = approval.expiration, expiration > Date() else { return false }
+        struct Decision: Decodable { let accepted: Bool }
+        let data = try? JSONEncoder().encode(["allow": allow])
+        let decision: Decision? = await call("POST", ["mbot", "attendances", id, "approvals", approval.id], data)
+        return decision?.accepted == allow
+    }
+
+    public struct MeetAccount: Identifiable, Decodable, Sendable {
+        public let id: String
+        public let email: String
+        public let provider: String
+    }
+
+    public struct MeetingAccounts: Decodable, Sendable {
+        public let accounts: [MeetAccount]
+        public let providers: [String]
+    }
+
+    public func meetAccounts() async -> MeetingAccounts? {
+        await call("GET", ["mbot", "accounts"], nil)
+    }
+
+    public func connectMeet(_ provider: String) async -> URL? {
+        struct Link: Decodable { let url: URL }
+        let hosts = ["google": "accounts.google.com", "teams": "login.microsoftonline.com"]
+        guard !busy, let host = hosts[provider],
+              let link: Link = await call("POST", ["mbot", provider, "connect"], Data("{}".utf8)),
+              link.url.scheme == "https", link.url.host == host else { return nil }
+        return link.url
+    }
+
+    public func disconnectMeet(_ id: String) async {
+        guard !busy else { return }
+        struct Result: Decodable { let ok: Bool }
+        let _: Result? = await call("DELETE", ["mbot", "accounts", id], nil)
     }
 
     public func confirmNotice(_ id: String) async {
@@ -932,6 +979,7 @@ extension AppController {
 
     private static func message(_ code: String?) -> String {
         switch code {
+        case "request_expired": String(localized: "This request expired or was already handled.")
         case "zoom_authorization_required": String(localized: "Zoom requires authorization for Mbot to join.")
         case "unsupported_meeting_url": String(localized: "Paste a Google Meet or Microsoft Teams meeting link.")
         case "request_conflict": String(localized: "A different follow-up is already scheduled for this meeting.")

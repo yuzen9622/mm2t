@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Connect Microsoft Teams" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"連結 Microsoft Teams"}}}},
+    "This request expired or was already handled." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "這項要求已逾時或已處理。"}}}},
+    "Allow once" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許這一次"}}}},
+    "Decline" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "拒絕"}}}},
+    "The speaker’s account is unknown. The response will appear in the meeting chat." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "無法確認發言者的帳號。執行後，回覆會出現在會議聊天室。"}}}},
+    "Allow this meeting request once?" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許 Mbot 執行這次要求嗎？"}}}},
+    "Disconnect this meeting account?" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "要解除此會議帳號的連結嗎？"}}}},
+    "Connect Google Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "連結 Google Meet"}}}},
+    "Connect the accounts you use to join calls so Mbot can recognize you." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "連結你參加會議時使用的帳號，讓 Mbot 自動辨識你的身分。"}}}},
+    "Meeting accounts" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "會議帳號"}}}},
     "Auto-update from captions" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"依字幕自動更新"}}}},
     "Use AI quota to update the workspace and post comments from live captions." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"使用 AI 額度，依即時字幕更新工作空間並留言。"}}}},
     "Checking transcript and workspace…" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"正在核對逐字稿與工作空間⋯"}}}},
@@ -43,8 +53,6 @@
     "Open result" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"開啟成果"}}}},
     "Or copy the command" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"或複製指令手動設定"}}}},
     "Or copy the configuration" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"或複製設定手動加入"}}}},
-    "Pair with Mbot" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"配對 Mbot"}}}},
-    "Paste the command into this meeting’s chat within two minutes. It links your meeting identity to this account for this call only." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"請在兩分鐘內將指令貼到這場會議的聊天室。這次配對只會在本場會議中將你的參與者身分連結到這個帳號。"}}}},
     "Paste this into %@." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"將以下內容貼到 %@。"}}}},
     "Private read" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"私人讀取"}}}},
     "Prompt" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"提示詞"}}}},
@@ -405,16 +413,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動加入行事曆會議"
-          }
-        }
-      }
-    },
-    "Copy command" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "複製指令"
           }
         }
       }
