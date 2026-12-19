@@ -4,8 +4,8 @@ import Observation
 /// The signed-in owner manages authorizations. Only the create response contains a bearer token.
 @MainActor @Observable public final class MCPConnections {
     public enum Permission: String, CaseIterable, Sendable {
-        case continuous = "mbot:continuous"
-        public static let standard: Set<Permission> = Set(allCases).subtracting([.continuous])
+        case continuous = "mbot:continuous", privateRequests = "mbot:private"
+        public static let standard: Set<Permission> = Set(allCases).subtracting([.continuous, .privateRequests])
         case dispatch = "mbot:dispatch", speak = "mbot:speak", edit = "meetings:write"
         case record = "mac:record", rooms = "rooms:write", calendarRead = "calendar:read", calendarWrite = "calendar:write"
     }
@@ -51,11 +51,15 @@ import Observation
     public var recordingOnly = false
     public var readOnly = false
     public var allowContinuous = false
+    public var allowPrivateRequests = false
     public var selectedPermissions: Set<Permission> {
         if recordingOnly { return [.record] }
         if readOnly { return [] }
         if folderID != nil { return [.edit] }
-        return allowContinuous ? Permission.standard.union([.continuous]) : Permission.standard
+        var allowed = Permission.standard
+        if allowContinuous { allowed.insert(.continuous) }
+        if allowPrivateRequests { allowed.insert(.privateRequests) }
+        return allowed
     }
     public private(set) var grants: [Grant] = []
     public private(set) var busy = false

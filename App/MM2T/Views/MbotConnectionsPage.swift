@@ -547,6 +547,10 @@ private struct MCPIntegrations: View {
             model.recordingOnly = level == .recording
             model.readOnly = level == .readOnly
         }), title: \.title).fixedSize().disabled(busy)
+        if accessLevel == .full && model.folderID == nil {
+            Toggle("允許代理接收 Mbot 私人要求與會議脈絡", isOn: Binding(get: { model.allowPrivateRequests }, set: { model.allowPrivateRequests = $0 })).disabled(busy)
+            Toggle("Continuous reading", isOn: Binding(get: { model.allowContinuous }, set: { model.allowContinuous = $0 })).disabled(busy)
+        }
         let permissions = model.selectedPermissions
         chips((permissions == [.record] ? [] : ["meetings:read"]) + permissions.map(\.rawValue), folderIds: nil, recordsHere: true)
     }
@@ -873,7 +877,7 @@ private enum AccessLevel: CaseIterable {
 
 /// The abilities a grant's scopes give, in the order the chips show them.
 private enum Ability: CaseIterable {
-    case read, edit, record, dispatch, speak, rooms, calendar, continuous
+    case read, edit, record, dispatch, speak, rooms, calendar, continuous, privateRequests
 
     func isGranted(by scopes: Set<String>) -> Bool {
         switch self {
@@ -884,6 +888,7 @@ private enum Ability: CaseIterable {
         case .speak: scopes.contains("mbot:speak")
         case .rooms: scopes.contains("rooms:write")
         case .calendar: scopes.contains("calendar:read") || scopes.contains("calendar:write")
+        case .privateRequests: scopes.contains("mbot:private")
         case .continuous: scopes.contains("mbot:continuous")
         }
     }
@@ -897,6 +902,7 @@ private enum Ability: CaseIterable {
         case .speak: Text("Speak in meeting chat")
         case .rooms: Text("Edit rooms")
         case .calendar: Text("Calendar")
+        case .privateRequests: Text("Mbot 私人要求")
         case .continuous: Text("Continuous reading")
         }
     }
