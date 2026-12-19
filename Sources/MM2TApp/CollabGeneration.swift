@@ -118,6 +118,9 @@ struct CollabGeneration: Sendable {
             case (.whiteboard, .nodes), (.whiteboard, .edges), (.poll, .options), (.gantt, .tasks), (.actions, .rows): return true
             default: return false
             }
+        case .pin(_, let module):
+            guard case .command(_, .command) = mode, kind == .whiteboard else { return false }
+            return components.contains { $0.id == module && !$0.building && [.actions,.poll,.gantt,.document].contains($0.kind) }
         case .setElement, .removeElement:
             if case .command(_, .command) = mode { return kind == .whiteboard && !created }
             return false

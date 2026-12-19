@@ -73,6 +73,8 @@ struct RoomAgentPlan {
                     guard !boardExists else { throw invalid }
                     boardExists = true
                 }
+            case .pin:
+                guard !observing, request.firstMatch(of: /釘|貼到|放到|放上|pin/) != nil else { throw invalid }
             case .remove, .done: throw invalid
             case .removeItem(_, let collection, let key):
                 guard deletion, current?.itemsByWireID[collection]?[Data(key.utf8)] != nil else { throw invalid }
@@ -151,6 +153,10 @@ struct RoomAgentPlan {
                 }
             case .removeItem(_, let collection, let key):
                 if component.itemsByWireID[collection]?[Data(key.utf8)] != nil { return false }
+            case .pin(_, let module):
+                guard Self.elements(component).values.contains(where: {
+                    $0["type"] == .string("embeddable") && $0["isDeleted"] != .bool(true) && $0["link"] == .string("mm2t://component/" + module)
+                }) else { return false }
             case .removeElement(_, let id):
                 guard Self.elements(component)[id]?["isDeleted"] == .bool(true) else { return false }
             case .setElement(_, let id, let shape, let text, let stroke, let background):
