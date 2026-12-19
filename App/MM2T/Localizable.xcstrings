@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Mbot private requests" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "Mbot 私人要求"}}}},
+    "Allow this agent to receive private Mbot requests and meeting context" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許代理接收 Mbot 私人要求與會議脈絡"}}}},
+    "Reopen whiteboard" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "再次開啟白板"}}}},
     "Connect Microsoft Teams" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"連結 Microsoft Teams"}}}},
     "This request expired or was already handled." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "這項要求已逾時或已處理。"}}}},
     "Allow once" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許這一次"}}}},

@@ -548,7 +548,7 @@ private struct MCPIntegrations: View {
             model.readOnly = level == .readOnly
         }), title: \.title).fixedSize().disabled(busy)
         if accessLevel == .full && model.folderID == nil {
-            Toggle("允許代理接收 Mbot 私人要求與會議脈絡", isOn: Binding(get: { model.allowPrivateRequests }, set: { model.allowPrivateRequests = $0 })).disabled(busy)
+            Toggle("Allow this agent to receive private Mbot requests and meeting context", isOn: Binding(get: { model.allowPrivateRequests }, set: { model.allowPrivateRequests = $0 })).disabled(busy)
             Toggle("Continuous reading", isOn: Binding(get: { model.allowContinuous }, set: { model.allowContinuous = $0 })).disabled(busy)
         }
         let permissions = model.selectedPermissions
@@ -902,7 +902,7 @@ private enum Ability: CaseIterable {
         case .speak: Text("Speak in meeting chat")
         case .rooms: Text("Edit rooms")
         case .calendar: Text("Calendar")
-        case .privateRequests: Text("Mbot 私人要求")
+        case .privateRequests: Text("Mbot private requests")
         case .continuous: Text("Continuous reading")
         }
     }

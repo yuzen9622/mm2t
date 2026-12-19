@@ -278,7 +278,7 @@ struct MbotLivePage: View {
                     Text(step).font(.caption).foregroundStyle(.secondary)
                 }
                 if model.reopenBoardAttendance == attendanceId && !chat.isRunning {
-                    Button("再次開啟白板") {
+                    Button("Reopen whiteboard") {
                         let saved = chat.draft
                         chat.draft = "開啟白板"
                         app.askMbotAssistant(chat, attendanceID: attendanceId, model: model)
