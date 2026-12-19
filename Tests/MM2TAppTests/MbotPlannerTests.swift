@@ -17,6 +17,10 @@ import Testing
         func set(_ status: String) { self.status = status }
         func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int) {
             await admission?.wait()
+            if method == "DELETE", path.count == 3, path.prefix(2) == ["mbot", "accounts"] {
+                linked?.removeAll { $0 == path[2] }
+                return (Data(#"{"ok":true}"#.utf8), 200)
+            }
             if path == ["mbot", "accounts"] {
                 guard let linked else { return (Data(), 503) }
                 let accounts = linked.map { ["id": $0, "provider": $0, "email": "test@example.org"] }
@@ -189,6 +193,20 @@ import Testing
             #expect(Set(planner.meetings.map(\.id)).count == 3)
             #expect(await api.requests.isEmpty)
         }
+    }
+
+    @Test func signingOutRemovesOnlyTheSelectedMeetingAccountAndRefreshesTheMenu() async {
+        let api = Backend()
+        let model = MbotAttendances(http: api, owner: { "first" })
+        await model.meetAccounts()
+        #expect(model.meetingAccounts?.linked == ["google", "teams"])
+        await model.disconnectMeet("teams")
+        #expect(model.meetingAccounts?.linked == ["google"])
+        await model.disconnectMeet("google")
+        #expect(model.meetingAccounts?.linked.isEmpty == true)
+        #expect(model.meetingAccounts?.providers == ["google", "teams"])
+        #expect(await !model.dispatch(url: meet, instructions: ""))
+        #expect(await api.requests.isEmpty)
     }
 
     @Test func dispatchRequiresTheMatchingAccountEvenAfterDisconnect() async {

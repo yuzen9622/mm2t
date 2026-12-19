@@ -9,15 +9,12 @@ struct MbotMeetingsSection: View {
     let app: AppController
     let model: MbotAttendances
     let accounts: MbotAttendances.MeetingAccounts
-    @State private var calendars = false
+    @State private var managing = false
     @State private var consent = false
     @State private var selectedSeries: MbotPlanner.Meeting?
     @State private var recentlyEnded: MbotAttendances.Attendance?
-    @State private var detectionSettings = false
     @State private var expanded = false
     @State private var showingDetails = false
-    @State private var extensionHelp = false
-    @State private var extensionFailed = false
     @State private var now = Date()
 
     private var planner: MbotPlanner { app.mbotPlanner }
@@ -37,20 +34,17 @@ struct MbotMeetingsSection: View {
 
     @ViewBuilder private var detection: some View {
         if !missingBrowsers.isEmpty && planner.browser == nil && planner.openTab == nil {
-            PillButton("Detect meetings", icon: "video") { detectionSettings.toggle() }
-                .popover(isPresented: $detectionSettings) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Allow mm2t to read the active tab so it can find Meet and Teams calls.")
-                            .font(Typo.body).fixedSize(horizontal: false, vertical: true)
-                        ForEach(missingBrowsers, id: \.self) { id in
-                            let browser = SystemSignalReader.appName(bundleID: id) ?? id
-                            PermissionRow(title: "\(browser)", state: app.setup.automation[id] ?? .unknown,
-                                          pane: .automation, requestKind: .primary) {
-                                Task { await app.setup.requestAutomation(of: id) }
-                            }
-                        }
-                    }.padding(16).frame(width: 316)
+            Divider()
+            Text("Detect meetings").font(Typo.bodyStrong)
+            Text("Allow mm2t to read the active tab so it can find Meet and Teams calls.")
+                .font(Typo.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(missingBrowsers, id: \.self) { id in
+                let browser = SystemSignalReader.appName(bundleID: id) ?? id
+                PermissionRow(title: "\(browser)", state: app.setup.automation[id] ?? .unknown,
+                              pane: .automation, requestKind: .primary) {
+                    Task { await app.setup.requestAutomation(of: id) }
                 }
+            }
         }
     }
 
@@ -65,31 +59,19 @@ struct MbotMeetingsSection: View {
                     }
                 Spacer(minLength: 0)
                 if planner.loading || model.busy { ProgressView().controlSize(.small) }
-                detection
-                MeetAccounts(model: model, accounts: accounts)
-                if accounts.linked.contains("google") {
-                    PillButton("Meet shortcut", icon: "external-link") { extensionHelp.toggle() }
-                        .popover(isPresented: $extensionHelp) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("Add the Mbot").font(Typo.bodyStrong)
-                                Text("In Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked. Select the folder shown in Finder, then reload Meet.").fixedSize(horizontal: false, vertical: true)
-                                PillButton("Show extension folder", icon: "external-link") { revealExtension() }
-                                if extensionFailed { Text("Could not prepare the extension.").foregroundStyle(Palette.danger) }
-                            }.font(Typo.body).padding(16).frame(width: 336)
-                        }
-                }
-                if !app.dashboard.calendarSources.isEmpty {
-                    PillButton("Calendars", icon: "calendar-event") { calendars.toggle() }
-                        .popover(isPresented: $calendars, arrowEdge: .bottom) {
-                            CalendarSourceList(model: app.dashboard).frame(width: 326).padding(16)
-                        }
-                }
+                PillButton("Manage connections", icon: "adjustments-horizontal") { managing.toggle() }
+                    .popover(isPresented: $managing, arrowEdge: .top) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            MbotConnectionList(dashboard: app.dashboard, model: model, accounts: accounts)
+                            detection
+                        }.padding(16).frame(width: 346)
+                    }
             }
             VStack(alignment: .leading, spacing: 12) {
                 if !app.dashboard.calendarSources.isEmpty || planner.autoJoin {
                     Toggle("Auto-join calendar meetings", isOn: Binding(get: { planner.autoJoin }, set: { enabled in
                         if !enabled { planner.setAutoJoin(false) }
-                        else if planner.connected.isEmpty { calendars = true }
+                        else if planner.connected.isEmpty { managing = true }
                         else { consent = true }
                     })).toggleStyle(SwitchStyle())
                 }
@@ -302,19 +284,6 @@ struct MbotMeetingsSection: View {
     static func title(_ item: MbotAttendances.Attendance) -> String {
         let code = URL(string: item.meetingUrl).map(\.lastPathComponent).flatMap { $0.isEmpty || $0 == "/" ? nil : $0 }
         return [platform(item.platform), code].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func revealExtension() {
-        let directory = app.paths.root.appending(path: "mm2t for Google Meet", directoryHint: .isDirectory)
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            for file in ["manifest.json", "add-mbot.js"] {
-                guard let source = Bundle.main.url(forResource: file, withExtension: nil) else { throw CocoaError(.fileNoSuchFile) }
-                try Data(contentsOf: source).write(to: directory.appending(component: file), options: .atomic)
-            }
-            NSWorkspace.shared.activateFileViewerSelecting([directory])
-            extensionFailed = false
-        } catch { extensionFailed = true }
     }
 
     private static func resultText(_ source: String) -> AttributedString {

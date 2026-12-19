@@ -4,16 +4,18 @@
     "Mbot private requests" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "Mbot 私人要求"}}}},
     "Allow this agent to receive private Mbot requests and meeting context" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許代理接收 Mbot 私人要求與會議脈絡"}}}},
     "Reopen whiteboard" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "再次開啟白板"}}}},
+    "Manage connections" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "管理連線"}}}},
+    "Connect Google Calendar and Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "連結 Google 日曆與 Meet"}}}},
+    "Google Calendar and Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "Google 日曆與 Meet"}}}},
+    "Read events and identify you in Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取行程，讓 Mbot 在 Meet 中認出你"}}}},
+    "Disconnect Google Calendar and Meet?" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "要同時中斷 Google 日曆和 Meet 的連線嗎？"}}}},
+    "Disconnect this meeting account?" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "要解除此會議帳號的連結嗎？"}}}},
     "Connect Microsoft Teams" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"連結 Microsoft Teams"}}}},
     "This request expired or was already handled." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "這項要求已逾時或已處理。"}}}},
     "Allow once" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許這一次"}}}},
     "Decline" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "拒絕"}}}},
     "The speaker’s account is unknown. The response will appear in the meeting chat." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "無法確認發言者的帳號。執行後，回覆會出現在會議聊天室。"}}}},
     "Allow this meeting request once?" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許 Mbot 執行這次要求嗎？"}}}},
-    "Google Calendar and Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "Google 日曆與 Meet"}}}},
-    "Read events and identify you in Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取行程，讓 Mbot 在 Meet 中認出你"}}}},
-    "Disconnect Google Calendar and Meet?" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "要同時中斷 Google 日曆和 Meet 的連線嗎？"}}}},
-    "Disconnect this meeting account?" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "要解除此會議帳號的連結嗎？"}}}},
     "Connect Google Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "連結 Google Meet"}}}},
     "Connect the account you use for meetings so Mbot can recognize you." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "先連結開會時使用的帳號，讓 Mbot 在會議中認出你。"}}}},
     "Meeting account connections are unavailable." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "目前無法連結會議帳號。"}}}},
@@ -21,7 +23,6 @@
     "Couldn’t open the sign-in page." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "無法開啟登入頁面。"}}}},
     "Connect Google Meet first." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "請先連結 Google Meet。"}}}},
     "Connect Microsoft Teams first." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "請先連結 Microsoft Teams。"}}}},
-    "Meeting accounts" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "會議帳號"}}}},
     "Auto-update from captions" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"依字幕自動更新"}}}},
     "Use AI quota to update the workspace and post comments from live captions." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"使用 AI 額度，依即時字幕更新工作空間並留言。"}}}},
     "Checking transcript and workspace…" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"正在核對逐字稿與工作空間⋯"}}}},
@@ -194,16 +195,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mbot與MCP連線"
-          }
-        }
-      }
-    },
-    "Meet shortcut" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meet 捷徑"
           }
         }
       }
@@ -388,16 +379,6 @@
         }
       }
     },
-    "Add the Mbot" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add the Mbot"
-          }
-        }
-      }
-    },
     "Allow Mbot to join automatically?" : {
       "localizations" : {
         "zh-Hant" : {
@@ -424,26 +405,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動加入行事曆會議"
-          }
-        }
-      }
-    },
-    "Could not prepare the extension." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法準備擴充功能。"
-          }
-        }
-      }
-    },
-    "In Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked. Select the folder shown in Finder, then reload Meet." : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Chrome 開啟 chrome://extensions，開啟「開發人員模式」，按「載入未封裝項目」，選取 Finder 顯示的資料夾，再重新載入 Meet。"
           }
         }
       }
@@ -484,16 +445,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mbot 會錄音並記錄字幕與聊天。加入前請先取得所有與會者同意。"
-          }
-        }
-      }
-    },
-    "Show extension folder" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示擴充功能資料夾"
           }
         }
       }
