@@ -11,6 +11,7 @@ final class LiveRoomAgent {
     private let read: Read
     private let write: Write
     private let activity: Activity
+    var updateObservation: ((Bool) -> Void)?
     var onStep: ((String?) -> Void)?
     private let build: () throws -> LLMBuild
     private var timer: Task<Void, Never>?
@@ -44,6 +45,15 @@ final class LiveRoomAgent {
         let text = question.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         if text.firstMatch(of: /白板|文件|甘特|待辦|投票|留言|卡片|創建|連到|連起|連在|連接|相連|連線|連回|箭頭|串起|connect|link|arrow|任務|改|畫|寫|補|移|建立|新增|刪|調整|更新|board|document|gantt|todo|poll|comment|task|card|edit|change|make|add|put|move|update|create|delete|write|draw|replace|rename|assign|set\s/) != nil { return false }
         return text.hasSuffix("?") || text.hasSuffix("？") || text.firstMatch(of: /什麼|怎麼|為什麼|何時|哪裡|誰|幾點|多少|嗎$/) != nil
+    }
+
+    func control(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = text.wholeMatch(of: /(?:請|幫我|請幫我)?(開始|開啟|暫停|恢復|繼續|停止|取消)(?:持續|自動|即時|背景)(?:整理|更新)(?:白板|工作空間|逐字稿)?[。！!]*/) else { return nil }
+        let enabled = ["開始","開啟","恢復","繼續"].contains(String(match.1))
+        setEnabled(enabled)
+        updateObservation?(enabled)
+        return enabled ? "已啟用持續整理，從下一段定稿開始。" : match.1 == "暫停" ? "已暫停持續整理。" : "已停止持續整理。"
     }
 
     func stop() {

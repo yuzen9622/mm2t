@@ -245,6 +245,13 @@ public final class LiveAssistant {
         providerError = nil
         do {
             try Task.checkCancellation()
+            if turn.host == true, let control = agent?.control(turn.question) {
+                timeline.receive(.answerDelta(control), at: index)
+                timeline.receive(.finished(sources: []), at: index)
+                reply.answer = control
+                reply.failed = false
+                return reply
+            }
             guard case .ready(let llm) = try build() else {
                 needsModel = true
                 timeline.turns[index].state = .needsSetup

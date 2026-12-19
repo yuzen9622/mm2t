@@ -85,6 +85,7 @@ public final class CollabSession {
                         if stage != "saved" { try? await service.activity(in: room.roomId, owner: owner, stage: stage) }
                     },
                     build: { [llmSnapshot] in try llmSnapshot().build() })
+                chat.agent?.updateObservation = { [weak self] enabled in self?.automaticUpdates = enabled }
                 chat.agent?.onStep = { [weak chat] message in chat?.agentStep = message }
                 chat.agent?.setEnabled(automaticUpdates)
                 chat.connect(room: room.roomId, owner: owner, service: account.service) { [llmSnapshot] in
