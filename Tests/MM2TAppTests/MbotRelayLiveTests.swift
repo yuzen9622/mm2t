@@ -35,6 +35,48 @@ import Testing
         return (service, owner)
     }
 
+    private final class StopAtCallback: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    @Test(.enabled(if: api?.host == "127.0.0.1" && email != nil && ProcessInfo.processInfo.environment["MBOT_CALENDAR_FIXTURE"] == "1"))
+    func calendarAndMeetThroughLiveAPI() async throws {
+        let api = try #require(Self.api)
+        let (service, owner) = try await signIn()
+        let world = try World()
+        let local = FakeCalendar(.google, .disconnected)
+        let count = Box(0)
+        let source = LinkedGoogleCalendar(local: local, http: service, owner: { owner }) { url in
+            count.update { $0 += 1 }
+            let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value)
+            let callback = api.appending(path: "v1/mbot/google/callback").appending(queryItems: [
+                URLQueryItem(name: "state", value: state), URLQueryItem(name: "code", value: "test")])
+            let (_, response) = try await URLSession.shared.data(for: URLRequest(url: callback), delegate: StopAtCallback())
+            let location = try #require((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location"))
+            return try #require(URL(string: location))
+        }
+        let dashboard = DashboardModel(library: world.library, voiceprints: world.app.voiceprints, settings: world.app.settings,
+                                       calendars: [source], todosFile: world.root.appending(path: "todos.json"), now: Date.init)
+        let model = MbotAttendances(http: service, owner: { owner })
+        await dashboard.reloadCalendar()
+        #expect(!dashboard.hasConnectedCalendar)
+        await dashboard.connect(.google)
+        #expect(count.get == 1)
+        #expect(dashboard.hasConnectedCalendar)
+        #expect(dashboard.monthEvents.map(\.title) == ["Test calendar"])
+        let accounts = try #require(await model.meetAccounts())
+        #expect(accounts.linked == ["google"])
+        #expect(accounts.accounts.first?.id == dashboard.calendarSources.first?.meetingAccountID)
+        #expect(await local.status() == .disconnected)
+        await dashboard.disconnect(.google)
+        #expect(!dashboard.hasConnectedCalendar)
+        #expect(dashboard.monthEvents.isEmpty)
+        #expect(await model.meetAccounts()?.accounts.isEmpty == true)
+    }
+
     @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_APPROVAL_ATTENDANCE"] != nil))
     func allowOnceThroughLiveAPI() async throws {
         let attendance = try #require(ProcessInfo.processInfo.environment["MBOT_APPROVAL_ATTENDANCE"])

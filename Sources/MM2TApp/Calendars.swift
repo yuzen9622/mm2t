@@ -84,7 +84,7 @@ public struct CalendarEvent: Hashable, Sendable, Identifiable {
 /// One place events come from. Live conformances talk to EventKit or a web API; tests script them.
 public protocol CalendarSource: Sendable {
     var kind: CalendarSourceKind { get }
-    /// The state as stored, without prompting or touching the network.
+    /// Check the stored connection without prompting for access.
     func status() async -> CalendarConnection
     /// Asks for access: the system prompt, or a sign-in in the browser.
     func connect() async throws

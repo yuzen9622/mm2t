@@ -202,6 +202,10 @@ public final class AppController {
                           pendingEndsFile: paths.root.appending(path: "collaboration-pending-ends.json"), session: collabSession)
         }
         collabAccount = account
+        let calendars = calendars.map { source -> any CalendarSource in
+            guard let account, source.kind == .google, source is OnlineCalendar else { return source }
+            return LinkedGoogleCalendar(local: source, http: account.service, owner: { [weak account] in account?.user?.id })
+        }
         mbotPlanner = MbotPlanner(sources: calendars, defaults: defaults, owner: { account?.user?.id }, now: now) {
             guard let account else { return nil }
             return MbotAttendances(http: account.service, owner: { account.user?.id }, selection: { settings.settings.mbotSpeech(plan: account.plan?.name) })
@@ -419,7 +423,8 @@ public final class AppController {
             if let account { Task { await account.refreshProfile(afterJob: true) } }
         }
         onboarding = OnboardingFlow(setup: setup, settings: settings, enrollment: enrollment, account: account)
-        account?.onUserChanged = { [weak account, weak capture, weak queue, weak setup] in
+        account?.onUserChanged = { [weak account, weak capture, weak queue, weak setup, weak dashboard] in
+            dashboard?.calendarOwnerChanged()
             setup?.recheck()
             capture?.collaboration?.accountChanged()
             if account?.user != nil {

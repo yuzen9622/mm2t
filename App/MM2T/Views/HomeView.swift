@@ -467,7 +467,12 @@ private struct SourceRow: View {
     let source: CalendarSourceState
     let model: DashboardModel
 
+    @State private var confirmDisconnect = false
     private var unavailable: Bool { source.connection == .unavailable }
+    private var combined: Bool {
+        source.kind == .google && model.canLinkGoogleMeet &&
+            (source.connection != .connected || source.meetingAccountID != nil)
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -477,7 +482,8 @@ private struct SourceRow: View {
                 .background(source.connection == .connected ? Palette.orangeSoft : Palette.field, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(verbatim: Copy.calendarSource(source.kind)).font(Typo.bodyStrong)
+                    Text(verbatim: combined ? String(localized: "Google Calendar and Meet") : Copy.calendarSource(source.kind))
+                        .font(Typo.bodyStrong)
                         .foregroundStyle(unavailable ? Palette.secondary : Palette.text)
                     if source.connection == .connected {
                         Icon("check", size: 12).foregroundStyle(Palette.success)
@@ -488,8 +494,11 @@ private struct SourceRow: View {
                         Text(verbatim: Copy.calendarProblem(problem, source.kind)).foregroundStyle(Palette.danger)
                     } else if unavailable || source.connection == .denied {
                         Text(verbatim: Copy.calendarUnavailable(source.kind)).foregroundStyle(Palette.muted)
+                    } else if combined && source.connection == .connected {
+                        Text("Connected").foregroundStyle(Palette.secondary)
                     } else {
-                        Text(verbatim: Copy.calendarSourceDetail(source.kind)).foregroundStyle(Palette.secondary)
+                        Text(verbatim: combined ? String(localized: "Read events and identify you in Meet") : Copy.calendarSourceDetail(source.kind))
+                            .foregroundStyle(Palette.secondary)
                     }
                 }
                 .font(Typo.caption)
@@ -508,7 +517,14 @@ private struct SourceRow: View {
         case .connecting:
             ProgressView().controlSize(.small).frame(width: 30)
         case .connected:
-            PillButton("Disconnect") { Task { await model.disconnect(source.kind) } }
+            PillButton("Disconnect") {
+                if combined { confirmDisconnect = true }
+                else { Task { await model.disconnect(source.kind) } }
+            }
+            .alert("Disconnect Google Calendar and Meet?", isPresented: $confirmDisconnect) {
+                Button("Cancel", role: .cancel) {}
+                Button("Disconnect", role: .destructive) { Task { await model.disconnect(source.kind) } }
+            }
         case .disconnected:
             PillButton("Connect") { Task { await model.connect(source.kind) } }
         case .denied:

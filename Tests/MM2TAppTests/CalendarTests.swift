@@ -327,3 +327,70 @@ private func date(_ text: String) -> Date {
         #expect(dashboard.calendarSources[0].problem == nil)
     }
 }
+
+@MainActor @Suite struct LinkedGoogleCalendarTests {
+    private actor Server: MbotHTTP {
+        var calls = 0
+        func mbotRequest(_ method: String, path: [String], query: [URLQueryItem], body: Data?, owner: String) async throws -> (Data, Int) {
+            calls += 1
+            if path == ["calendar", "google", "connect"] {
+                return (Data(#"{"url":"https://accounts.google.com/auth?state=mac.test"}"#.utf8), 200)
+            }
+            if method == "DELETE" { return (Data(), 503) }
+            if path == ["calendar", "google", "events"] { return (Data(#"{"items":[]}"#.utf8), 200) }
+            #expect(path == ["calendar"])
+            let status = owner == "linked" ? #"{"google":true,"meetingAccountId":"one"}"# : #"{"google":false}"#
+            return (Data(status.utf8), 200)
+        }
+    }
+
+    @Test func localCalendarStillWorksWithoutSignInAndAfterSignIn() async throws {
+        let user = Box<String?>(nil)
+        let http = Server()
+        let local = FakeCalendar(.google, .disconnected)
+        let source = LinkedGoogleCalendar(local: local, http: http, owner: { user.get })
+        try await source.connect()
+        #expect(await source.status() == .connected)
+        #expect(await http.calls == 0)
+        user.set("legacy")
+        #expect(await source.status() == .connected)
+        #expect(source.meetingID == nil)
+        await source.disconnect()
+        #expect(await local.status() == .disconnected)
+        #expect(await http.calls == 1)
+    }
+
+    @Test func switchingOwnerDoesNotReuseThePreviousConnection() async {
+        let user = Box<String?>("linked")
+        let source = LinkedGoogleCalendar(local: FakeCalendar(.google, .unavailable), http: Server(), owner: { user.get })
+        #expect(await source.status() == .connected)
+        #expect(source.meetingID == "one")
+        user.set("other")
+        #expect(source.meetingID == nil)
+        #expect(await source.status() == .disconnected)
+        user.set(nil)
+        #expect(await source.status() == .unavailable)
+    }
+
+    @Test func refusesMismatchedBrowserCompletion() async {
+        let server = Server()
+        let source = LinkedGoogleCalendar(local: FakeCalendar(.google, .disconnected), http: server, owner: { "linked" }) { _ in
+            URL(string: "mm2t://calendar/connected?state=mac.other")!
+        }
+        await #expect(throws: CalendarError.self) { try await source.connect() }
+        #expect(await server.calls == 1)
+        #expect(source.meetingID == nil)
+    }
+
+    @Test func failedDisconnectKeepsTheRowAndShowsAnError() async throws {
+        let world = try World()
+        let source = LinkedGoogleCalendar(local: FakeCalendar(.google, .disconnected), http: Server(), owner: { "linked" })
+        let model = DashboardModel(library: world.library, voiceprints: world.app.voiceprints, settings: world.app.settings,
+                                   calendars: [source], todosFile: world.root.appending(path: "todos.json"), now: Date.init)
+        await model.reloadCalendar()
+        await model.disconnect(.google)
+        #expect(model.hasConnectedCalendar)
+        #expect(model.calendarSources.first?.meetingAccountID == "one")
+        #expect(model.calendarSources.first?.problem == .unreachable)
+    }
+}
