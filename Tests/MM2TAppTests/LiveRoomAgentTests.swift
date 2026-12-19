@@ -23,16 +23,16 @@ import Testing
         var stages: [String] = []
         let agent = LiveRoomAgent(delay: .milliseconds(15), read: { try Self.snapshot(label: writes.isEmpty ? "週四上線" : "週五上線") }, write: {
             writes.append($0)
+            // The stream records its input before it reads the scripted response.
+            if writes.count == 1 { model.answerChunks.set([#"{"comment":"確認時間"}"#]) }
             return try Self.receipt($0.ops.count)
         }, activity: { stages.append($0) }, build: { .ready(model) })
         agent.observe("上市計畫")
         agent.observe("改成週五")
         try #require(await eventually { model.answerInputs.get.count == 1 })
         agent.observe("留言確認時間")
-        model.answerChunks.set([#"{"comment":"確認時間"}"#])
-        model.holds.set([:])
         await gate.open(true)
-        try #require(await eventually { writes.count == 2 })
+        try #require(await eventually { writes.count == 2 && stages.last == "saved" })
         #expect(writes[0].ops.count == 2)
         #expect(writes[1].agent?.comment == "確認時間")
         #expect(model.answerInputs.get[1].contains("改成週五"))
