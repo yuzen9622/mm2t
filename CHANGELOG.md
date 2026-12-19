@@ -40,7 +40,9 @@
 
 ### Changed
 
-- 首次開啟「Mbot與MCP連線」時，先連結 Google Meet 或 Microsoft Teams 帳號，才能派 Mbot 加入對應平台的會議。可從 Mbot 旁的帳號圖示管理連結。
+- 登入 mm2t 後，連結 Google 日曆時會一併連結 Meet。中斷這組連線前，mm2t 會請你確認。原先只在這台 Mac 上連結的 Google 日曆仍可使用。
+- 尚未連結行事曆時，首頁月曆右側的服務清單可在空間不足時捲動。
+- 派 Mbot 入會前，須先連結對應的 Google Meet 或 Microsoft Teams 帳號。現在可在「管理連線」集中管理行事曆、會議帳號和瀏覽器權限。Mbot 頁面已移除「Meet 捷徑」。
 - 「隱藏側邊欄」按鈕移到 mm2t 標誌列右側。收合後，展開按鈕仍在視窗左上角。
 - Mbot 入會後，雲端即時字幕和本機 Nemotron、Whisper CPU 會將「Mbot」列為辨識提示。說完「Hello Mbot」停頓時，助理會繼續等同一位講者提問。
 - 同一場會議的 Mbot 與共享會議共用一張白板。分享連結涵蓋整個會議工作空間。Mbot 新建的工作空間預設僅限受邀者，舊 Artifacts 連結停止使用。
