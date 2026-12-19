@@ -439,8 +439,12 @@ private struct ConnectCalendars: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Bring in your calendar").font(Typo.bodyStrong)
-            CalendarSourceList(model: model)
-                .padding(.top, 8)
+            ViewThatFits(in: .vertical) {
+                CalendarSourceList(model: model).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                FadingScrollView(ground: Palette.card) {
+                    CalendarSourceList(model: model).padding(.vertical, 6)
+                }
+            }
         }
     }
 }
