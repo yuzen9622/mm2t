@@ -271,8 +271,21 @@ struct MbotLivePage: View {
     }
 
     @ViewBuilder private var assistant: some View {
-        if let chat {
-            LiveAssistantPanel(chat: chat, ask: { app.askMbotAssistant(chat) })
+        if let chat, let model {
+            VStack(spacing: 6) {
+                LiveAssistantPanel(chat: chat, ask: { app.askMbotAssistant(chat, attendanceID: attendanceId, model: model) })
+                if chat.isRunning, let step = chat.agentStep {
+                    Text(step).font(.caption).foregroundStyle(.secondary)
+                }
+                if model.reopenBoardAttendance == attendanceId && !chat.isRunning {
+                    Button("再次開啟白板") {
+                        let saved = chat.draft
+                        chat.draft = "開啟白板"
+                        app.askMbotAssistant(chat, attendanceID: attendanceId, model: model)
+                        chat.draft = saved
+                    }
+                }
+            }
         }
     }
 }

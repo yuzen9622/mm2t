@@ -136,10 +136,24 @@ public final class AppController {
         return chat
     }
 
-    public func askMbotAssistant(_ chat: LiveAssistant) {
-        chat.askPrivately { [pipelineSetup, settings, url = collabAccount?.configuration.apiURL] in
-            try pipelineSetup.buildLLM(settings.settings, accountURL: url)
+    public func askMbotAssistant(_ chat: LiveAssistant, attendanceID: String, model: MbotAttendances) {
+        let settings = settings.settings
+        let build = { [pipelineSetup, url = collabAccount?.configuration.apiURL] in
+            try pipelineSetup.buildLLM(settings, accountURL: url)
         }
+        guard let account = collabAccount, MbotAttendances.workspaceQuestion(chat.draft) else {
+            chat.askPrivately(build: build)
+            return
+        }
+        chat.askPrivately(operation: { [weak chat] id, question in
+            try await model.operate(attendanceID, requestID: id, question: question,
+                                    useAppModel: settings.summaryService != .mm2t, build: build,
+                                    progress: { chat?.agentStep = $0 }) { room, component in
+                guard let url = await model.workspaceURL(attendanceID, account: account,
+                    target: (room, component, id)), !Task.isCancelled else { return false }
+                return NSWorkspace.shared.open(url)
+            }
+        }, build: build)
     }
 
     public func makeAssistant() -> AssistantModel {

@@ -39,6 +39,8 @@ public final class LiveAssistant {
     @ObservationIgnored private var submission: Task<Void, Never>?
     @ObservationIgnored private var enqueue: ((UUID, String) async throws -> Void)?
     @ObservationIgnored private var retry: (id: UUID, question: String)?
+    typealias PrivateOperation = @MainActor (UUID, String) async throws -> String
+    @ObservationIgnored private var operation: PrivateOperation?
     @ObservationIgnored private var completed: RoomTurn?
     @ObservationIgnored private var preview: ((UUID, String) async throws -> Void)?
     @ObservationIgnored var agent: LiveRoomAgent?
@@ -96,7 +98,8 @@ public final class LiveAssistant {
         guard ready, !sending, !offline, !isRunning, let last = turns.last else { return }
         if !shared {
             turns.removeLast()
-            timeline.turns.removeLast()
+            timeline.turns.removeAll { $0.id == last.id }
+            if operation != nil && last.failed { retry = (last.id, last.question) }
         }
         let saved = draft
         draft = last.question
@@ -132,9 +135,12 @@ public final class LiveAssistant {
         }
     }
 
-    func askPrivately(build: @escaping () throws -> LLMBuild) {
+    func askPrivately(operation: PrivateOperation? = nil, build: @escaping () throws -> LLMBuild) {
         guard canSend, !shared else { return }
-        let value = RoomTurn(author: "", question: question)
+        self.operation = operation
+        let id = retry.flatMap { $0.question == question ? $0.id : nil } ?? UUID()
+        retry = nil
+        let value = RoomTurn(id: id, author: "", question: question)
         draft = ""
         turns.append(Turn(value: value))
         timeline.turns.append(AssistantTurn(id: value.id, question: value.question))
@@ -249,6 +255,17 @@ public final class LiveAssistant {
                 timeline.receive(.answerDelta(control), at: index)
                 timeline.receive(.finished(sources: []), at: index)
                 reply.answer = control
+                reply.failed = false
+                return reply
+            }
+            if !shared, let operation {
+                timeline.receive(.planStarted, at: index)
+                let text = try await operation(turn.id, turn.question)
+                try Task.checkCancellation()
+                timeline.receive(.planFinished(reasoning: "", duration: Date().timeIntervalSince(started)), at: index)
+                timeline.receive(.answerDelta(text), at: index)
+                timeline.receive(.finished(sources: []), at: index)
+                reply.answer = text
                 reply.failed = false
                 return reply
             }

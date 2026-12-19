@@ -50,6 +50,38 @@ import Testing
         #expect(await !model.decide(item, attendance: attendance, allow: true))
     }
 
+    /// The isolated browser fixture opens the owner window for the direct action.
+    /// Only the test attendance and request ID cross process boundaries.
+    @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_PRIVATE_ATTENDANCE"] != nil))
+    func privateWorkspaceThroughLiveAPI() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let attendance = try #require(env["MBOT_PRIVATE_ATTENDANCE"])
+        let (service, owner) = try await signIn()
+        let model = MbotAttendances(http: service, owner: { owner })
+        let unavailable: () throws -> LLMBuild = { throw CollabError.invalidBatch }
+        if let raw = env["MBOT_PRIVATE_OPEN"] {
+            let id = try #require(UUID(uuidString: raw))
+            let answer = try await model.operate(attendance, requestID: id, question: "幫我開啟白板", useAppModel: false,
+                build: unavailable, progress: { _ in }) { room, board in
+                    !room.isEmpty && !board.isEmpty
+                }
+            #expect(answer == "已開啟白板。")
+            return
+        }
+        let chat = LiveAssistant()
+        let rename = env["MBOT_PRIVATE_RENAME"] == "1"
+        chat.draft = rename ? "請把第三張卡片的名稱改成「完成驗收」。" : "請放三張卡片，依序命名為「需求」、「設計」、「驗收」。"
+        #expect(MbotAttendances.workspaceQuestion(chat.draft))
+        chat.askPrivately(operation: { id, question in
+            try await model.operate(attendance, requestID: id, question: question, useAppModel: false,
+                build: unavailable, progress: { _ in }, open: { _, _ in false })
+        }, build: unavailable)
+        for _ in 0..<800 where chat.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        let reply = try #require(chat.turns.last)
+        #expect(!reply.failed)
+        #expect(reply.answer?.contains(rename ? "更新卡片" : "新增卡片 3 張") == true)
+    }
+
     @Test(.enabled(if: api != nil && email != nil && ProcessInfo.processInfo.environment["MBOT_IMPORT_TEST"] == "1"))
     func mbotCatchUpThroughLiveAPI() async throws {
         let (service, owner) = try await signIn()
