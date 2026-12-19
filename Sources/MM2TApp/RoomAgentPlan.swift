@@ -126,6 +126,14 @@ struct RoomAgentPlan {
         titles = order.compactMap { routes[$0]?.title }.map { String($0.prefix(80)) }
     }
 
+    private static func elements(_ board: CollabComponent) -> [String: [String: CollabJSON]] {
+        guard case .object(let elements) = board.fields["elements"] else { return [:] }
+        return elements.compactMapValues { encoded in
+            guard case .string(let raw) = encoded else { return nil }
+            return try? JSONDecoder().decode([String: CollabJSON].self, from: Data(raw.utf8))
+        }
+    }
+
     /// Check the server snapshot, including both endpoints, before advancing.
     func matches(_ components: [CollabComponent]) -> Bool {
         for op in ops {
@@ -143,6 +151,17 @@ struct RoomAgentPlan {
                 }
             case .removeItem(_, let collection, let key):
                 if component.itemsByWireID[collection]?[Data(key.utf8)] != nil { return false }
+            case .removeElement(_, let id):
+                guard Self.elements(component)[id]?["isDeleted"] == .bool(true) else { return false }
+            case .setElement(_, let id, let shape, let text, let stroke, let background):
+                let elements = Self.elements(component)
+                guard let item = elements[id], item["isDeleted"] != .bool(true) else { return false }
+                if let shape, item["type"] != .string(shape.rawValue) { return false }
+                if let stroke, item["strokeColor"] != .string(stroke) { return false }
+                if let background, item["backgroundColor"] != .string(background) { return false }
+                if let text, item["text"] != .string(text), !elements.values.contains(where: {
+                    $0["containerId"] == .string(id) && $0["text"] == .string(text) && $0["isDeleted"] != .bool(true)
+                }) { return false }
             case .set(_, let field, let value):
                 if component.fields[field.rawValue] != value { return false }
             default: break

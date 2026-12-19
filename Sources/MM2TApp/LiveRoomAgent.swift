@@ -234,16 +234,19 @@ final class LiveRoomAgent {
                     posted.insert(comment)
                     comments = Array((comments + [comment]).suffix(12))
                 }
+                try checkActive()
+                snapshot = try await read()
+                try checkActive()
+                guard plan.matches(snapshot.components) else {
+                    await activity("failed")
+                    return summary(english ? "Readback failed. Stopped." : "無法核對這一步的儲存結果，已停止。請檢查工作空間。")
+                }
                 let message = String(plan.receipt(comment: comment).prefix(800))
                 lastChanges = Array((lastChanges + [String(message.prefix(500))]).suffix(4))
                 attempted.insert(result)
                 let numbered = plan.more || !completed.isEmpty ? "\(completed.count + 1). " + message : message
                 completed.append(numbered)
                 onStep?(numbered)
-                try checkActive()
-                snapshot = try await read()
-                try checkActive()
-                guard plan.matches(snapshot.components) else { throw CollabError.invalidBatch }
                 if plan.deferredLinks { awaitingLinks = true }
                 if writesLinks { awaitingLinks = false }
                 guard plan.more else {
