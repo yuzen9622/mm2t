@@ -84,7 +84,7 @@
 
 /* Begin PBXFileReference section */
 		A10000000000000000000304 /* MM2T.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = MM2T.icon; path = "DesignAssets/mm2t-icon/MM2T.icon"; sourceTree = "<group>"; };
-		A10000000000000000000301 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = THIRD_PARTY_NOTICES.md; path = ../THIRD_PARTY_NOTICES.md; sourceTree = SOURCE_ROOT; };
+		A10000000000000000000301 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = THIRD_PARTY_NOTICES.md; path = ../../THIRD_PARTY_NOTICES.md; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000302 /* mm2t.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = mm2t.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000303 /* Config */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Config; sourceTree = "<group>"; };
 		A10000000000000000000305 /* mm2tWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = mm2tWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };

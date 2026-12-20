@@ -1,7 +1,7 @@
 .DS_Store
 .build/
 .swiftpm/
-/Packages/
+/macos/Packages/
 DerivedData/
 xcuserdata/
 *.xcuserstate
@@ -17,14 +17,14 @@ generated_images/
 
 .env
 # Local Google Desktop OAuth build configuration. Never commit credentials.
-/App/Config/GoogleOAuth.local.plist
-/App/Config/.google-oauth-*
+/macos/App/Config/GoogleOAuth.local.plist
+/macos/App/Config/.google-oauth-*
 promo/
 /version-video/
 
-# Output of App/Tools/build-bergamot.sh; the package downloads the published build instead.
-/Vendor/Bergamot.xcframework/
+# Unpacked output of macos/App/Tools/build-bergamot.sh
+/macos/Vendor/Bergamot.xcframework/
 
 # Local evaluation data, scripts, and reports
-/Evaluation/
+/macos/Evaluation/
 /.artifacts/

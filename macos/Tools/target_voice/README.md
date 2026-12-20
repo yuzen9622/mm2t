@@ -4,7 +4,7 @@ This is a research runner, **not part of the app's automatic diarizer**. It test
 
 ## Replay
 
-Run from the repository root on macOS. Supply a fresh output directory on the external volume. Python needs PyTorch, NumPy, and SciPy. Swift uses the project's installed Nemotron, ERes2NetV2 and Breeze GGML models. `--speaker-library` is the local project's `mm2t_speaker_create/embed/destroy` C ABI as a dylib. For example, on Apple silicon after `swift build`, `clang++ -dynamiclib -Wl,-u,_mm2t_speaker_create .build/debug/libMM2TSpeaker.a -framework Accelerate -framework CoreML -framework Foundation -o /path/to/lib-speaker.dylib`. The runner does not fetch weights or call an ASR service.
+On macOS, run these commands from the repository’s `macos/` directory. Supply a fresh output directory on the external volume. Python needs PyTorch, NumPy, and SciPy. Swift uses the project's installed Nemotron, ERes2NetV2 and Breeze GGML models. `--speaker-library` is the local project's `mm2t_speaker_create/embed/destroy` C ABI as a dylib. For example, on Apple silicon after `swift build`, `clang++ -dynamiclib -Wl,-u,_mm2t_speaker_create .build/debug/libMM2TSpeaker.a -framework Accelerate -framework CoreML -framework Foundation -o /path/to/lib-speaker.dylib`. The runner does not fetch weights or call an ASR service.
 
 ```sh
 python -I Tools/target_voice/run_paired.py \
