@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-20
+
 ### Changed
 
 - 新增 MCP 連線時，選擇「完整存取」即包含接收 Mbot 私人要求與會議脈絡、持續讀取發言等全部權限，無須逐項勾選。既有連線的權限維持不變。
@@ -494,7 +496,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/yuzen9622/mm2t/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/yuzen9622/mm2t/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/yuzen9622/mm2t/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/yuzen9622/mm2t/compare/v1.8.1...v1.8.2
