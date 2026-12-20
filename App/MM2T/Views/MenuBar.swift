@@ -484,10 +484,15 @@ private struct UpdatesButton: View {
 
     var body: some View {
         if Updates.isConfigured {
-            IconButton("Check for Updates…", icon: "refresh") { Updates.controller.checkForUpdates(nil) }
-                .disabled(!canCheck)
-                .opacity(canCheck ? 1 : 0.4)
-                .onReceive(Updates.controller.updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }
+            let updates = Updates.shared
+            if updates.version != nil {
+                PendingUpdateButton()
+            } else {
+                IconButton("Check for Updates…", icon: "refresh") { updates.performAction() }
+                    .disabled(!canCheck)
+                    .opacity(canCheck ? 1 : 0.4)
+                    .onReceive(updates.controller.updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }
+            }
         }
     }
 }

@@ -90,7 +90,7 @@ https://github.com/user-attachments/assets/9b72ccfb-d3c0-4535-afa1-5475223d5fee
 2. 打開 DMG，把 `mm2t.app` 拖到「應用程式」資料夾。
 3. 從「應用程式」打開 mm2t。
 
-正式版 DMG 已通過 Apple 公證。安裝後可從 mm2t 選單選擇 **檢查更新⋯**，或到 [GitHub Releases](https://github.com/yuzen9622/mm2t/releases) 手動下載新版。
+正式版 DMG 已通過 Apple 公證。mm2t 預設每次啟動時檢查更新，保持開啟時約每小時再查一次。找到新版時，主視窗上方會顯示提示，並在背景下載更新。準備好後，按側邊欄或選單列的 **重新啟動以更新**，也可以等結束 mm2t 時自動安裝。你可以在 **設定 → 關於** 調整更新選項，或從 mm2t 選單手動 **檢查更新⋯**。
 
 ## 第一次使用：授予權限
 

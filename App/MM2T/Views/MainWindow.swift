@@ -229,6 +229,9 @@ struct MainWindow: View {
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
                maxHeight: .infinity)
         .overlay { TextSizeIndicator().allowsHitTesting(false) }
+        .overlay(alignment: .top) {
+            if stage == .app { UpdateToast().padding(.top, 54) }
+        }
         // The compact size includes the title bar. Apply its limits inside the full-window area.
         .ignoresSafeArea()
         .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }
@@ -530,11 +533,29 @@ struct MainWindow: View {
                     .padding(.bottom, 12)
                     .transition(.opacity)
             }
-            SidebarRow(item: .integrations, isSelected: section == .integrations, space: sidebarSpace,
-                       bot: MbotStatus(app: app, assistant: assistant, awaitingSpeaker: awaitingSpeaker)) {
-                show(.integrations)
+            let updates = Updates.shared
+            if updates.version != nil {
+                Button { updates.performAction() } label: {
+                    SidebarFooterLabel {
+                        Icon("refresh", size: 18).foregroundStyle(Palette.secondary)
+                    } content: {
+                        Text(updates.title).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                }
+                .buttonStyle(Pressable())
+                .disabled(updates.readyToInstall && !updates.canRestart)
             }
-            .padding(.bottom, 6)
+            Button { show(.integrations) } label: {
+                SidebarFooterLabel(isSelected: section == .integrations) {
+                    MbotAvatar(status: MbotStatus(app: app, assistant: assistant, awaitingSpeaker: awaitingSpeaker), size: 26)
+                        .accessibilityHidden(true)
+                } content: {
+                    Text(SidebarItem.integrations.title).lineLimit(1).minimumScaleFactor(0.75)
+                }
+                .matchedGeometryEffect(id: SidebarItem.integrations, in: sidebarSpace, isSource: true)
+            }
+            .buttonStyle(Pressable())
+            .accessibilityAddTraits(section == .integrations ? .isSelected : [])
             AccountMenuButton(app: app)
         }
         .padding(.horizontal, 20)
@@ -777,23 +798,45 @@ struct MainWindow: View {
     }
 }
 
+/// Keep the update, integrations and account actions on the same icon and text columns.
+struct SidebarFooterLabel<Leading: View, Content: View>: View {
+    var isSelected = false
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let content: Content
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            leading.frame(width: 28)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(Typo.bodyStrong)
+        .foregroundStyle(Palette.text)
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .background(hovering && enabled && !isSelected ? Palette.hover : .clear,
+                    in: RoundedRectangle(cornerRadius: Radius.control))
+        .opacity(enabled ? 1 : 0.4)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .motion(Motion.touch, value: hovering)
+    }
+}
+
 struct SidebarRow: View {
     let item: SidebarItem
     let isSelected: Bool
     let space: Namespace.ID
-    var bot: MbotStatus?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if let bot {
-                    MbotAvatar(status: bot, size: 26).frame(width: 20).accessibilityHidden(true)
-                } else {
-                    Icon(item.icon, size: 16)
-                        .foregroundStyle(isSelected ? Palette.orange : Palette.secondary)
-                }
+                Icon(item.icon, size: 16)
+                    .foregroundStyle(isSelected ? Palette.orange : Palette.secondary)
                 Text(item.title)
                     .font(isSelected ? Typo.bodyStrong : Typo.body)
                     .foregroundStyle(isSelected ? Palette.text : Palette.secondary)

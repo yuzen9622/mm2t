@@ -476,6 +476,7 @@
 				MARKETING_VERSION = 1.0.0;
 				OTHER_CODE_SIGN_FLAGS = "--options=runtime";
 				MM2T_APP_GROUP = dev.mm2t.debug;
+				MM2T_AUTOMATIC_DOWNLOADS = NO;
 				MM2T_DISPLAY_NAME = "mm2t Dev";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.mm2t.app.debug;
 				PRODUCT_NAME = mm2t;
@@ -504,6 +505,7 @@
 				MARKETING_VERSION = 1.0.0;
 				OTHER_CODE_SIGN_FLAGS = "--options=runtime";
 				MM2T_APP_GROUP = dev.mm2t;
+				MM2T_AUTOMATIC_DOWNLOADS = YES;
 				MM2T_DISPLAY_NAME = "mm2t";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.mm2t.app;
 				PRODUCT_NAME = mm2t;

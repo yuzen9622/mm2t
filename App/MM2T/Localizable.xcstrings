@@ -1,6 +1,13 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Downloading mm2t %@…" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "找到新版，正在下載 mm2t %@⋯"}}}},
+    "mm2t %@ is available" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "有新版本 mm2t %@"}}}},
+    "mm2t %@" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "mm2t %@"}}}},
+    "Download updates and install on quit" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "自動下載更新，結束 mm2t 時安裝"}}}},
+    "Automatically check for updates" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "自動檢查更新"}}}},
+    "View Update…" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "查看更新⋯"}}}},
+    "Restart to Update" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "重新啟動以更新"}}}},
     "Read and edit meetings in the selected folder." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取和編輯所選資料夾中的會議"}}}},
     "Read and edit meetings, rooms, and calendars." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取和編輯會議、協作空間與行事曆"}}}},
     "Control recording on this Mac." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "控制這台 Mac 的錄音"}}}},
