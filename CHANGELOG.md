@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- 建立 `windows/` 目錄骨架，列出 Windows 版的模組分工與技術規劃。目前尚無可建置的 Windows 專案。
+
+### Changed
+
+- 將 macOS 版的 App、Swift 套件、測試、工具與第三方套件移至 `macos/`，並同步更新持續整合與發版流程。從原始碼建置或執行 `swift test` 前，請先在專案根目錄執行 `cd macos`。
+
 ### Fixed
 
 - 更新 mm2t 雲端即時字幕的連線驗證方式，避免 Soniox 自 2027 年 1 月 15 日起拒絕首次連線與斷線重連。
