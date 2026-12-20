@@ -27,4 +27,13 @@ promo/
 
 # Local evaluation data, scripts, and reports
 /macos/Evaluation/
+/windows/Evaluation/
 /.artifacts/
+
+# Visual Studio and .NET build output
+/windows/**/.vs/
+/windows/**/bin/
+/windows/**/obj/
+/windows/**/x64/
+/windows/**/ARM64/
+/windows/**/*.user
