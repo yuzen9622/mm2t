@@ -32,7 +32,7 @@ import Observation
             return format.date(from: text)
         }
         public var fullAccess: Bool {
-            folderIds == nil && Set(scopes).isSuperset(of: Permission.standard.map(\.rawValue) + ["meetings:read"])
+            folderIds == nil && Set(scopes).isSuperset(of: Permission.allCases.map(\.rawValue) + ["meetings:read"])
         }
         enum CodingKeys: String, CodingKey {
             case id, name, scopes, folderIds = "folder_ids", recordingTarget = "recording_target", createdAt = "created_at", lastUsedAt = "last_used_at"

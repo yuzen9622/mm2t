@@ -87,6 +87,8 @@ import Testing
     @Test func simplifiedSetupOpensAllToolsWithoutChangingAnExistingLimitedConnection() async throws {
         let api = Backend()
         let model = MCPConnections(http: api, apiURL: url, user: "owner", owner: { "owner" })
+        model.allowPrivateRequests = true
+        model.allowContinuous = true
         var saved: [UUID] = []
         let success = await model.copyCommands(for: [.codex], executable: url, fixture: nil, isLocal: { _ in true },
                                                save: { id, _ in saved.append(id) }, remove: { _ in }, copy: { _ in true })
@@ -96,9 +98,51 @@ import Testing
         #expect(body["folderIds"] == nil || body["folderIds"] is NSNull)
         let scopes = try #require(body["scopes"] as? [String])
         #expect(Set(scopes) == ["meetings:read", "meetings:write", "mbot:dispatch", "mbot:speak",
-                                "mac:record", "rooms:write", "calendar:read", "calendar:write"])
+                                "mac:record", "rooms:write", "calendar:read", "calendar:write",
+                                "mbot:private", "mbot:continuous"])
         #expect(model.grants.map(\.fullAccess) == [true, false])
         #expect(await api.sent == ["GET agent-tokens", "POST agent-tokens"])
+    }
+
+    @Test func previousStandardGrantIsNotReusedForFullAccess() async throws {
+        let model = MCPConnections(http: Backend(), apiURL: url, user: "owner", owner: { "owner" })
+        await model.create(name: MCPClient.codex.rawValue,
+                           permissions: [.dispatch, .speak, .edit, .record, .rooms, .calendarRead, .calendarWrite],
+                           folderIds: nil)
+        model.forgetToken()
+        let grant = try #require(model.grants.first)
+        #expect(!grant.fullAccess)
+        #expect(model.selectedPermissions == MCPConnections.Permission.standard)
+        model.allowPrivateRequests = true
+        model.allowContinuous = true
+        #expect(model.reusableID(client: .codex, permissions: model.selectedPermissions, folderIds: nil) { _ in true } == nil)
+    }
+
+    @Test func switchingAccessLevelsLimitsTheSubmittedScopes() async throws {
+        let api = Backend()
+        let model = MCPConnections(http: api, apiURL: url, user: "owner", owner: { "owner" })
+        let folder = UUID()
+        model.allowPrivateRequests = true
+        model.allowContinuous = true
+        for (readOnly, recordingOnly, selection, expected): (Bool, Bool, UUID?, [String]) in [
+            (true, false, nil, ["meetings:read"]), (false, true, nil, ["mac:record"]),
+            (false, true, folder, ["mac:record"]), (true, false, folder, ["meetings:read"]),
+            (false, false, folder, ["meetings:read", "meetings:write"])
+        ] {
+            model.readOnly = readOnly
+            model.recordingOnly = recordingOnly
+            model.folderID = selection
+            let copied = await model.copyCommands(for: [.codex], executable: url, fixture: nil, isLocal: { _ in false },
+                                                  save: { _, _ in }, remove: { _ in }, copy: { _ in true })
+            #expect(copied)
+            let data = try #require(await api.body)
+            let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(body["scopes"] as? [String] == expected)
+            let folders = recordingOnly ? nil : selection.map { [$0.uuidString] }
+            #expect(body["folderIds"] as? [String] == folders)
+        }
+        model.folderID = nil
+        #expect(model.selectedPermissions == Set(MCPConnections.Permission.allCases))
     }
 
     @Test func oneClipboardWriteWithIndependentGrantsAndNoSecrets() async throws {

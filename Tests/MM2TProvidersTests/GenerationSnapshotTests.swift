@@ -24,14 +24,16 @@ import Testing
                      cleanedCheckpoints: store, normalizationSnapshot: snapshot)
         }
         let generation = tasks(await store.snapshot())
-        let cleanup = Task { try await generation.cleanTranscript(transcript) }
-        let end = ContinuousClock.now.advanced(by: .seconds(2))
-        while !(await generator.cleanupStarted), ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(10))
+        let cleanup = Task {
+            defer { generator.started.continuation.finish() }
+            return try await generation.cleanTranscript(transcript)
         }
-        #expect(await generator.cleanupStarted)
-        _ = try await generation.digestPerPerson(transcript)
-        await generator.release()
+        do {
+            defer { generator.release.continuation.finish() }
+            var starts = generator.started.stream.makeAsyncIterator()
+            try #require(await starts.next() != nil)
+            _ = try await generation.digestPerPerson(transcript)
+        }
         _ = try await cleanup.value
         _ = try await generation.summarize(SummaryRequest(transcript: transcript, prioritized: []))
         let firstDigest = try #require(await generator.digestInputs.first)
@@ -92,17 +94,19 @@ import Testing
         let clean: String
         let summary: String
         let summaryDelta: String
-        var cleanupStarted = false
+        nonisolated let started = AsyncStream<Void>.makeStream()
+        nonisolated let release = AsyncStream<Void>.makeStream()
         var digestInputs: [String] = []
         var summaryInputs: [String] = []
-        private var pending: CheckedContinuation<String, Never>?
         init(clean: String, summary: String, summaryDelta: String) {
             self.clean = clean; self.summary = summary; self.summaryDelta = summaryDelta
         }
         func generate(system: String, input: String, schema: JSON) async throws -> String {
             if system.hasPrefix(LLMPrompts.cleanSystem) {
-                cleanupStarted = true
-                return await withCheckedContinuation { pending = $0 }
+                started.continuation.yield(())
+                for await _ in release.stream {}
+                try Task.checkCancellation()
+                return clean
             }
             if system.contains("依說話者整理") {
                 digestInputs.append(input)
@@ -111,6 +115,5 @@ import Testing
             summaryInputs.append(input)
             return system.contains("只輸出異動") ? summaryDelta : summary
         }
-        func release() { pending?.resume(returning: clean); pending = nil }
     }
 }
