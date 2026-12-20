@@ -56,6 +56,10 @@
 	<string>mm2t reads the address of your browser’s current tab to tell whether you’re in a Google Meet, Teams, Zoom, or Webex meeting on the web.</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>3600</integer>
+	<key>SUAutomaticallyUpdate</key>
+	<string>$(MM2T_AUTOMATIC_DOWNLOADS)</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/yuzen9622/mm2t/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

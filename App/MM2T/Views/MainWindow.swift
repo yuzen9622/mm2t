@@ -229,6 +229,9 @@ struct MainWindow: View {
                minHeight: stage == .app ? Self.appMinimum.height : Self.setupSize.height,
                maxHeight: .infinity)
         .overlay { TextSizeIndicator().allowsHitTesting(false) }
+        .overlay(alignment: .top) {
+            if stage == .app { UpdateToast().padding(.top, 54) }
+        }
         // The compact size includes the title bar. Apply its limits inside the full-window area.
         .ignoresSafeArea()
         .task(id: app.captionModelToPrepare, priority: .utility) { await app.prepareCaptionModel() }
@@ -529,6 +532,13 @@ struct MainWindow: View {
                     .padding(.horizontal, 6)
                     .padding(.bottom, 12)
                     .transition(.opacity)
+            }
+            if let version = Updates.shared.version {
+                HStack {
+                    PendingUpdateButton()
+                    Text(verbatim: version).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
+                }
+                .padding(.bottom, 6)
             }
             SidebarRow(item: .integrations, isSelected: section == .integrations, space: sidebarSpace,
                        bot: MbotStatus(app: app, assistant: assistant, awaitingSpeaker: awaitingSpeaker)) {

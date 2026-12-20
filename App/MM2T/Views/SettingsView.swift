@@ -93,7 +93,8 @@ enum SettingsRow: Hashable {
         case .calendars: ["Apple", "Google", "Outlook"]
         case .account: [String(localized: "Account"), String(localized: "Sign in with Google"), String(localized: "Sign in with Apple"), String(localized: "Sign Out")]
         case .reminders: [String(localized: "Reminders"), String(localized: "To-dos")]
-        case .version: [String(localized: "Version")]
+        case .version: [String(localized: "Version"), String(localized: "Automatically check for updates"),
+                        String(localized: "Download updates and install on quit")]
         case .sourceCode: [String(localized: "Source code"), "GitHub"]
         case .author: [String(localized: "Made by \(AppLinks.authorName)")]
         case .buyMeACoffee: [String(localized: "Buy Me a Coffee")]
@@ -368,6 +369,7 @@ struct SettingsRowView: View {
                 Spacer()
                 Text(verbatim: Self.version).foregroundStyle(Palette.secondary).textSelection(.enabled)
             }
+            if Updates.isConfigured { UpdateSettings() }
         case .sourceCode:
             LinkRow(icon: "brand-github", title: "Source code", detail: "github.com/yuzen9622/mm2t", url: AppLinks.repository)
         case .author:

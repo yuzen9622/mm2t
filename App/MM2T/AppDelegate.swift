@@ -137,13 +137,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         #if DEBUG
         fixture = AssistantScenarioRunner.fixtureRoot != nil
         #endif
+        func startUpdates() {
+            guard !fixture else { return }
+            Updates.shared.start { [weak app] in app?.hasActiveRecordingWork == true }
+        }
         if BackgroundSession.isHelper {
             WindowOpener.onPromote = { [weak self] in
                 self?.showsMenu = true
-                if !fixture { Updates.start() }
+                startUpdates()
             }
-        } else if !fixture {
-            Updates.start()
+        } else {
+            startUpdates()
         }
         app.meetings.meLabel = Copy.presentationLabels.me
         var watchMeetings = !fixture
