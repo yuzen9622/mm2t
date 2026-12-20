@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-20
+
 ### Changed
 
 - 正式版預設每次啟動時檢查更新，保持開啟時約每小時再查一次。找到新版會在主視窗上方顯示提示，並在背景下載。準備好後可從側邊欄或選單列重新啟動以更新，也可等結束 mm2t 時自動安裝。錄音或處理音檔期間會停用更新重啟按鈕。可在「設定 → 關於」調整自動檢查和下載選項，既有偏好會保留。
@@ -501,7 +503,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/yuzen9622/mm2t/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/yuzen9622/mm2t/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/yuzen9622/mm2t/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/yuzen9622/mm2t/compare/v1.8.2...v1.8.3
