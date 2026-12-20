@@ -164,7 +164,7 @@ Mbot 會在會議中公告錄音，並將可取得的會議原音、平台字幕
 
 ### 軟體更新（Sparkle 與 GitHub）
 
-本 App 用 Sparkle 檢查更新。你同意自動檢查後，本 App 大約每天向 GitHub 下載一次更新清單（`appcast.xml`），有新版時再從 GitHub Releases 下載 DMG。這些請求會讓 GitHub 看到你的 IP 位址與本 App 的版本。本 App 沒有開啟 Sparkle 的系統資訊回報功能。
+正式版預設使用 Sparkle 在每次啟動時及執行期間約每小時向 GitHub 取得更新清單（`appcast.xml`），有可用的新版時從 GitHub Releases 在背景下載 DMG，並在結束 App 時安裝。你可以在「設定 → 關於」關閉自動下載或自動檢查。這些請求會讓 GitHub 看到你的 IP 位址與本 App 的版本。本 App 沒有開啟 Sparkle 的系統資訊回報功能。
 
 ### 模型下載（Hugging Face）
 

@@ -95,7 +95,7 @@ Requires macOS 14.2 or later (the minimum version for Core Audio Process Tap).
 2. Open the DMG and drag `mm2t.app` into Applications.
 3. Open mm2t from Applications.
 
-Apple has notarized the release DMG. After installation, choose **Check for Updates…** from the mm2t menu, or download a new version from [GitHub Releases](https://github.com/yuzen9622/mm2t/releases).
+Apple has notarized the release DMG. By default, mm2t checks for updates at launch and about once an hour while running. When a new version is available, a message appears at the top of the main window and the update downloads in the background. Choose **Restart to Update** in the sidebar or menu bar when you're ready, or let mm2t install the update when you quit. Change these preferences in **Settings → About** or choose **Check for Updates…** from the mm2t menu to check manually.
 
 ## First launch: grant permissions
 
