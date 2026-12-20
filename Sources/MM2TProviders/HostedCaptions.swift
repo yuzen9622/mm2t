@@ -18,7 +18,6 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
     }
 
     private struct Configuration: Encodable {
-        let api_key: String
         let model: String
         let audio_format = "pcm_s16le"
         let sample_rate: Int
@@ -89,7 +88,7 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
 
     private static let endpoint = URL(string: "wss://stt-rt.soniox.com/transcribe-websocket")!
     private let api: API
-    private let socket: @Sendable (URL) -> any CaptionWebSocket
+    private let socket: @Sendable (URLRequest) -> any CaptionWebSocket
     private let traditionalChinese: Bool
     private let leases: HostedLeases
     private var leaseTask: Task<Lease, Error>?
@@ -98,15 +97,15 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
 
     public init(url: URL, authorization: HostedAuthorization, traditionalChinese: Bool, leases: HostedLeases, meeting: String? = nil) {
         self.init(url: url, authorization: authorization, traditionalChinese: traditionalChinese,
-                  leases: leases, meeting: meeting, http: .shared, socket: { url in
-                      let task = URLSession.shared.webSocketTask(with: URLRequest(url: url, timeoutInterval: 10))
+                  leases: leases, meeting: meeting, http: .shared, socket: { handshake in
+                      let task = URLSession.shared.webSocketTask(with: handshake)
                       task.resume()
                       return task
                   })
     }
 
     init(url: URL, authorization: HostedAuthorization, traditionalChinese: Bool, leases: HostedLeases, meeting: String? = nil, http: URLSession,
-         socket: @escaping @Sendable (URL) -> any CaptionWebSocket) {
+         socket: @escaping @Sendable (URLRequest) -> any CaptionWebSocket) {
         api = API(url: url, authorization: authorization, http: http, leases: leases)
         self.traditionalChinese = traditionalChinese
         self.leases = leases
@@ -164,10 +163,11 @@ public actor HostedCaptions: StreamingTranscriptionProvider {
         guard ticket.expiresAt > Date(), ticket.maxSessionSeconds > 0 else { throw SonioxConnection.Interrupted() }
         // A soft prior helps on a noisy, short opening. Keep multilingual detection enabled.
         let languages = request.languageCode.map { [$0] } ?? (traditionalChinese ? ["zh", "en"] : [])
-        let configuration = Configuration(api_key: ticket.apiKey, model: ticket.model,
-                                          sample_rate: request.sampleRate, language_hints: languages)
+        let configuration = Configuration(model: ticket.model, sample_rate: request.sampleRate, language_hints: languages)
         let frame = String(decoding: try JSONEncoder().encode(configuration), as: UTF8.self)
-        let transport = socket(ticket.websocketUrl)
+        var handshake = URLRequest(url: ticket.websocketUrl, timeoutInterval: 10)
+        handshake.setValue("Bearer \(ticket.apiKey)", forHTTPHeaderField: "Authorization")
+        let transport = socket(handshake)
         do {
             try await withTaskCancellationHandler {
                 try await transport.send(.string(frame))

@@ -9,26 +9,29 @@ struct HostedCaptionStreamTests {
     @Test func socketFailureReconnectsWithANewKeyAndPreservesDisplayedCaptions() async throws {
         let first = CaptionSocket(), second = CaptionSocket()
         let sockets = Box([first, second])
-        let (provider, local) = try makeRoute(socket: { _ in
+        let (provider, local) = try makeRoute(socket: { handshake in
             var result: CaptionSocket?
             sockets.update { if !$0.isEmpty { result = $0.removeFirst() } }
+            result?.authorization.set(handshake.value(forHTTPHeaderField: "Authorization"))
             return result ?? CaptionSocket()
         })
         let captions = LiveCaptions()
         let stream = CaptionStream(provider: provider, languageCode: nil, hints: [], captions: captions, sleep: { _ in })
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         await stream.start(audio: audio, sampleRate: 16_000)
-        #expect(await eventually { captions.status == .live && first.config.get != nil })
+        #expect(await eventually { captions.status == .live && first.configured.get })
         first.reply(#"{"tokens":[{"text":"第一条","is_final":true}]}"#)
         #expect(await eventually { captions.segments.map(\.text) == ["第一條"] })
         first.drop()
-        #expect(await eventually { captions.status == .live && second.config.get != nil })
+        #expect(await eventually { captions.status == .live && second.configured.get })
         second.reply(#"{"tokens":[{"text":"第二条","is_final":true}]}"#)
         #expect(await eventually { captions.segments.map(\.text) == ["第一條", "第二條"] })
         feed.yield(Array(repeating: 0.1, count: 3_200))
         #expect(await eventually { second.received.get.count == 6_400 })
-        let firstKey = try #require(first.config.get)
-        let secondKey = try #require(second.config.get)
+        let firstKey = try #require(first.authorization.get)
+        let secondKey = try #require(second.authorization.get)
+        #expect(firstKey.hasPrefix("Bearer "))
+        #expect(secondKey.hasPrefix("Bearer "))
         #expect(firstKey != secondKey)
         #expect(local.requests.get.isEmpty)
         await stream.stop()
@@ -102,7 +105,7 @@ struct HostedCaptionStreamTests {
         }
         #expect(await eventually { waits.get == [.seconds(1)] })
         #expect(captions.status == .reconnecting)
-        if rateLimited { #expect(socket.config.get == nil) }
+        if rateLimited { #expect(!socket.configured.get) }
         await stream.stop()
         await gate.open(true)
         input.finish()
@@ -192,7 +195,7 @@ struct HostedCaptionStreamTests {
         await chain.stop(retainingLeaseFor: nil)
     }
 
-    private func makeRoute(free: Bool = false, rateLimited: Bool = false, settings initial: AppSettings = AppSettings(), socket: @escaping @Sendable (URL) -> any CaptionWebSocket) throws
+    private func makeRoute(free: Bool = false, rateLimited: Bool = false, settings initial: AppSettings = AppSettings(), socket: @escaping @Sendable (URLRequest) -> any CaptionWebSocket) throws
         -> (StreamingTranscriptionChain, FakeStreamingSTT) {
         let plan = rateLimited ? "limited" : (free ? "free" : "paid")
         let api = URL(string: "https://captions.invalid/\(plan)")!
@@ -268,7 +271,8 @@ private final class CaptionHTTP: URLProtocol, @unchecked Sendable {
 
 private final class CaptionSocket: CaptionWebSocket, Sendable {
     private let input = AsyncThrowingStream<URLSessionWebSocketTask.Message, Error>.makeStream()
-    let config = Box<String?>(nil)
+    let authorization = Box<String?>(nil)
+    let configured = Box(false)
     let holdClose = Box(false)
     let closing = Box(false)
     let received = Box(Data())
@@ -279,8 +283,9 @@ private final class CaptionSocket: CaptionWebSocket, Sendable {
             closing.set(true)
             if !holdClose.get { reply(#"{"finished":true}"#) }
         case .string(let json):
-            let payload = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-            config.set(payload?["api_key"] as? String)
+            let payload = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            #expect(payload["api_key"] == nil)
+            configured.set(true)
         case .data(let data): received.update { $0.append(data) }
         @unknown default: break
         }

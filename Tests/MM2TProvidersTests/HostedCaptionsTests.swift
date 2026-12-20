@@ -97,8 +97,9 @@ struct HostedCaptionsTests {
     func sendsSonioxFramesAndConvertsCommittedAndReplacingPartialTokens(language: String, traditional: Bool) async throws {
         let server = paidServer()
         let socket = Socket()
-        let hosted = makeProvider(server, traditional: traditional) { url in
-            #expect(url.absoluteString == "wss://stt-rt.soniox.com/transcribe-websocket")
+        let hosted = makeProvider(server, traditional: traditional) { handshake in
+            #expect(handshake.url?.absoluteString == "wss://stt-rt.soniox.com/transcribe-websocket")
+            #expect(handshake.value(forHTTPHeaderField: "Authorization") == "Bearer key-1")
             return socket
         }
         let chain = StreamingTranscriptionChain([.init(.mm2t, hosted), .init(.local, Local())])
@@ -121,7 +122,7 @@ struct HostedCaptionsTests {
         let frames = socket.frames
         try #require(frames.count == 3)
         let config = try Self.config(frames[0])
-        #expect(config["api_key"] as? String == "key-1")
+        #expect(config["api_key"] == nil)
         #expect(config["model"] as? String == "stt-rt-v6")
         #expect(config["audio_format"] as? String == "pcm_s16le")
         #expect(config["sample_rate"] as? Int == 16_000)
@@ -194,7 +195,7 @@ struct HostedCaptionsTests {
         let server = paidServer()
         let pool = SocketPool()
         let leases = HostedLeases()
-        let hosted = makeProvider(server, leases: leases) { _ in pool.open() }
+        let hosted = makeProvider(server, leases: leases) { pool.open($0) }
         let first = try await hosted.open(.init(languageCode: nil, hints: [], sampleRate: 16_000))
         let firstSocket = try #require(pool.last)
         firstSocket.reply(#"{"tokens":[{"text":"第一段","is_final":true}]}"#)
@@ -209,8 +210,12 @@ struct HostedCaptionsTests {
         secondSocket.reply(#"{"tokens":[{"text":"第二段","is_final":true}],"finished":true}"#)
         for try await event in second.events { if case .final(let text) = event { committed.append(text) } }
         #expect(committed == ["第一段", "第二段"])
-        let frames = firstSocket.frames + secondSocket.frames
-        #expect(try frames.map { try Self.config($0)["api_key"] as? String } == ["key-1", "key-2"])
+        #expect(firstSocket.authorization == "Bearer key-1")
+        #expect(secondSocket.authorization == "Bearer key-2")
+        for socket in [firstSocket, secondSocket] {
+            let frame = try #require(socket.frames.first)
+            #expect(try Self.config(frame)["api_key"] == nil)
+        }
 
         let meeting = MeetingID()
         await hosted.stop(retainingLeaseFor: meeting)
@@ -234,7 +239,7 @@ struct HostedCaptionsTests {
     }
 
     private func makeProvider(_ server: StubServer, traditional: Bool = false, leases: HostedLeases = HostedLeases(),
-                              socket: @escaping @Sendable (URL) -> any CaptionWebSocket) -> HostedCaptions {
+                              socket: @escaping @Sendable (URLRequest) -> any CaptionWebSocket) -> HostedCaptions {
         HostedCaptions(url: Self.sessions, authorization: .fixed(Secret("account-fixture")), traditionalChinese: traditional,
                        leases: leases, http: server.session, socket: socket)
     }
@@ -276,8 +281,8 @@ struct HostedCaptionsTests {
     private final class SocketPool: Sendable {
         private let sockets = OSAllocatedUnfairLock(initialState: [Socket]())
         var last: Socket? { sockets.withLock { $0.last } }
-        func open() -> Socket {
-            let socket = Socket()
+        func open(_ handshake: URLRequest) -> Socket {
+            let socket = Socket(authorization: handshake.value(forHTTPHeaderField: "Authorization"))
             sockets.withLock { $0.append(socket) }
             return socket
         }
@@ -285,6 +290,8 @@ struct HostedCaptionsTests {
 
     private final class Socket: Sendable, CaptionWebSocket {
         typealias Frame = URLSessionWebSocketTask.Message
+        let authorization: String?
+        init(authorization: String? = nil) { self.authorization = authorization }
         private let incoming = AsyncThrowingStream<Frame, Error>.makeStream()
         private let sent = OSAllocatedUnfairLock(initialState: [Frame]())
         var frames: [Frame] { sent.withLock { $0 } }
