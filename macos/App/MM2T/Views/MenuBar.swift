@@ -9,17 +9,69 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(systemName: symbol)
+        Image(nsImage: badge.image)
+            .accessibilityLabel(Text(verbatim: "mm2t"))
+            .accessibilityValue(badge.description)
             .onAppear { WindowOpener.register(openWindow) }
     }
 
-    private var symbol: String {
+    private var badge: MenuBadge {
         switch app?.capture.state {
-        case .recording, .endingSoon: "record.circle.fill"
-        case .paused: "pause.circle.fill"
-        case .prompting: "waveform.badge.exclamationmark"
-        default: app?.queue.activeJob == nil ? "waveform" : "waveform.badge.ellipsis"
+        case .recording, .endingSoon: .recording
+        case .paused: .paused
+        case .prompting: .prompt
+        default: app?.queue.activeJob == nil ? .idle : .processing
         }
+    }
+}
+
+/// MenuBarExtra uses a single image for its status item, including any badge.
+private enum MenuBadge {
+    case idle, recording, paused, prompt, processing
+
+    var description: LocalizedStringKey {
+        switch self {
+        case .idle: "Ready"
+        case .recording: "Recording in progress"
+        case .paused: "Paused"
+        case .prompt: "Record"
+        case .processing: "Processing…"
+        }
+    }
+
+    @MainActor var image: NSImage {
+        let mark = NSImage(named: "SidebarBrandIcon")
+        let size = NSSize(width: self == .idle ? 16 : 23, height: 18)
+        let image = NSImage(size: size, flipped: false) { bounds in
+            // The sidebar artwork has a padded 1024 × 1024 canvas. Fit the ink to 16 pt.
+            let scale = 16.0 / 620
+            let frame = NSRect(x: -203 * scale, y: 1 - 192 * scale, width: 1024 * scale, height: 1024 * scale)
+            NSGraphicsContext.current?.imageInterpolation = .high
+            mark?.draw(in: frame)
+            NSColor.labelColor.setFill()
+            bounds.fill(using: .sourceIn)
+            switch self {
+            case .idle: break
+            case .recording:
+                NSColor.systemRed.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 17, y: 11, width: 6, height: 6)).fill()
+            case .paused:
+                NSColor.systemOrange.setFill()
+                for x in [17, 21] {
+                    NSBezierPath(roundedRect: NSRect(x: x, y: 10, width: 2, height: 7), xRadius: 1, yRadius: 1).fill()
+                }
+            case .prompt:
+                NSRect(x: 19, y: 12, width: 2, height: 6).fill()
+                NSRect(x: 19, y: 9, width: 2, height: 2).fill()
+            case .processing:
+                for y in [3, 8, 13] {
+                    NSBezierPath(ovalIn: NSRect(x: 18, y: y, width: 3, height: 3)).fill()
+                }
+            }
+            return true
+        }
+        image.isTemplate = self != .recording && self != .paused
+        return image
     }
 }
 
@@ -52,13 +104,12 @@ struct MenuBarContent: View {
     @Environment(\.dismiss) private var dismiss
 
     private var state: CaptureState { app.capture.state }
-    private var meters: MeterReading { MeterReading(app.capture.meters) }
     private var needsOnboarding: Bool { app.needsOnboarding }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            CaptureCard(state: state, meters: meters, needsOnboarding: needsOnboarding, capture: app.capture, planner: app.mbotPlanner)
+            CaptureCard(state: state, needsOnboarding: needsOnboarding, capture: app.capture, planner: app.mbotPlanner)
             if let job = app.queue.activeJob {
                 ProcessingRow(title: title(job.id), detail: Copy.job(job.state)) { app.queue.cancel(job.id) }
                     .transition(.opacity)
@@ -66,11 +117,15 @@ struct MenuBarContent: View {
             if !app.recovered.isEmpty {
                 RecoveredNotice(count: app.recovered.count) { go(.meetings) }
             }
-            NextUp(model: app.dashboard)
-            RecentMeetings(rows: recent) { go(.meetings, meeting: $0) }
+            VStack(alignment: .leading, spacing: 0) {
+                NextUp(model: app.dashboard)
+                RecentMeetings(rows: recent, showAll: { go(.meetings) }) { go(.meetings, meeting: $0) }
+            }
             footer
         }
-        .padding(14)
+        .padding(.horizontal, 15)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
         .frame(width: 332, alignment: .leading)
         .background(Palette.window)
         .foregroundStyle(Palette.text)
@@ -81,32 +136,34 @@ struct MenuBarContent: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Icon("microphone", size: 16)
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background(Palette.orange, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: "mm2t").font(Typo.heading)
-                Text(status).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
-                    .contentTransition(.opacity)
+        HStack(spacing: 6) {
+            Image("SidebarWordmark")
+                .resizable().scaledToFit().frame(width: 70)
+                .accessibilityLabel(Text(verbatim: "mm2t"))
+            Spacer(minLength: 4)
+            switch state {
+            case .recording, .endingSoon:
+                Circle().fill(Palette.danger).frame(width: 7, height: 7)
+            case .paused:
+                Icon("player-pause-filled", size: 13).foregroundStyle(Palette.orange)
+            default: EmptyView()
             }
-            Spacer(minLength: 0)
-            if state.isCapturing {
-                RecordingMbot(capture: app.capture, size: 24).transition(.scale.combined(with: .opacity))
-            }
+            Text(status).font(Typo.captionStrong)
+                .foregroundStyle(state.isCapturing ? Palette.text : Palette.secondary)
+                .lineLimit(1).contentTransition(.opacity)
         }
+        .frame(minHeight: 24)
         .motion(Motion.reveal, value: status)
     }
 
     private var footer: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 2) {
-                IconButton("Meetings", icon: "messages") { go(.meetings) }
-                IconButton("Settings", icon: "settings") { go(.settings) }
+        VStack(spacing: 6) {
+            Divider()
+            HStack(spacing: 6) {
+                MenuAction("Settings", icon: "settings") { go(.settings) }
                 UpdatesButton()
-                Spacer()
-                IconButton("Quit mm2t", icon: "power") { NSApp.terminate(nil) }
+                Spacer(minLength: 0)
+                IconButton("Quit mm2t", icon: "power", tint: Palette.secondary) { NSApp.terminate(nil) }
             }
         }
     }
@@ -117,7 +174,7 @@ struct MenuBarContent: View {
             if app.queue.activeJob != nil { return String(localized: "Processing…") }
             return needsOnboarding ? String(localized: "Setup isn't finished") : String(localized: "Ready")
         case .prompting(let meeting): return String(localized: "\(app.capture.displayName(of: meeting)) detected")
-        case .recording(let target): return String(localized: "Recording \(target.name)")
+        case .recording: return String(localized: "Recording in progress")
         case .paused: return String(localized: "Paused")
         case .endingSoon: return String(localized: "Meeting ended")
         case .failed: return String(localized: "Couldn't record")
@@ -142,7 +199,6 @@ struct MenuBarContent: View {
 /// The menu's main card, following the capture state.
 private struct CaptureCard: View {
     let state: CaptureState
-    let meters: MeterReading
     let needsOnboarding: Bool
     let capture: CaptureController
     let planner: MbotPlanner
@@ -180,10 +236,13 @@ private struct CaptureCard: View {
                         PillButton("Never ask") { capture.neverAsk() }
                     }
                 }
-            case .recording(let target), .paused(let target):
-                recording(target, paused: { if case .paused = state { true } else { false } }())
+            case .recording(let target): recording(target, paused: false)
+            case .paused(let target): recording(target, paused: true)
             case .endingSoon(_, let deadline):
-                MenuCountdown(deadline: deadline)
+                HStack {
+                    MenuCountdown(deadline: deadline)
+                    RecordingMbot(capture: capture, size: 24)
+                }
                 HStack(spacing: 8) {
                     WideButton("Keep Recording", icon: "player-play-filled") { Task { await capture.keepRecording() } }
                     PillButton("Stop Now", icon: "player-stop") { Task { await capture.stop() } }
@@ -206,24 +265,22 @@ private struct CaptureCard: View {
                 }
             }
         }
-        .card()
         .motion(Motion.reveal, value: kind)
     }
 
     @ViewBuilder private func recording(_ target: RecordingTarget, paused: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        let meters = MeterReading(capture.meters)
+        HStack(spacing: 6) {
             Text(Duration.seconds(meters.elapsed), format: .time(pattern: .minuteSecond))
                 .font(.system(size: Typo.adjusted(30), weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .opacity(paused ? 0.5 : 1)
-            Spacer()
-            Text(paused ? "Paused" : "Recording in progress")
-                .font(Typo.captionStrong)
-                .foregroundStyle(paused ? Palette.secondary : Palette.danger)
+                .monospacedDigit().fixedSize()
+            Spacer(minLength: 0)
+            RecordingMbot(capture: capture, size: 24)
+            Text(verbatim: target.name).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
         }
-        Text(verbatim: target.name).font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
-        VStack(spacing: 6) {
+        HStack(spacing: 0) {
             TrackMeter(title: "Me", level: paused ? nil : meters.me)
+            Divider().frame(height: 15)
             TrackMeter(title: "Others", level: paused ? nil : meters.remote)
         }
         if meters.remoteSilent, !paused {
@@ -236,16 +293,17 @@ private struct CaptureCard: View {
             }
             .buttonStyle(Pressable())
         }
-        HStack(spacing: 4) {
-            IconButton(paused ? "Resume" : "Pause", icon: paused ? "player-play-filled" : "player-pause-filled", isOn: paused) {
+        HStack(spacing: 7) {
+            MenuAction(paused ? "Resume" : "Pause", icon: paused ? "player-play-filled" : "player-pause-filled", kind: .control) {
                 Task { if paused { await capture.resume() } else { await capture.pause() } }
             }
-            IconButton("Highlight", icon: meters.highlights > 0 ? "star-filled" : "star") { Task { await capture.markHighlight() } }
-            if meters.highlights > 0 {
-                Text(verbatim: "\(meters.highlights)").font(Typo.captionStrong).foregroundStyle(Palette.secondary).monospacedDigit()
+            .layoutPriority(1)
+            MenuAction("Highlight", icon: meters.highlights > 0 ? "star-filled" : "star", kind: .control, count: meters.highlights) {
+                Task { await capture.markHighlight() }
             }
-            Spacer()
-            PillButton("Finish", icon: "check", kind: .primary) { Task { await capture.stop() } }
+            Spacer(minLength: 0)
+            MenuAction("Finish", icon: "check", kind: .primary) { Task { await capture.stop() } }
+                .layoutPriority(1)
         }
     }
 
@@ -280,9 +338,9 @@ private struct WideButton: View {
                 Icon(icon, size: 16)
                 Text(title).font(Typo.bodyStrong)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.black)
             .frame(maxWidth: .infinity)
-            .frame(height: 36)
+            .frame(minHeight: 38)
             .background(Palette.orange.opacity(hovering ? 0.88 : 1), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
@@ -292,26 +350,82 @@ private struct WideButton: View {
     }
 }
 
-/// One track's live level as a bar.
+/// Keep the action available as an icon when enlarged text no longer fits.
+private struct MenuAction: View {
+    enum Kind { case link, control, primary }
+    let title: LocalizedStringKey
+    let icon: String
+    let kind: Kind
+    let count: Int
+    let action: () -> Void
+    @State private var hovering = false
+
+    init(_ title: LocalizedStringKey, icon: String, kind: Kind = .link, count: Int = 0, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.kind = kind
+        self.count = count
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        Icon(icon, size: 15)
+                        Text(title)
+                    }
+                    .fixedSize()
+                    Icon(icon, size: 15)
+                }
+                if count > 0 { Text(verbatim: "\(count)").monospacedDigit().fixedSize() }
+            }
+            .font(Typo.captionStrong)
+            .foregroundStyle(foreground)
+            .padding(.horizontal, kind == .link ? 5 : 10)
+            .frame(minWidth: 32, minHeight: 32)
+            .background(background, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable())
+        .onHover { hovering = $0 }
+        .motion(Motion.touch, value: hovering)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityValue(Text(verbatim: count > 0 ? "\(count)" : ""))
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .link: hovering ? Palette.text : Palette.secondary
+        case .control: count > 0 ? Palette.orange : Palette.text
+        case .primary: .black
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .link: hovering ? Palette.hover : .clear
+        case .control: hovering ? Palette.selected : Palette.tonal
+        case .primary: Palette.orange.opacity(hovering ? 0.88 : 1)
+        }
+    }
+}
+
 private struct TrackMeter: View {
     let title: LocalizedStringKey
     let level: Double?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title).font(Typo.caption).foregroundStyle(Palette.secondary).frame(width: 40, alignment: .leading)
-            GeometryReader { proxy in
-                Capsule().fill(Palette.field)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(level == nil ? Palette.muted : Palette.orange)
-                            .frame(width: max(4, proxy.size.width * (level ?? 0)))
-                    }
-            }
-            .frame(height: 6)
-            .animation(.easeOut(duration: 0.12), value: level)
+        HStack(spacing: 14) {
+            Text(title).font(Typo.captionStrong(size: 13)).foregroundStyle(Palette.secondary)
+            Waveform(level: level, tint: Palette.text)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
+        .accessibilityValue(level.map { Text($0, format: .percent.precision(.fractionLength(0))) } ?? Text("Paused"))
     }
 }
 
@@ -396,6 +510,7 @@ private struct NextUp: View {
                 MenuSection(title: "Next Up") {
                     ForEach(events) { event in UpcomingRow(event: event, now: context.date) }
                 }
+                .padding(.bottom, 12)
             }
         }
     }
@@ -441,13 +556,27 @@ private struct UpcomingRow: View {
 /// The last few meetings; one opens in the main window.
 private struct RecentMeetings: View {
     let rows: [MeetingRow]
+    let showAll: () -> Void
     let open: (MeetingID) -> Void
 
     var body: some View {
-        if !rows.isEmpty {
-            MenuSection(title: "Recent Meetings") {
-                ForEach(rows) { row in RecentRow(row: row) { open(row.id) } }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                if !rows.isEmpty {
+                    Text("Recent Meetings").font(Typo.captionStrong)
+                    Spacer(minLength: 4)
+                }
+                Button(action: showAll) {
+                    HStack(spacing: 2) {
+                        Text("All Meetings").font(Typo.caption)
+                        Icon("chevron-right", size: 13)
+                    }
+                    .frame(minHeight: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(Pressable())
             }
+            .foregroundStyle(Palette.secondary)
+            ForEach(rows) { row in RecentRow(row: row) { open(row.id) } }
         }
     }
 }
@@ -460,16 +589,16 @@ private struct RecentRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                Icon("messages", size: 15).foregroundStyle(Palette.secondary)
-                Text(verbatim: row.title.isEmpty ? "–" : row.title).font(Typo.bodyStrong).lineLimit(1)
+                Text(verbatim: row.title.isEmpty ? "–" : row.title).font(Typo.captionStrong(size: 13)).lineLimit(1)
                 Spacer(minLength: 6)
                 Text(row.startedAt, format: .relative(presentation: .named))
                     .font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1).fixedSize()
             }
-            .padding(.horizontal, 8)
-            .frame(height: 32)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 33)
             .background(hovering ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .contentShape(Rectangle())
+            .padding(.horizontal, -6)
         }
         .buttonStyle(Pressable())
         .onHover { hovering = $0 }
@@ -477,7 +606,7 @@ private struct RecentRow: View {
     }
 }
 
-/// Check for Updates as an icon, with the same rules as the menu command: shown only when updates
+/// Check for updates with the same rules as the menu command: shown only when updates
 /// are configured, and dimmed while a check cannot start.
 private struct UpdatesButton: View {
     @State private var canCheck = false
@@ -488,7 +617,7 @@ private struct UpdatesButton: View {
             if updates.version != nil {
                 PendingUpdateButton()
             } else {
-                IconButton("Check for Updates…", icon: "refresh") { updates.performAction() }
+                MenuAction("Check for Updates…", icon: "refresh") { updates.performAction() }
                     .disabled(!canCheck)
                     .opacity(canCheck ? 1 : 0.4)
                     .onReceive(updates.controller.updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }

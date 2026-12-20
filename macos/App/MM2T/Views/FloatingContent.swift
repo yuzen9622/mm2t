@@ -632,6 +632,8 @@ struct CapsuleBar: View {
 /// outward, so speech reads as a pulse spreading from the center. `nil` draws the flat resting line.
 struct Waveform: View {
     let level: Double?
+    var tint: Color = .white
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var history = Array(repeating: 0.0, count: Waveform.half)
 
     private static let half = 6
@@ -640,15 +642,19 @@ struct Waveform: View {
         HStack(spacing: 2.5) {
             ForEach(0..<(Self.half * 2 - 1), id: \.self) { index in
                 Capsule()
-                    .fill(.white.opacity(level == nil ? 0.45 : 1))
+                    .fill(tint.opacity(level == nil ? 0.45 : 1))
                     .frame(width: 2.5, height: height(at: abs(index - (Self.half - 1))))
             }
         }
         .frame(height: 24)
-        .animation(.easeOut(duration: 0.12), value: history)
-        .onChange(of: level) { _, new in
-            history.removeLast()
-            history.insert(new ?? 0, at: 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: history)
+        .onChange(of: level, initial: true) { old, new in
+            if old == nil || new == nil || new == 0 || old == new {
+                history = Array(repeating: new ?? 0, count: Self.half)
+            } else {
+                history.removeLast()
+                history.insert(new ?? 0, at: 0)
+            }
         }
         .accessibilityHidden(true)
     }

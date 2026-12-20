@@ -1903,6 +1903,16 @@
         }
       }
     },
+    "All Meetings" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部會議"
+          }
+        }
+      }
+    },
     "All day" : {
       "localizations" : {
         "zh-Hant" : {
@@ -5119,16 +5129,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "錄音"
-          }
-        }
-      }
-    },
-    "Recording %@" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在錄製 %@"
           }
         }
       }
