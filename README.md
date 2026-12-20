@@ -147,6 +147,10 @@ If you have a machine with an NVIDIA GPU, you can host your own transcription se
 
 See [server/README.md](server/README.md) for deployment instructions. Once the server is running, open **Settings → Models and services → Transcription server** and save its URL (for example, `http://gpu.tailnet:8000`). Enter the token if you configured `MM2T_SERVER_TOKEN`, then select the server under **Post-meeting transcription**.
 
+## Development
+
+See the [macOS build and test guide](docs/development.md) for the code in [`macos/`](macos/). The [`windows/` directory](windows/README.md) contains the planned layout for the Windows app.
+
 ## License
 
 mm2t is licensed under the [GNU Affero General Public License v3.0](LICENSE). Third-party software and models are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

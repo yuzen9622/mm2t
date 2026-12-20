@@ -142,6 +142,10 @@ Azure Speech 另需填入資源名稱。Qwen 3.7 Plus 使用 Model Studio 新加
 
 部署方式見 [server/README.md](server/README.md)。部署完成後，到 **設定 → 模型與服務 → 轉錄伺服器** 儲存伺服器網址（例如 `http://gpu.tailnet:8000`）。若有設定 `MM2T_SERVER_TOKEN`，一併填入權杖，再於 **會後逐字稿** 選擇該伺服器。
 
+## 開發
+
+macOS 版原始碼位於 [`macos/`](macos/)，建置與測試方式見[開發指南](docs/development.md)。Windows 版目前已建立[目錄骨架與技術規劃](windows/README.md)。
+
 ## 授權
 
 mm2t 以 [GNU Affero General Public License v3.0](LICENSE) 授權。使用的第三方軟體與模型列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

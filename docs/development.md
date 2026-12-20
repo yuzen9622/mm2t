@@ -2,7 +2,11 @@
 
 給想從原始碼建置、修改或參與 mm2t 開發的人。一般使用者請看 [README](../README.md)。
 
-## 從原始碼建置
+[macOS 原始碼](../macos/)與 [Windows 版目錄規劃](../windows/README.md)分開管理。[自架轉錄伺服器](../server/README.md)位於根目錄的 `server/`。
+
+## 從原始碼建置 macOS 版
+
+以下指令與檔案路徑以 `macos/` 為基準。
 
 需求：
 
@@ -12,7 +16,7 @@
 
 ```bash
 git clone https://github.com/yuzen9622/mm2t.git
-cd mm2t
+cd mm2t/macos
 
 # 執行 Swift package 的測試
 swift test
@@ -67,8 +71,10 @@ Sources/
   MM2TSystem/      macOS 系統邊界：Core Audio 錄音、會議偵測訊號、權限
   MM2TDiarization/ 本機說話者分群（FluidAudio）與聲紋向量（ERes2NetV2，ONNX Runtime CPU）
   MM2TLocal/       本機轉錄與本機 LLM（開發中）
-server/            自架轉錄伺服器（Python、FastAPI、faster-whisper）
-Evaluation/        說話者分群的評測資料與腳本
+Tests/             Swift 套件測試
+Tools/             Mbot 與語音評測工具
+Vendor/            macOS 建置所需的第三方二進位套件
+Evaluation/        本機評測資料與腳本，Git 會略過此目錄
 ```
 
 會議結束後，`MeetingProcessingPipeline`（`MM2TCore`）依序執行下列步驟，每一步的結果都會存檔，失敗時可以從失敗的那一步重試，錄音不會被刪除：

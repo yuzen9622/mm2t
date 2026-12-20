@@ -4,7 +4,7 @@
 
 本政策說明 mm2t（以下稱「本 App」）會處理哪些資料、存放在哪裡、送到哪些服務。本 App 預設把會議存在你的 Mac。登入 mm2t 帳號後，可使用即時協作和方案包含的雲端同步。
 
-本政策描述的是本 App 實際的程式行為。對應的原始碼在 `Sources/MM2TProviders`（所有對外連線的用戶端）與 `Sources/MM2TCore/MeetingProcessingPipeline.swift`（每一步送出什麼）。
+本政策描述的是本 App 實際的程式行為。對應的原始碼在 `macos/Sources/MM2TProviders`（所有對外連線的用戶端）與 `macos/Sources/MM2TCore/MeetingProcessingPipeline.swift`（每一步送出什麼）。
 
 ## 存放在你 Mac 上的資料
 

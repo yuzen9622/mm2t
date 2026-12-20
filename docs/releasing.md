@@ -90,14 +90,14 @@ Sparkle 用這組金鑰確認更新檔真的由你發布。**私鑰遺失的話�
 
 1. 先用 Xcode 建置一次 App，讓 Swift Package Manager 下載 Sparkle 與它的工具：
    ```bash
-    xcodebuild -project App/MM2T.xcodeproj -scheme mm2t -configuration Debug \
+    xcodebuild -project macos/App/MM2T.xcodeproj -scheme mm2t -configuration Debug \
       -derivedDataPath .build/xcode-release build CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
    ```
 2. 產生金鑰。私鑰存進登入鑰匙圈，終端機會印出公鑰：
    ```bash
     .build/xcode-release/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys
    ```
-3. 把 `App/Config/Info.plist` 中 `SUPublicEDKey` 的佔位字串 `REPLACE_WITH_SPARKLE_PUBLIC_ED_KEY` 換成印出的公鑰，然後 commit。公鑰可以公開。
+3. 把 `macos/App/Config/Info.plist` 中 `SUPublicEDKey` 的佔位字串 `REPLACE_WITH_SPARKLE_PUBLIC_ED_KEY` 換成印出的公鑰，然後 commit。公鑰可以公開。
 4. 匯出私鑰、存成 secret，再刪除匯出的檔案：
    ```bash
     bin=.build/xcode-release/SourcePackages/artifacts/sparkle/Sparkle/bin
@@ -158,7 +158,7 @@ release workflow 會把描述檔嵌進 App、加上 `TEAM_ID.dev.mm2t.app` 鑰�
     git push origin release:main
    ```
 
-`App/MM2T.xcodeproj` 裡的 `MARKETING_VERSION` 與 `CURRENT_PROJECT_VERSION` 只用於本機建置，發布時由 tag 覆寫，不需要每次修改。
+`macos/App/MM2T.xcodeproj` 裡的 `MARKETING_VERSION` 與 `CURRENT_PROJECT_VERSION` 只用於本機建置，發布時由 tag 覆寫，不需要每次修改。
 
 ## 發布後檢查
 

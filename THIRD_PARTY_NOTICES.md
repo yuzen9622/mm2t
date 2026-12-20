@@ -6,7 +6,7 @@ mm2t separates speakers on the Mac with the software and models below. The SDK i
 
 ### Open Bot Avatar 0.5.2
 
-The Mac app bundles the [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) renderer and animation frames for Mbot. Copyright (c) 2026 Dominik Scholz. The [MIT License](App/MM2T/OpenBotAvatar-LICENSE.txt) is included with the app.
+The Mac app bundles the [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) renderer and animation frames for Mbot. Copyright (c) 2026 Dominik Scholz. The [MIT License](macos/App/MM2T/OpenBotAvatar-LICENSE.txt) is included with the app.
 
 ### OpenCC Taiwan character variants
 
@@ -179,7 +179,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 - Source: https://github.com/argmaxinc/WhisperKit (tag `v1.1.1`)
 - License: MIT License. Copyright Argmax, Inc.
-- Runs the on-device transcription model. Its own dependencies (swift-transformers and others, see `Package.resolved`) are under the Apache License 2.0 or the MIT License.
+- Runs the on-device transcription model. Its own dependencies (swift-transformers and others, see `macos/Package.resolved`) are under the Apache License 2.0 or the MIT License.
 
 ### llama.cpp b11929
 
@@ -191,7 +191,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 - Source: https://github.com/browsermt/bergamot-translator (commit `9271618ebbdc5d21ac4dc4df9e72beb7ce644774`, with the submodules that commit pins)
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/. Copyright the bergamot-translator contributors.
-- Translates live captions on the Mac. Linked statically into the app, built by `App/Tools/build-bergamot.sh` in this repository with the build-only patches in `App/Tools/bergamot/patches/`; the bergamot-translator source files themselves are not modified, and the source is available at the address above.
+- Translates live captions on the Mac. Linked statically into the app, built by `macos/App/Tools/build-bergamot.sh` in this repository with the build-only patches in `macos/App/Tools/bergamot/patches/`; the bergamot-translator source files themselves are not modified, and the source is available at the address above.
 
 It links these components:
 
@@ -900,7 +900,7 @@ The CPU extractor uses ONNX Runtime 1.28.2 (MIT), kaldi-native-fbank 1.23.1 (Apa
 
 ### Firefox Translations models (live caption translation, optional download)
 
-- Source: Mozilla's model registry, https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/db/models.json (`en-zh_hant`, `zh_hant-en`, `en-zh`, `en-ko`, `en-ja`, `en-de` and `en-cs`, `base-memory` release models; only the ones the chosen caption language needs are downloaded; exact files and hashes pinned in `Sources/MM2TLocal/TranslationModels.swift`)
+- Source: Mozilla's model registry, https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/db/models.json (`en-zh_hant`, `zh_hant-en`, `en-zh`, `en-ko`, `en-ja`, `en-de` and `en-cs`, `base-memory` release models; only the ones the chosen caption language needs are downloaded; exact files and hashes pinned in `macos/Sources/MM2TLocal/TranslationModels.swift`)
 - License: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/ ("The model files are distributed under the MPL 2.0 license", https://github.com/mozilla/firefox-translations-models)
 - Trained by Mozilla with https://github.com/mozilla/translations. Not modified by mm2t.
 
@@ -932,7 +932,7 @@ SOFTWARE.
 
 ## Tabler Icons 3.51.0 and 3.52.0
 
-The interface icons in `App/MM2T/Icons/` (3.51.0, except `cloud.svg` from 3.52.0). MIT License, Copyright (c) 2020-2026 Paweł Kuna.
+The interface icons in `macos/App/MM2T/Icons/` (3.51.0, except `cloud.svg` from 3.52.0). MIT License, Copyright (c) 2020-2026 Paweł Kuna.
 Source: https://github.com/tabler/tabler-icons. The license text ships in the app as `TABLER-LICENSE.txt`.
 
 ## Whisper Base (CPU)
