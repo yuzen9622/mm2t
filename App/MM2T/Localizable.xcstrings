@@ -1,8 +1,14 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Read and edit meetings in the selected folder." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取和編輯所選資料夾中的會議"}}}},
+    "Read and edit meetings, rooms, and calendars." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取和編輯會議、協作空間與行事曆"}}}},
+    "Control recording on this Mac." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "控制這台 Mac 的錄音"}}}},
+    "Send Mbot to meetings and post in meeting chat." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "派 Mbot 入會，並在會議聊天室發言"}}}},
+    "Continuously read speech and receive private Mbot requests with meeting context." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "持續讀取發言，接收 Mbot 私人要求與會議脈絡"}}}},
+    "Search and read meetings without making changes." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "只能搜尋和閱讀會議，無法修改內容"}}}},
+    "Start, stop, and check recording on this Mac without reading transcripts." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "可在這台 Mac 開始或停止錄音、查詢狀態，無法讀取逐字稿"}}}},
     "Mbot private requests" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "Mbot 私人要求"}}}},
-    "Allow this agent to receive private Mbot requests and meeting context" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "允許代理接收 Mbot 私人要求與會議脈絡"}}}},
     "Reopen whiteboard" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "再次開啟白板"}}}},
     "Manage connections" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "管理連線"}}}},
     "Connect Google Calendar and Meet" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "連結 Google 日曆與 Meet"}}}},
@@ -57,7 +63,6 @@
     "Fallback only" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"只看遞補"}}}},
     "Find the decisions from my last meeting." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"找出我上一場會議的決議。"}}}},
     "Full access" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"完整存取"}}}},
-    "Full access allows reading and editing meetings, rooms and calendars, controlling recording, sending Mbot and posting in meeting chat." : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"完整授權後，助理可讀寫所有會議、共享空間與行事曆，控制錄音、派遣 Mbot 並在會議中公開發言。"}}}},
     "Left · Processing recording…" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"已離會，正在處理錄音…"}}}},
     "Left · Recording transcribed" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"已離會，錄音已轉錄"}}}},
     "Left · Waiting for a Mac to import the recording" : {"localizations":{"zh-Hant":{"stringUnit":{"state":"translated","value":"已離會，等待 Mac 匯入錄音"}}}},

@@ -53,7 +53,10 @@ struct MbotConnectionsPage: View {
             }
         }
         .task {
-            connections = app.makeMCPConnections()
+            let model = app.makeMCPConnections()
+            model?.allowContinuous = true
+            model?.allowPrivateRequests = true
+            connections = model
             attendances = app.makeMbotAttendances()
         }
     }
@@ -373,8 +376,10 @@ private struct MCPIntegrations: View {
     }
 
     private var access: some View {
-        Text("Full access allows reading and editing meetings, rooms and calendars, controlling recording, sending Mbot and posting in meeting chat.")
-            .font(Typo.body).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Full access").font(Typo.heading)
+            accessSummary(.full)
+        }
     }
 
     /// An app entry shows the installed app's own icon; a CLI shows mm2t's brand mark when it has one.
@@ -450,12 +455,12 @@ private struct MCPIntegrations: View {
                 connectedBody(client, grant: grant, state: state)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 30) {
+                    VStack(alignment: .leading, spacing: 20) {
                         step(1, Text("Choose what \(title(client)) can do")) { permissions() }
                         step(2, Text("Add mm2t to \(title(client))")) { addition(client, state: state) }
                         step(3, Text("Check that it works"), detail: hint(client)) { verification(client, state: state, grant: grant) }
                     }
-                    .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 24)
+                    .padding(.horizontal, 24).padding(.bottom, 20)
                 }
             }
         }
@@ -602,7 +607,7 @@ private struct MCPIntegrations: View {
         HStack(alignment: .top, spacing: 14) {
             Text(verbatim: "\(number)").font(Typo.captionStrong).monospacedDigit()
                 .frame(width: 26, height: 26).background(Palette.tonal, in: Circle())
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     heading.font(Typo.heading)
                     if let detail {
@@ -622,46 +627,41 @@ private struct MCPIntegrations: View {
         model.recordingOnly ? .recording : model.readOnly ? .readOnly : .full
     }
 
-    /// The access a new connection asks for.
     @ViewBuilder private func permissions() -> some View {
         Segmented(options: AccessLevel.allCases, selection: Binding(get: { accessLevel }, set: { level in
             model.recordingOnly = level == .recording
             model.readOnly = level == .readOnly
         }), title: \.title).fixedSize().disabled(busy)
-        if accessLevel == .full && model.folderID == nil {
-            Toggle("Allow this agent to receive private Mbot requests and meeting context", isOn: Binding(get: { model.allowPrivateRequests }, set: { model.allowPrivateRequests = $0 })).disabled(busy)
-            Toggle("Continuous reading", isOn: Binding(get: { model.allowContinuous }, set: { model.allowContinuous = $0 })).disabled(busy)
-        }
-        let permissions = model.selectedPermissions
-        chips((permissions == [.record] ? [] : ["meetings:read"]) + permissions.map(\.rawValue), folderIds: nil, recordsHere: true)
+        accessSummary(accessLevel)
     }
 
-    /// What the assistant may do, one chip per ability.
-    private func chips(_ scopes: [String], folderIds: [UUID]?, recordsHere: Bool) -> some View {
-        let granted = Set(scopes)
-        return FlowLayout(spacing: 6) {
-            ForEach(Ability.allCases.filter { $0.isGranted(by: granted) }, id: \.self) { ability in
-                chip(ability == .record && !recordsHere ? Text("Control recording") : ability.title)
-            }
-            ForEach(folders.filter { folderIds?.contains($0.id) == true }) { folder in
-                chip(Text(verbatim: folder.name), icon: "folder")
+    private func accessSummary(_ level: AccessLevel) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch level {
+            case .full:
+                if model.folderID != nil {
+                    capability("file-text", Text("Read and edit meetings in the selected folder."))
+                } else {
+                    capability("file-text", Text("Read and edit meetings, rooms, and calendars."))
+                    capability("microphone", Text("Control recording on this Mac."))
+                    capability("messages", Text("Send Mbot to meetings and post in meeting chat."))
+                    capability("shield-check", Text("Continuously read speech and receive private Mbot requests with meeting context."))
+                }
+            case .readOnly:
+                capability("file-text", Text("Search and read meetings without making changes."))
+            case .recording:
+                capability("microphone", Text("Start, stop, and check recording on this Mac without reading transcripts."))
             }
         }
-        .motion(Motion.reveal, value: scopes)
+        .font(Typo.body)
+        .foregroundStyle(Palette.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func chip(_ label: Text, icon: String = "check", on: Bool = true) -> some View {
-        HStack(spacing: 5) {
-            Icon(icon, size: 13)
-            label.font(Typo.caption)
-        }
-        .foregroundStyle(on ? Palette.text : Palette.secondary)
-        .padding(.horizontal, 10).frame(height: 28)
-        .background(on ? Palette.tonal : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-        .overlay {
-            if !on {
-                RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(Palette.tonal, lineWidth: 1.5)
-            }
+    private func capability(_ icon: String, _ label: Text) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Icon(icon, size: 16).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+            label
         }
     }
 
@@ -691,7 +691,7 @@ private struct MCPIntegrations: View {
             if state != .connected { addButton(client, state: state) }
             if state != .connected {
                 Text(client.configFile == nil ? "Or copy the command" : "Or copy the configuration")
-                    .font(Typo.body).foregroundStyle(Palette.secondary).padding(.top, 4)
+                    .font(Typo.body).foregroundStyle(Palette.secondary)
             }
             codeBox(lastCommand, target: .command) { configure(client, direct: false, as: .command) }
         }
@@ -956,7 +956,7 @@ private enum AccessLevel: CaseIterable {
     }
 }
 
-/// The abilities a grant's scopes give, in the order the chips show them.
+/// Show the actual granted scopes, including older connections with limited access.
 private enum Ability: CaseIterable {
     case read, edit, record, dispatch, speak, rooms, calendar, continuous, privateRequests
 
