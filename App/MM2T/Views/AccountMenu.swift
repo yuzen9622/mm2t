@@ -5,7 +5,6 @@ struct AccountMenuButton: View {
     let app: AppController
     @Environment(\.openURL) private var openURL
     @State private var open = false
-    @State private var hovering = false
 
     var body: some View {
         let account = app.collabAccount
@@ -19,32 +18,28 @@ struct AccountMenuButton: View {
                 open.toggle()
             }
         } label: {
-            HStack(spacing: 8) {
-                if let user {
+            SidebarFooterLabel(isSelected: open) {
+                if user != nil {
                     AccountAvatar(photo: account?.avatar, size: 28)
+                } else {
+                    Icon("settings", size: 18).foregroundStyle(Palette.secondary)
+                }
+            } content: {
+                if let user {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: user.name).font(Typo.bodyStrong).lineLimit(1)
+                        Text(verbatim: user.name).lineLimit(1)
                         Text(verbatim: usesPlan ? (account?.planAndQuotaLabel ?? user.email) : user.email)
                             .font(Typo.caption).foregroundStyle(Palette.secondary).lineLimit(1)
                     }
+                    Spacer(minLength: 0)
+                    Icon("selector", size: 14).foregroundStyle(Palette.secondary)
                 } else {
-                    Icon("settings", size: 18)
-                        .foregroundStyle(Palette.secondary).frame(width: 28)
-                    Text("Settings").font(Typo.bodyStrong)
+                    Text("Settings")
                 }
-                Spacer(minLength: 0)
-                if user != nil { Icon("selector", size: 14).foregroundStyle(Palette.secondary) }
             }
-            .foregroundStyle(Palette.text)
-            .padding(.horizontal, 8)
-            .frame(height: 44)
-            .background(open ? Palette.selected : hovering ? Palette.hover : .clear,
-                        in: RoundedRectangle(cornerRadius: Radius.control))
-            .contentShape(Rectangle())
+            .background(open ? Palette.selected : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
         }
         .buttonStyle(Pressable())
-        .onHover { hovering = $0 }
-        .motion(Motion.touch, value: hovering)
         .motion(Motion.select, value: open)
         .accessibilityLabel(user != nil ? Text("Account and settings") : Text("Settings"))
         .popover(isPresented: $open, arrowEdge: .top) {
