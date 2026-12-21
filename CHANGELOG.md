@@ -9,6 +9,7 @@
 ### Added
 
 - 建立 `windows/` 目錄骨架，列出 Windows 版的模組分工與技術規劃。目前尚無可建置的 Windows 專案。
+- 新增 Windows 版移植規格，說明 Mac 與 Windows 的私人配對同步設計，列出功能、隱私與品質的驗收條件，並附上 macOS 原始碼與測試索引。
 
 ### Changed
 
