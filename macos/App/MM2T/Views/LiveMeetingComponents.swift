@@ -5,17 +5,22 @@ import SwiftUI
 struct LiveBubbleList: View {
     let bubbles: [LiveTranscript.Bubble]
     let width: CGFloat
+    let transcript: LiveTranscript
+    let people: [PersonRow]
     @State private var now = Date.now
 
     var body: some View {
         let rows = bubbles
+        let speakers = transcript.numberedSpeakers
         let deadline = rows.compactMap { $0.speaker == nil ? $0.recognitionDeadline : nil }.filter { $0 > now }.min()
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 let above = index > 0 && row.sameSpeaker(as: rows[index - 1]) && row.isUnidentified(at: now) == rows[index - 1].isUnidentified(at: now)
                 let below = index + 1 < rows.count && row.sameSpeaker(as: rows[index + 1]) && row.isUnidentified(at: now) == rows[index + 1].isUnidentified(at: now)
+                let options = LiveSpeakerOptions(transcript: transcript, row: row, speakers: speakers, people: people)
                 LiveBubble(speaker: row.speaker, unidentified: row.isUnidentified(at: now), speakerNumber: row.speakerNumber, appearance: row.appearance, text: row.text,
-                           translation: row.translation, width: width, joinsAbove: above, joinsBelow: below)
+                           translation: row.translation, width: width, joinsAbove: above, joinsBelow: below, options: options)
+                    .contextMenu { options }
                     .padding(.top, index == 0 ? 0 : (above ? 2 : 14))
             }
         }
@@ -24,6 +29,35 @@ struct LiveBubbleList: View {
             do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) } catch { return }
             now = .now
         }
+    }
+}
+
+struct LiveSpeakerOptions: View {
+    let transcript: LiveTranscript
+    let row: LiveTranscript.Bubble
+    let speakers: [LiveTranscript.SpeakerChoice]
+    let people: [PersonRow]
+
+    var body: some View {
+        Text("This live bubble only").foregroundStyle(.secondary)
+        Button("Me") {
+            transcript.setSpeaker(people.first(where: { $0.appearance.isUser }).map(LiveTranscript.SpeakerChoice.person) ?? .me, for: row)
+        }
+        ForEach(speakers, id: \.number) { choice in
+            if let number = choice.number {
+                Button(String(localized: "Speaker") + " " + String(number)) { transcript.setSpeaker(choice, for: row) }
+            }
+        }
+        Button("New Speaker") { transcript.setSpeaker(transcript.newSpeaker(), for: row) }
+        if people.contains(where: { !$0.appearance.isUser }) {
+            Divider()
+            ForEach(people.filter { !$0.appearance.isUser }) { person in
+                Button(person.name) { transcript.setSpeaker(.person(person), for: row) }
+            }
+        }
+        Divider()
+        Button("Restore Automatic Speaker") { transcript.setSpeaker(nil, for: row) }
+            .disabled(!row.manuallyAssigned)
     }
 }
 
@@ -39,6 +73,7 @@ struct LiveBubble: View {
     let width: CGFloat
     let joinsAbove: Bool
     let joinsBelow: Bool
+    var options: LiveSpeakerOptions? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mine: Bool { speaker == .me }
@@ -48,7 +83,7 @@ struct LiveBubble: View {
         case .me: String(localized: "Me")
         case .person(let name): name
         case .unnamed: String(localized: "Speaker") + (speakerNumber.map { " \($0)" } ?? "")
-        case nil: unidentified ? String(localized: "Unidentified speaker") : String(localized: "Recognizing…")
+        case nil: String(localized: "Speaker")
         }
     }
 
@@ -79,9 +114,23 @@ struct LiveBubble: View {
                     .modifier(RecognitionPulse(active: recognizing && !reduceMotion))
             }
         } header: {
-            Text(verbatim: name)
-                .modifier(RecognitionPulse(active: recognizing && !reduceMotion))
-                .id(name)
+            if let options {
+                Menu {
+                    options
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(verbatim: name)
+                        Image(systemName: options.row.manuallyAssigned ? "pencil" : "chevron.down")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .frame(minHeight: 20).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .fixedSize()
+                .help("Change speaker for this live bubble")
+            } else {
+                Text(verbatim: name)
+            }
         } content: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(verbatim: text).italic(recognizing)
@@ -98,8 +147,9 @@ struct LiveBubble: View {
             EmptyView()
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: mine)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [name, text, translation].compactMap { $0 }.joined(separator: "\n")))
+        .accessibilityElement(children: options == nil ? .ignore : .contain)
+        .accessibilityLabel(Text(verbatim: options == nil
+            ? [name, text, translation].compactMap { $0 }.joined(separator: "\n") : name))
     }
 }
 

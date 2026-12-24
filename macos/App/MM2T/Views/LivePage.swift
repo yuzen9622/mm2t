@@ -169,7 +169,7 @@ struct LivePage: View {
         case .listening, .unavailable:
             GeometryReader { geometry in
                 let recognizing = !remoteCaptions && transcript.status == .listening
-                let bubbles = transcript.conversationBubbles(from: captions, recognizing: recognizing)
+                let bubbles = transcript.displayBubbles(from: captions, recognizing: recognizing)
                 if bubbles.isEmpty {
                     VStack(spacing: 10) {
                         Icon("messages", size: 28)
@@ -186,11 +186,13 @@ struct LivePage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     FadingScrollView(ground: Palette.window) {
-                        LiveBubbleList(bubbles: bubbles, width: geometry.size.width)
+                        LiveBubbleList(bubbles: bubbles, width: geometry.size.width,
+                                       transcript: transcript, people: app.people.rows)
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .frame(minHeight: geometry.size.height, alignment: .topLeading)
                         .background(FollowScrollObserver(follow: $follow))
                     }
+                    .task { await app.people.reload() }
                     .overlay(alignment: .bottom) {
                         if !follow.follows {
                             PillButton("Jump to Live", icon: "chevron-right") { follow.sent() }

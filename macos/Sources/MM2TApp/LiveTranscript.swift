@@ -154,6 +154,55 @@ public final class LiveTranscript {
         }
     }
 
+    public struct SpeakerChoice: Equatable, Sendable {
+        public let speaker: LiveTranscriptLine.Speaker
+        public let appearance: SpeakerAppearance
+        public let number: Int?
+
+        public static let me = SpeakerChoice(speaker: .me, appearance: .me, number: nil)
+
+        public static func person(_ row: PersonRow) -> Self {
+            Self(speaker: row.appearance.isUser ? .me : .person(row.name), appearance: row.appearance, number: nil)
+        }
+    }
+
+    // A visible paragraph can contain several independently revised caption IDs.
+    // Keep overrides local to the selected pieces, never to the provider's speaker.
+    fileprivate struct Piece: Equatable {
+        let id: Bubble.ID
+        let recording: UUID
+        let source: String?
+        let start: TimeInterval?
+        let text: String
+    }
+
+    private struct Correction {
+        let piece: Piece
+        let choice: SpeakerChoice
+    }
+
+    @ObservationIgnored private var recording = UUID()
+    private var corrections: [Bubble.ID: Correction] = [:]
+
+    public var numberedSpeakers: [SpeakerChoice] {
+        var byNumber: [Int: SpeakerChoice] = [:]
+        for (key, number) in numbers.sorted(by: { $0.key < $1.key }) where byNumber[number] == nil {
+            byNumber[number] = SpeakerChoice(speaker: .unnamed(key), appearance: .init(key: key), number: number)
+        }
+        return byNumber.values.sorted { ($0.number ?? 0) < ($1.number ?? 0) }
+    }
+
+    public func newSpeaker() -> SpeakerChoice {
+        let key = "manual-" + UUID().uuidString
+        return SpeakerChoice(speaker: .unnamed(key), appearance: .init(key: key), number: number(of: key))
+    }
+
+    public func setSpeaker(_ choice: SpeakerChoice?, for bubble: Bubble) {
+        for piece in bubble.pieces where piece.recording == recording {
+            corrections[piece.id] = choice.map { Correction(piece: piece, choice: $0) }
+        }
+    }
+
     public struct Bubble: Equatable, Identifiable {
         public enum ID: Hashable {
             case caption(Int)
@@ -168,19 +217,35 @@ public final class LiveTranscript {
         public fileprivate(set) var translation: String?
 
         public fileprivate(set) var recognitionDeadline: Date?
+        public fileprivate(set) var manuallyAssigned = false
+        fileprivate var pieces: [Piece] = []
 
         public func isUnidentified(at date: Date) -> Bool {
             speaker == nil && recognitionDeadline.map { date >= $0 } == true
         }
 
         public func sameSpeaker(as other: Bubble) -> Bool {
-            guard source == other.source, speaker == other.speaker else { return false }
+            guard source == other.source, speaker == other.speaker,
+                  manuallyAssigned == other.manuallyAssigned else { return false }
             return speaker == .me || appearance?.key == other.appearance?.key
         }
     }
 
-    // Use the same paragraph boundaries before and after attribution. Leave source
-    // lines intact for translation and saving.
+    private func editable(_ input: Bubble, start: TimeInterval? = nil) -> Bubble {
+        var row = input
+        let piece = Piece(id: row.id, recording: recording, source: row.source, start: start, text: row.text)
+        row.pieces = [piece]
+        // A partial ID can be reused by a different phrase. Allow growth only.
+        if let edit = corrections[row.id], edit.piece.source == row.source, edit.piece.start == start,
+           row.text.hasPrefix(edit.piece.text) {
+            row.speaker = edit.choice.speaker
+            row.appearance = edit.choice.appearance
+            row.manuallyAssigned = true
+        }
+        return row
+    }
+
+    // Leave source lines intact for translation and saving.
     private func append(_ bubble: Bubble, to bubbles: inout [Bubble], start: Date, previousEnd: Date?) {
         guard let previousEnd, let last = bubbles.last, last.sameSpeaker(as: bubble),
               start.timeIntervalSince(previousEnd) < LiveCaptions.paragraphGap,
@@ -195,6 +260,7 @@ public final class LiveTranscript {
         }
         let index = bubbles.count - 1
         bubbles[index].text = Self.join(last.text, bubble.text)
+        bubbles[index].pieces.append(contentsOf: bubble.pieces)
         if let translation = bubble.translation { bubbles[index].translation = Self.join(last.translation ?? "", translation) }
     }
 
@@ -202,11 +268,11 @@ public final class LiveTranscript {
 
     // Cloud finals may arrive several seconds after their audio. Keep one
     // display timeline for them and their partial, independent of batch ASR.
-    private func timedBubbles(_ captions: LiveCaptions) -> [Bubble]? {
+    private func timedBubbles(_ captions: LiveCaptions, forDisplay: Bool) -> [Bubble]? {
         guard status == .listening, captions.status == .live || captions.status == .reconnecting,
-              captions.segments.allSatisfy({ $0.span != nil }),
+              captions.segments.allSatisfy({ $0.span != nil || !$0.confirmed }),
               captions.partial.isEmpty || !captions.partialSpans.isEmpty,
-              let first = captions.segments.first?.span ?? captions.partialSpans.first else { return nil }
+              let first = captions.segments.lazy.compactMap(\.span).first ?? captions.partialSpans.first else { return nil }
         var rows: [Bubble] = []
         var occurrences: [Int: Int] = [:]
         var previous: Date?
@@ -215,26 +281,34 @@ public final class LiveTranscript {
                 guard let start = wallClock(ofRecordingSecond: line.start) else { continue }
                 let occurrence = occurrences[line.id, default: 0]
                 occurrences[line.id] = occurrence + 1
-                append(Bubble(id: .recording(line.id, occurrence), speaker: line.speaker, appearance: line.appearance, text: line.text,
-                              translation: captions.lineTranslations[line.text]), to: &rows, start: start, previousEnd: previous)
+                let row = Bubble(id: .recording(line.id, occurrence), speaker: line.speaker, appearance: line.appearance,
+                                 text: line.text, translation: captions.lineTranslations[line.text])
+                append(forDisplay ? editable(row) : row, to: &rows, start: start, previousEnd: previous)
                 previous = wallClock(ofRecordingSecond: line.end)
             }
         }
-        let oldest = captions.segments.first?.id ?? captions.partialID
-        streamIdentities = streamIdentities.filter { $0.key >= oldest }
         let turns = captions.timedTurns
+        // Index once per redraw instead of scanning every turn for each word.
+        var turnIndex: [Int: Int] = [:]
+        turnIndex.reserveCapacity(captions.segments.count)
+        for (index, turn) in turns.enumerated() {
+            for member in turn.members { turnIndex[member] = index }
+        }
+        let visible = Set(turns.map(\.id))
+        streamIdentities = streamIdentities.filter { visible.contains($0.key) }
         var previousTurn: Int?
+        var prefix: CaptionSpan?
         func add(_ span: CaptionSpan, id: Int, translation: String?) {
             guard let start = wallClock(ofRecordingSecond: span.range.start) else { return }
-            let turn = turns.last { $0.id <= id && $0.source == span.speaker }
+            let turn = turnIndex[id].flatMap { turns[$0].source == span.speaker ? turns[$0] : nil }
             let turnID = turn?.id ?? id
             let interval = turn?.range ?? span.range
             // A revised partial may reuse an ID for a different speaker.
-            let cached = streamIdentities[turnID]
+            let cached = turn == nil ? nil : streamIdentities[turnID]
             var owner = cached?.source == span.speaker && (cached?.voice.range.overlap(with: interval) ?? 0) > 0
                 ? cached?.voice : nil
             var candidate: CaptionVoice?
-            for voice in owner == nil ? voices : [] {
+            for voice in owner == nil && turn != nil ? voices : [] {
                 guard voice.range.overlap(with: interval) > 0 else { continue }
                 if let captionID = voice.captionID, captionID != turnID { continue }
                 if voice.sourceKey.hasPrefix("stream-"), voice.sourceKey != span.speaker { continue }
@@ -252,15 +326,33 @@ public final class LiveTranscript {
                 rows[rows.count - 1].text += text
                 return
             }
-            let bubble = Bubble(id: .caption(id), speaker: owner?.speaker, appearance: owner?.appearance,
+            var bubble = Bubble(id: .caption(id), speaker: owner?.speaker, appearance: owner?.appearance,
                                 source: span.speaker, text: text, translation: translation)
-            append(bubble, to: &rows, start: start, previousEnd: previousTurn == turnID ? previous : nil)
+            if forDisplay { bubble = editable(bubble, start: span.range.start) }
+            // Never extend the attributed interval. Only repair the displayed word,
+            // not the assistant context, captions, translation or stored transcript.
+            if forDisplay, let prefix, let last = rows.last, last.speaker == nil,
+               last.text == prefix.text, last.translation == nil, owner != nil,
+               turn?.settled == true, canJoin(prefix, to: span, at: start, previous: previous) {
+                bubble.text = rows.removeLast().text + text
+            }
+            prefix = forDisplay && !span.eligibleForVoiceMatch && span.range.duration == 0
+                && span.speaker != nil && span.sourceRanges.count == 1 && text.count == 1 ? span : nil
+            append(bubble, to: &rows, start: start,
+                   previousEnd: previousTurn == turnID ? previous : nil)
             previousTurn = turnID
             previous = wallClock(ofRecordingSecond: span.range.end)
         }
         for item in captions.segments {
+            let translation = captions.shownTranslation(of: item) ?? captions.lineTranslations[item.text]
             if let span = item.span {
-                add(span, id: item.id, translation: captions.shownTranslation(of: item) ?? captions.lineTranslations[item.text])
+                add(span, id: item.id, translation: translation)
+            } else {
+                let row = Bubble(id: .caption(item.id), speaker: nil, text: item.text, translation: translation)
+                rows.append(forDisplay ? editable(row) : row)
+                prefix = nil
+                previousTurn = nil
+                previous = nil
             }
         }
         for (index, span) in captions.partialSpans.enumerated() {
@@ -269,8 +361,32 @@ public final class LiveTranscript {
         return rows
     }
 
+    private static let conjunctions: Set<String> = [
+        "然後", "然后", "所以", "因為", "因为", "但是", "如果", "而且", "不過", "不过", "雖然", "虽然", "可是",
+    ]
+
+    private func canJoin(_ prefix: CaptionSpan, to next: CaptionSpan, at start: Date, previous: Date?) -> Bool {
+        guard let previous, prefix.speaker == next.speaker, prefix.continuity == next.continuity,
+              next.eligibleForVoiceMatch, next.sourceRanges.count == 1,
+              (0...0.20).contains(next.range.start - prefix.range.start),
+              start.timeIntervalSince(previous) <= 0.20,
+              Self.conjunctions.contains(prefix.text + next.text.prefix(1)),
+              !pauses.contains(where: { $0.start >= previous && $0.start <= start }) else { return false }
+        // A provider may reuse its speaker label for the next person.
+        let gap = TimeRange(start: prefix.range.start, end: next.range.start)
+        return !voices.contains { $0.range.overlap(with: gap) > 0 }
+    }
+
     public func conversationBubbles(from captions: LiveCaptions, recognizing: Bool) -> [Bubble] {
-        if let timed = timedBubbles(captions) { return numbered(timed) }
+        bubbles(from: captions, recognizing: recognizing, forDisplay: false)
+    }
+
+    public func displayBubbles(from captions: LiveCaptions, recognizing: Bool) -> [Bubble] {
+        bubbles(from: captions, recognizing: recognizing, forDisplay: true)
+    }
+
+    private func bubbles(from captions: LiveCaptions, recognizing: Bool, forDisplay: Bool) -> [Bubble] {
+        if let timed = timedBubbles(captions, forDisplay: forDisplay) { return numbered(timed) }
         var bubbles: [Bubble] = []
         var previousEnd: Date?
         var occurrences: [Int: Int] = [:]
@@ -282,15 +398,17 @@ public final class LiveTranscript {
             let bubble = Bubble(id: .recording(line.id, occurrence), speaker: index < lines.count ? line.speaker : nil,
                                 appearance: line.appearance, text: line.text,
                                 translation: captions.lineTranslations[line.text])
-            append(bubble, to: &bubbles, start: start, previousEnd: previousEnd)
+            append(forDisplay ? editable(bubble) : bubble, to: &bubbles, start: start, previousEnd: previousEnd)
             previousEnd = wallClock(ofRecordingSecond: line.end)
         }
-        var pending = pendingBubbles(from: captions, includePartial: recognizing)
+        var pending = pendingBubbles(from: captions, includePartial: recognizing, forDisplay: forDisplay)
         if !recognizing {
             for index in pending.indices where pending[index].speaker == nil { pending[index].speaker = .unnamed("caption") }
             let tail = pendingPartial(from: captions)
             if !tail.isEmpty {
-                pending.append(Bubble(id: .caption(captions.partialID), speaker: .unnamed("caption"), text: tail, translation: tail == captions.partial ? captions.partialTranslation : nil))
+                let row = Bubble(id: .caption(captions.partialID), speaker: .unnamed("caption"), text: tail,
+                                 translation: tail == captions.partial ? captions.partialTranslation : nil)
+                pending.append(forDisplay ? editable(row) : row)
             }
         }
         // The batch boundary alone must not split one positively identified sentence.
@@ -359,18 +477,22 @@ public final class LiveTranscript {
         return match
     }
 
-    func pendingBubbles(from captions: LiveCaptions, includePartial: Bool = true) -> [Bubble] {
+    func pendingBubbles(from captions: LiveCaptions, includePartial: Bool = true, forDisplay: Bool = false) -> [Bubble] {
         var bubbles: [Bubble] = []
         var previousEnd: Date?
         func add(_ id: Int, _ text: String, _ translation: String?, _ start: Date, _ end: Date) {
-            let turn = voice(id: id, start: start, end: end, previousEnd: previousEnd)
+            let item = captions.segments.first { $0.id == id }
+            // Never substitute the receipt clock for a stream with word timestamps.
+            let blocked = item?.confirmed == false || item?.span != nil
+                || (id == captions.partialID && captions.partialUsesWordClock)
+            let turn = blocked ? nil : voice(id: id, start: start, end: end, previousEnd: previousEnd)
             let bubble = Bubble(id: .caption(id), speaker: turn?.speaker, appearance: turn?.appearance, text: text, translation: translation)
-            append(bubble, to: &bubbles, start: start, previousEnd: previousEnd)
+            append(forDisplay ? editable(bubble) : bubble, to: &bubbles, start: start, previousEnd: previousEnd)
             previousEnd = end
         }
         let items = pendingCaptions(from: captions)
-        let oldest = items.first?.id ?? captions.partialID
-        captionOwners = captionOwners.filter { $0.key >= oldest }
+        let visible = Set(items.map(\.id) + [captions.partialID])
+        captionOwners = captionOwners.filter { visible.contains($0.key) }
         for item in items {
             add(item.id, item.line.text, item.translation ?? captions.lineTranslations[item.line.text], item.started, item.ended)
         }
@@ -664,6 +786,8 @@ public final class LiveTranscript {
         captionOwners = [:]
         microphonePhrases = []
         attributedThrough = 0
+        recording = UUID()
+        corrections = [:]
         numbers = [:]
         streamIdentities = [:]
         shownUntil = 0

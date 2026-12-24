@@ -561,16 +561,8 @@
         }
       }
     },
-    "Unidentified speaker" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未辨識講者"
-          }
-        }
-      }
-    },
+    "This live bubble only" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "只更正這則即時字幕"}}}},
+    "New Speaker" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "新增講者"}}}},
     "AI Assistant" : {
       "localizations" : {
         "zh-Hant" : {
@@ -711,16 +703,8 @@
         }
       }
     },
-    "Recognizing…" : {
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辨識中…"
-          }
-        }
-      }
-    },
+    "Restore Automatic Speaker" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "恢復自動判定"}}}},
+    "Change speaker for this live bubble" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "更正這則即時字幕的講者"}}}},
     "Speaker" : {
       "localizations" : {
         "zh-Hant" : {
