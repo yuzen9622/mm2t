@@ -20,7 +20,8 @@ public protocol RecordingSession: AnyObject, Sendable {
     func markHighlight() async throws -> Highlight
     func stop() async throws -> Recording
     /// Mono audio for live captions: system audio for online meetings, microphone for in-person meetings.
-    func audioStream() async -> AsyncStream<[Float]>
+    func audioStream() async -> AsyncStream<CaptionAudioChunk>
+    var captionSnapshot: CaptionSourceSnapshot { get async }
 }
 
 public protocol Recorder: Sendable {

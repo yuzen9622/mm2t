@@ -17,8 +17,8 @@ struct MeetingAudioReplay: Recorder {
 private actor ReplaySession: RecordingSession {
     nonisolated let events: AsyncStream<RecorderEvent>
     private let eventWriter: AsyncStream<RecorderEvent>.Continuation
-    private let stream: AsyncStream<[Float]>
-    private let audio: AsyncStream<[Float]>.Continuation
+    private let stream: AsyncStream<CaptionAudioChunk>
+    private let audio: AsyncStream<CaptionAudioChunk>.Continuation
     private let configuration: RecorderConfiguration
     private let root: URL
     private var manifest: RecordingManifest
@@ -59,7 +59,8 @@ private actor ReplaySession: RecordingSession {
     func pause() { paused = true }
     func resume() { paused = false }
     func markHighlight() -> Highlight { Highlight(time: elapsed) }
-    func audioStream() -> AsyncStream<[Float]> { stream }
+    var captionSnapshot: CaptionSourceSnapshot { .init(end: frames) }
+    func audioStream() -> AsyncStream<CaptionAudioChunk> { stream }
     func startReplay() {
         if replay == nil { replay = Task { await play() } }
     }
@@ -87,7 +88,7 @@ private actor ReplaySession: RecordingSession {
                         tracks.append(pcm)
                     }
                 }
-                audio.yield(CaptionAudio.mix(tracks[0][...], tracks[1][...]))
+                audio.yield(.init(start: frames, samples: CaptionAudio.mix(tracks[0][...], tracks[1][...])))
                 frames += count
                 if frames % 16_000 == 0 { try flush() }
                 eventWriter.yield(.levels(TrackLevels(me: levels[0], remote: levels[1])))

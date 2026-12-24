@@ -99,6 +99,7 @@ final class LiveTranslation {
         guard !isStopped, let captions,
               let text = PartialTranslationPolicy.stablePart(of: captions.partial, lastSent: partialSent),
               let route = route(of: text) else { return }
+        let revision = captions.partialRevision
         let id = captions.partialID
         partialSent = text
         partialSentAt = now()
@@ -107,7 +108,7 @@ final class LiveTranslation {
             let result = await self?.translated(text, along: route)
             guard let self else { return }
             self.partialInFlight = false
-            if let result { self.captions?.attachPartial(result, for: id) }
+            if let result, self.captions?.partialRevision == revision { self.captions?.attachPartial(result, for: id) }
             // Words that settled while this one was out get their turn.
             self.partialChanged()
         }

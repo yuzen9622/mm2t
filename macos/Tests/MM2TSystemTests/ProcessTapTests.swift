@@ -90,7 +90,7 @@ import Testing
         #expect(WAVFormat.isDigitalSilence(recording.remoteTrack))
         var iterator = audio.makeAsyncIterator()
         let chunk = try #require(await iterator.next())
-        #expect(!chunk.isEmpty && chunk.allSatisfy { $0 == 0 })
+        #expect(chunk.start == 0 && !chunk.samples.isEmpty && chunk.samples.allSatisfy { $0 == 0 })
         for await event in recorder.events {
             if case .captureRestarted = event { Issue.record("No device should be restarted: \(event)") }
         }

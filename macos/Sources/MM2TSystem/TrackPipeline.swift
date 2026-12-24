@@ -9,6 +9,8 @@ final class TrackPipeline {
     let writer: WAVWriter
     private(set) var aligner: TrackAligner
     private let resampler: Resampler
+    private var reportPadding = false
+    private(set) var capturePadding = IndexSet()
     private var levels = AudioLevel.Accumulator()
     /// While live captions run: what was written since the last `takeWritten()`, and where it starts in the file.
     private var written: (start: Int, samples: [Float])?
@@ -53,7 +55,8 @@ final class TrackPipeline {
     }
 
     /// Starts or stops keeping a copy of what is written, for `takeWritten()`.
-    func setTapping(_ on: Bool) {
+    func setTapping(_ on: Bool, reportPadding: Bool = true) {
+        self.reportPadding = on && reportPadding
         written = on ? (writer.framesAppended, []) : nil
     }
 
@@ -76,6 +79,9 @@ final class TrackPipeline {
 
     private func appendSilence(frames: Int) {
         guard frames > 0 else { return }
+        if reportPadding {
+            capturePadding.insert(integersIn: writer.framesAppended..<(writer.framesAppended + frames))
+        }
         writer.appendSilence(frames: frames)
         written?.samples.append(contentsOf: repeatElement(0, count: frames))
     }

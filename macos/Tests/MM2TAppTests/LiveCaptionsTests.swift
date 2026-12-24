@@ -112,14 +112,14 @@ import Testing
         let captions: LiveCaptions
         let provider = FakeStreamingSTT()
         let stream: CaptionStream
-        let audio: AsyncStream<[Float]>.Continuation
+        let audio: AsyncStream<CaptionAudioChunk>.Continuation
         let waits = Box<[Duration]>([])
         let gate = Box(Gate<Bool>())
 
         init() async {
             let captions = LiveCaptions()
             self.captions = captions
-            let (audioStream, audio) = AsyncStream.makeStream(of: [Float].self)
+            let (audioStream, audio) = AsyncStream.makeStream(of: CaptionAudioChunk.self)
             self.audio = audio
             let waits = waits
             let gate = gate
@@ -152,9 +152,9 @@ import Testing
     @Test func resumedCaptionsUseRecordingTimeAndExcludePausedSamples() async throws {
         let harness = await Harness()
         #expect(await eventually { harness.captions.status == .live })
-        await harness.stream.feed([Float](repeating: 0.1, count: 20_000))
+        await harness.stream.feed(.init(start: 0, samples: [Float](repeating: 0.1, count: 20_000)))
         await harness.stream.pause()
-        await harness.stream.feed([Float](repeating: 0.1, count: 16_000))
+        await harness.stream.feed(.init(start: 20000, samples: [Float](repeating: 0.1, count: 16_000)))
         await harness.stream.resume()
         #expect(await eventually { harness.provider.requests.get.count == 2 })
         #expect(harness.provider.requests.get.last?.recordingOffsetMs == 1_250)
@@ -176,14 +176,14 @@ import Testing
         let model = ColdModel()
         let chain = StreamingTranscriptionChain([.init(.local, model)])
         let stream = CaptionStream(provider: chain, languageCode: nil, hints: [], captions: LiveCaptions())
-        let (audio, input) = AsyncStream<[Float]>.makeStream()
+        let (audio, input) = AsyncStream<CaptionAudioChunk>.makeStream()
         await stream.start(audio: audio, sampleRate: 100)
         let opening = (0..<1608).map { Float($0) / 1608 }
-        await stream.feed(opening)
+        await stream.feed(.init(start: 0, samples: opening))
         await model.ready.open(true)
         #expect(await eventually { model.session.sent.get.flatMap { $0 } == opening })
         let tail = Array(repeating: Float(-0.25), count: 25)
-        input.yield(tail)
+        input.yield(.init(start: opening.count, samples: tail))
         #expect(await eventually { model.session.sent.get.flatMap { $0 } == opening + tail })
         await stream.stop()
         input.finish()
@@ -192,8 +192,8 @@ import Testing
     @Test func audioLeavesInChunksOfAtMostAQuarterSecond() async throws {
         let harness = await Harness()
         #expect(await eventually { harness.captions.status == .live })
-        harness.audio.yield([Float](repeating: 0.1, count: 800))
-        harness.audio.yield([Float](repeating: 0.1, count: 16_000))
+        harness.audio.yield(.init(start: 0, samples: [Float](repeating: 0.1, count: 800)))
+        harness.audio.yield(.init(start: 800, samples: [Float](repeating: 0.1, count: 16_000)))
         let session = try #require(harness.provider.last)
         // 16,800 samples leave as four quarter-second chunks; the last 50 ms wait for more.
         #expect(await eventually { session.sent.get.map(\.count) == [4_000, 4_000, 4_000, 4_000] })
@@ -212,13 +212,14 @@ import Testing
         #expect(harness.captions.segments.map(\.text) == ["第一句。", "第二"], "the unfinished words are kept as heard")
         #expect(await eventually { harness.waits.get == [.seconds(1)] })
         // Audio from the gap is dropped, not replayed.
-        harness.audio.yield([Float](repeating: 0.1, count: 3_200))
+        await harness.stream.feed(.init(start: 0, samples: [Float](repeating: 0.1, count: 3_200)))
 
         await harness.releaseWait()
         #expect(await eventually { harness.provider.sessions.get.count == 2 && harness.captions.status == .live })
         #expect(harness.provider.requests.get.last?.previousText == "第二")
         #expect(first.sent.get.isEmpty)
         #expect(harness.provider.last?.sent.get.isEmpty == true)
+        #expect(await harness.stream.coverage.missing == IndexSet(integersIn: 0..<3_200))
         harness.provider.last?.say(.final("第三句。"))
         #expect(await eventually { harness.captions.segments.count == 3 })
     }
@@ -393,7 +394,7 @@ import Testing
         #expect(await eventually { first.sentSeconds == 0.25 })
 
         await world.capture.pause()
-        #expect(first.closed.get)
+        #expect(await eventually { first.closed.get })
         await recording.speak()
         try await Task.sleep(for: .milliseconds(20))
         #expect(first.sentSeconds == 0.25)

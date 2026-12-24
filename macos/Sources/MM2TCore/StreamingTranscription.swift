@@ -17,6 +17,12 @@ public struct CaptionSpan: Hashable, Sendable {
     public var text: String
     public var range: TimeRange
     public var speaker: String?
+    /// Recording intervals for this word. A word that straddles a hole stays a single display item.
+    public var sourceRanges: [TimeRange] = []
+    public var eligibleForVoiceMatch = true
+    public var continuity = 0
+    public var originalText: String?
+
 
     public init(text: String, range: TimeRange, speaker: String?) {
         self.text = text

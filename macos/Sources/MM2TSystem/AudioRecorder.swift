@@ -116,7 +116,10 @@ public actor AudioRecorder {
     private var mixesCaptionTracks: Bool { configuration.captureMicrophone && configuration.systemAudio != .off }
     private var captionPipeline: TrackPipeline { configuration.systemAudio == .off ? mic : remote }
 
-    private var liveAudio: (continuation: AsyncStream<[Float]>.Continuation, id: UUID)?
+    private var captionSource = CaptionSourceSnapshot()
+    public var captionSnapshot: CaptionSourceSnapshot { captionSource }
+
+    private var liveAudio: (continuation: AsyncStream<CaptionAudioChunk>.Continuation, id: UUID)?
 
     static let stallTimeout = 2.0
     static let silenceTimeout = 6.0
@@ -236,14 +239,15 @@ public actor AudioRecorder {
     public var state: RecordingTimeline.State { timeline.state }
 
     /// Mono audio from the caption track. A new listener replaces the previous one.
-    public func audioStream() -> AsyncStream<[Float]> {
+    public func audioStream() -> AsyncStream<CaptionAudioChunk> {
         liveAudio?.continuation.finish()
-        let (stream, continuation) = AsyncStream.makeStream(of: [Float].self, bufferingPolicy: .bufferingNewest(100))
+        let (stream, continuation) = AsyncStream.makeStream(of: CaptionAudioChunk.self, bufferingPolicy: .bufferingNewest(100))
         guard timeline.state != .stopped else {
             continuation.finish()
             return stream
         }
-        captionPipeline.setTapping(true)
+        captionSource = CaptionSourceSnapshot(end: captionPipeline.writer.framesAppended)
+        captionPipeline.setTapping(true, reportPadding: configuration.captureMicrophone || configuration.systemAudio != .off)
         if mixesCaptionTracks { mic.setTapping(true) }
         let id = UUID()
         liveAudio = (continuation, id)
@@ -262,16 +266,10 @@ public actor AudioRecorder {
 
     private func publishLiveAudio() {
         guard let liveAudio else { return }
-        if mixesCaptionTracks {
-            let end = min(mic.writer.framesAppended, remote.writer.framesAppended)
-            guard let left = mic.takeWritten(through: end), let right = remote.takeWritten(through: end) else { return }
-            let start = max(left.start, right.start)
-            guard end > start else { return }
-            liveAudio.continuation.yield(CaptionAudio.mix(left.samples.suffix(end - start), right.samples.suffix(end - start)))
-            return
-        }
-        guard let chunk = captionPipeline.takeWritten(), !chunk.samples.isEmpty else { return }
-        liveAudio.continuation.yield(chunk.samples)
+        guard let chunk = CaptionAudio.take(from: captionPipeline, mixing: mixesCaptionTracks ? mic : nil) else { return }
+        if configuration.captureMicrophone { captionSource.microphonePadding = mic.capturePadding }
+        if configuration.systemAudio != .off { captionSource.systemPadding = remote.capturePadding }
+        captionSource.publish(chunk, to: liveAudio.continuation)
     }
 
     /// Recorded seconds so far, paused time excluded; what the capsule's clock shows.
@@ -306,6 +304,7 @@ public actor AudioRecorder {
         drainTask = nil
         mic.drain(timeline)
         remote.drain(timeline)
+        publishLiveAudio()
         let duration = timeline.elapsed(at: now)
         // Alignment tolerates small callback jitter, so a track may already reach past the clock.
         let fileDuration = max(duration, Double(max(mic.writer.framesAppended, remote.writer.framesAppended)) / Double(configuration.sampleRate))
@@ -513,7 +512,32 @@ public actor AudioRecorder {
     }
 }
 
+extension CaptionSourceSnapshot {
+    mutating func publish(_ chunk: CaptionAudioChunk, to sink: AsyncStream<CaptionAudioChunk>.Continuation) {
+        end = chunk.range.upperBound
+        if case .dropped(let old) = sink.yield(chunk) {
+            dropped.insert(integersIn: old.range)
+        }
+    }
+}
+
 public enum CaptionAudio {
+    static func take(from track: TrackPipeline, mixing mic: TrackPipeline?) -> CaptionAudioChunk? {
+        guard let mic else {
+            guard let chunk = track.takeWritten(), !chunk.samples.isEmpty else { return nil }
+            let frames = IndexSet(integersIn: chunk.start..<(chunk.start + chunk.samples.count))
+            return .init(start: chunk.start, samples: chunk.samples, unavailable: track.capturePadding.intersection(frames))
+        }
+        let end = min(mic.writer.framesAppended, track.writer.framesAppended)
+        guard let left = mic.takeWritten(through: end), let right = track.takeWritten(through: end) else { return nil }
+        let start = max(left.start, right.start)
+        guard end > start else { return nil }
+        let samples = mix(left.samples.suffix(end - start), right.samples.suffix(end - start))
+        let frames = IndexSet(integersIn: start..<end)
+        let gaps = mic.capturePadding.intersection(frames).union(track.capturePadding.intersection(frames))
+        return .init(start: start, samples: samples, unavailable: gaps)
+    }
+
     public static func mix(_ mic: ArraySlice<Float>, _ remote: ArraySlice<Float>) -> [Float] {
         zip(mic, remote).map { max(-1, min(1, $0 + $1)) }
     }

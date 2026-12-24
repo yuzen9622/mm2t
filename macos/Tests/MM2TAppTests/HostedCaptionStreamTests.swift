@@ -17,16 +17,17 @@ struct HostedCaptionStreamTests {
         })
         let captions = LiveCaptions()
         let stream = CaptionStream(provider: provider, languageCode: nil, hints: [], captions: captions, sleep: { _ in })
-        let (audio, feed) = AsyncStream<[Float]>.makeStream()
+        let (audio, feed) = AsyncStream<CaptionAudioChunk>.makeStream()
         await stream.start(audio: audio, sampleRate: 16_000)
         #expect(await eventually { captions.status == .live && first.configured.get })
         first.reply(#"{"tokens":[{"text":"第一条","is_final":true}]}"#)
         #expect(await eventually { captions.segments.map(\.text) == ["第一條"] })
+        #expect(captions.segments.first?.confirmed == false)
         first.drop()
         #expect(await eventually { captions.status == .live && second.configured.get })
         second.reply(#"{"tokens":[{"text":"第二条","is_final":true}]}"#)
         #expect(await eventually { captions.segments.map(\.text) == ["第一條", "第二條"] })
-        feed.yield(Array(repeating: 0.1, count: 3_200))
+        feed.yield(.init(start: 0, samples: Array(repeating: 0.1, count: 3_200)))
         #expect(await eventually { second.received.get.count == 6_400 })
         let firstKey = try #require(first.authorization.get)
         let secondKey = try #require(second.authorization.get)
@@ -52,18 +53,19 @@ struct HostedCaptionStreamTests {
         let captions = LiveCaptions()
         let stream = CaptionStream(provider: provider, languageCode: nil, hints: [], captions: captions,
                                    now: { time.get }, sleep: { duration in waits.update { $0.append(duration) } })
-        let (audio, input) = AsyncStream<[Float]>.makeStream()
+        let (audio, input) = AsyncStream<CaptionAudioChunk>.makeStream()
         await stream.start(audio: audio, sampleRate: 100)
         #expect(await eventually { captions.status == .live })
         first.reply(#"{"tokens":[{"text":"partial","is_final":false}]}"#)
         #expect(await eventually { captions.partial == "partial" })
+        #expect(captions.partialUsesWordClock)
         time.update { $0 = $0.advanced(by: .seconds(30)) }
         // Hold the final server acknowledgement while the old socket is already rejecting audio.
         first.holdClose.set(true)
         let session = try #require(provider.first.get)
         let closing = Task { await session.close() }
         #expect(await eventually { first.closing.get })
-        await stream.feed(Array(repeating: 0.25, count: 100))
+        await stream.feed(.init(start: 0, samples: Array(repeating: 0.25, count: 100)))
         first.reply(#"{"finished":true}"#)
         await closing.value
         #expect(await eventually { provider.reopening.get })
@@ -71,11 +73,11 @@ struct HostedCaptionStreamTests {
         #expect(captions.partial == "partial")
         #expect(waits.get.isEmpty)
         let gap = (0..<1451).map { Float($0) / 2000 }
-        await stream.feed(gap)
+        await stream.feed(.init(start: 100, samples: gap))
         await provider.gate.open(true)
         let retained = Array(repeating: Float(0.25), count: 49) + gap
         #expect(await eventually { second.received.get == pcm16(retained) })
-        input.yield(Array(repeating: -0.5, count: 10))
+        input.yield(.init(start: 1551, samples: Array(repeating: -0.5, count: 10)))
         #expect(await eventually { second.received.get == pcm16(retained + Array(repeating: -0.5, count: 10)) })
         #expect(first.received.get.isEmpty)
         await stream.stop()
@@ -96,7 +98,7 @@ struct HostedCaptionStreamTests {
                                        waits.update { $0.append(duration) }
                                        _ = await gate.wait()
                                    })
-        let (audio, input) = AsyncStream<[Float]>.makeStream()
+        let (audio, input) = AsyncStream<CaptionAudioChunk>.makeStream()
         await stream.start(audio: audio, sampleRate: 16_000)
         if !rateLimited {
             #expect(await eventually { captions.status == .live })
@@ -171,7 +173,7 @@ struct HostedCaptionStreamTests {
         }
         let captions = LiveCaptions()
         let stream = CaptionStream(provider: provider, languageCode: nil, hints: [], captions: captions)
-        let (audio, feed) = AsyncStream<[Float]>.makeStream()
+        let (audio, feed) = AsyncStream<CaptionAudioChunk>.makeStream()
         await stream.start(audio: audio, sampleRate: 16_000)
         #expect(await eventually { captions.status == .live && local.last != nil })
         local.last?.say(.final("本機字幕"))

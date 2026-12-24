@@ -507,7 +507,7 @@ actor FakeSession: RecordingSession {
     private(set) var isPaused = false
     private var highlights: [Highlight] = []
     private var clock: TimeInterval = 0
-    private var audio: AsyncStream<[Float]>.Continuation?
+    private var audio: AsyncStream<CaptionAudioChunk>.Continuation?
     private(set) var audioRequests = 0
 
     init(_ configuration: RecorderConfiguration) throws {
@@ -520,15 +520,20 @@ actor FakeSession: RecordingSession {
 
     nonisolated func send(_ event: RecorderEvent) { continuation.yield(event) }
 
-    func audioStream() -> AsyncStream<[Float]> {
+    func audioStream() -> AsyncStream<CaptionAudioChunk> {
         audioRequests += 1
-        let (stream, continuation) = AsyncStream.makeStream(of: [Float].self)
+        let (stream, continuation) = AsyncStream.makeStream(of: CaptionAudioChunk.self)
         audio = continuation
         return stream
     }
 
     /// Plays `seconds` of mixed audio into the caption stream, as the recorder would.
-    func speak(seconds: Double = 0.25) { audio?.yield([Float](repeating: 0.1, count: Int(16_000 * seconds))) }
+    private(set) var captionSnapshot = CaptionSourceSnapshot()
+    func speak(seconds: Double = 0.25, start: Int? = nil) {
+        let chunk = CaptionAudioChunk(start: start ?? captionSnapshot.end, samples: [Float](repeating: 0.1, count: Int(16_000 * seconds)))
+        captionSnapshot.end = max(captionSnapshot.end, chunk.range.upperBound)
+        audio?.yield(chunk)
+    }
 
     var elapsed: TimeInterval { clock }
     func advance(_ seconds: TimeInterval) { clock += seconds }

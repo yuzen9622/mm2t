@@ -35,7 +35,8 @@ public struct CaptionLines: Sendable {
             self = CaptionLines()
             return
         }
-        var laid = baseID.map { base in segments.filter { $0.id >= base } } ?? segments
+        let start = baseID.flatMap { id in segments.firstIndex { $0.id == id } } ?? 0
+        var laid = Array(segments.dropFirst(start))
         let runs = arrivals.update(segments: laid, partial: partial, now: now)
         let full = runs.map(\.text).joined()
         if !full.hasPrefix(consumed) {

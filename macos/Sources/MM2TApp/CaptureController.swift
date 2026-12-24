@@ -161,6 +161,7 @@ public final class CaptureController {
     @ObservationIgnored private let makeCaptions: @MainActor (LiveCaptions, MeetingID) async -> CaptionStream?
     @ObservationIgnored private var closingCollaboration: Task<Void, Never>?
     @ObservationIgnored private var captionStream: CaptionStream?
+    @ObservationIgnored private(set) var lastCaptionCoverage: CaptionCoverage?
     @ObservationIgnored private var captionTask: Task<Void, Never>?
     @ObservationIgnored var suppressPrompt: (DetectedMeeting) -> Bool = { _ in false }
     @ObservationIgnored private var detected: DetectedMeeting?
@@ -466,6 +467,7 @@ public final class CaptureController {
     /// failure only shows in `captions.status`.
     private func startCaptions(_ session: any RecordingSession, sampleRate: Int, meeting: MeetingID) {
         captions.clear()
+        lastCaptionCoverage = nil
         let timer = CaptionTimer()
         captions.timer = timer
         captionTask = Task { [weak self] in
@@ -474,18 +476,26 @@ public final class CaptureController {
             let made = await self.makeCaptions(self.captions, meeting)
             timer.log(made == nil ? "caption_make_returned_nil" : "caption_make_returned_stream")
             guard let stream = made, !Task.isCancelled else { return }
+            let audio = await session.audioStream()
+            guard !Task.isCancelled, self.recordingID == meeting else {
+                await stream.stop()
+                return
+            }
             self.captionStream = stream
-            await stream.start(audio: await session.audioStream(), sampleRate: sampleRate)
+            await stream.start(audio: audio, sampleRate: sampleRate)
             if case .paused = self.state { await stream.pause() }
         }
     }
 
-    private func stopCaptions(savedMeeting: MeetingID? = nil) async {
+    private func stopCaptions(_ session: any RecordingSession, savedMeeting: MeetingID? = nil) async {
         captionTask?.cancel()
         captionTask = nil
         let stream = captionStream
         captionStream = nil
-        await stream?.stop(retainingLeaseFor: savedMeeting)
+        if let stream {
+            await stream.stop(retainingLeaseFor: savedMeeting, snapshot: await session.captionSnapshot)
+            lastCaptionCoverage = await stream.coverage
+        }
         captions.clear()
     }
 
@@ -545,16 +555,17 @@ public final class CaptureController {
         await session.pause()
         state = .paused(target)
         transcript.pause()
-        await captionStream?.pause()
+        await captionStream?.pause(snapshot: await session.captionSnapshot)
     }
 
     public func resume() async {
         guard case .paused(let target) = state, let session else { return }
+        await captionStream?.resume()
+        guard case .paused = state, self.session === session else { return }
         await session.resume()
         meters.remoteSilentWhilePlaying = false
         state = .recording(target)
         transcript.resume()
-        await captionStream?.resume()
     }
 
     public func markHighlight() async {
@@ -620,20 +631,21 @@ public final class CaptureController {
         transcript.clear()
         self.session = nil
         self.recordingID = nil
-        await live?.prepareForMove()
         captionTask?.cancel()
+        await captionStream?.freeze()
+        await live?.prepareForMove()
         let id: MeetingID
         do {
             let recording = try await session.stop()
             id = try await library.create(recording, room: room, id: recordingID).id
             try? FileManager.default.removeItem(at: recording.micTrack.deletingLastPathComponent())
         } catch {
-            await stopCaptions()
+            await stopCaptions(session)
             await live?.discard()
             state = .failed(.saveFailed(String(describing: error)))
             return
         }
-        await stopCaptions(savedMeeting: id)
+        await stopCaptions(session, savedMeeting: id)
         let job = enqueueRecording(id, live)
         lastSavedMeeting = id
         state = .idle

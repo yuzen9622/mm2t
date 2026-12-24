@@ -333,17 +333,25 @@ private actor SonioxConnection: RotatingCaptionSession {
     private func spans(_ tokens: [Response.Token]) -> [CaptionSpan] {
         var spans: [CaptionSpan] = []
         for token in tokens where token.text != "<end>" && token.text != "<fin>" {
-            let start = token.start_ms.map { Double($0) / 1000 } ?? spans.last?.range.end ?? 0
-            let end = max(start, token.end_ms.map { Double($0) / 1000 } ?? start)
-            if let last = spans.last, (last.speaker == token.speaker || token.speaker == nil),
-               start - last.range.end < 1.5 {
-                spans[spans.count - 1].range = TimeRange(start: last.range.start, end: max(last.range.end, end))
+            // Keep token boundaries through time mapping. A network gap can split two
+            // adjacent provider tokens even when their speaker labels agree.
+            if let last = spans.last, token.text.allSatisfy({ $0.isPunctuation || $0.isWhitespace }),
+               token.speaker == nil || token.speaker == last.speaker,
+               token.start_ms == nil || token.start_ms == token.end_ms {
                 spans[spans.count - 1].text += token.text
-            } else {
-                spans.append(CaptionSpan(text: token.text, range: .init(start: start, end: end), speaker: token.speaker))
+                continue
             }
+            let start = token.start_ms ?? -1, end = token.end_ms ?? -1
+            let valid = start >= 0 && end >= start
+            let range = valid ? TimeRange(start: Double(start) / 1000, end: Double(end) / 1000) : TimeRange(start: -1, end: -1)
+            spans.append(CaptionSpan(text: token.text, range: range, speaker: token.speaker))
         }
-        return spans.map { CaptionSpan(text: convert($0.text), range: $0.range, speaker: $0.speaker) }
+        return spans.map {
+            var span = $0
+            span.text = convert($0.text)
+            if span.text != $0.text { span.originalText = $0.text }
+            return span
+        }
     }
 
     private func convert(_ text: String) -> String {
