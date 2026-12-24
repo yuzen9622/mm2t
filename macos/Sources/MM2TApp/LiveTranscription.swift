@@ -57,6 +57,7 @@ public actor LiveTranscriber {
 
     private var showsSpeakers = false
     private var nextBoundaryCheck = 0
+    private var checkedPause: (start: Int, stop: Int, rate: Int)?
     private var trackContext: [Track: String] = [:]
     private var audioContext: [Track: [Int16]] = [:]
     private var cut = 0
@@ -393,30 +394,41 @@ public actor LiveTranscriber {
         let start = cut + (micPreview ? 4 : previews ? 8 : 30) * rate
         let limit = cut + (micPreview || previews ? 12 : 40) * rate
         let stop = min(available, limit)
+        if let previous = checkedPause, final || previous.start != start || previous.rate != rate || stop < previous.stop {
+            checkedPause = nil
+        }
         guard stop >= start + rate / 2 else { return final ? available : nil }
         guard final || stop >= nextBoundaryCheck else { return nil }
         let grid = max(1, rate / 20)
-        let range = start..<stop
+        // Live WAVs grow by appending. At the limit the fallback needs the entire interval.
+        var from = start
+        if stop < limit, let previous = checkedPause {
+            from += QuietCut.resumeOffset(checkedSamples: previous.stop - start, rate: rate)
+        }
+        checkedPause = nil
+        let range = from..<stop
         var mine = try WAVFormat.read(mic, frames: range).samples
-        mine += repeatElement(0, count: range.count - mine.count)
         var theirs = try Self.render(remote, range: range, available: remoteFrames)
+        let complete = mine.count == range.count && theirs.count == range.count
+        mine += repeatElement(0, count: range.count - mine.count)
         theirs += repeatElement(0, count: mine.count - theirs.count)
-        if let pause = QuietCut.firstPause(mic: mine, remote: theirs, rate: rate) { return start + pause }
+        if let pause = QuietCut.firstPause(mic: mine, remote: theirs, rate: rate) { return from + pause }
         if stop < limit {
+            if complete && !final { checkedPause = (start, stop, rate) }
             nextBoundaryCheck = min(limit, stop + rate / 2)
             return final ? available : nil
         }
-        // Include a second of preceding speech to initialize the VAD at the search boundary.
-        let lead = start - rate
-        var micLead = try WAVFormat.read(mic, frames: lead..<start).samples
-        micLead += repeatElement(0, count: start - lead - micLead.count)
-        var remoteLead = try Self.render(remote, range: lead..<start, available: remoteFrames)
-        remoteLead += repeatElement(0, count: micLead.count - remoteLead.count)
-        if whisper?.usesSpeechBoundaries == true, let pause = try await whisper?.pause(mic: micLead + mine, remote: remoteLead + theirs, earliest: rate) {
-            return min(limit, lead + (pause + grid / 2) / grid * grid)
-        }
-        if whisper?.usesSpeechBoundaries != true,
-           let pause = QuietCut.pauseAboveNoiseFloor(mic: mine, remote: theirs, rate: rate) {
+        if let whisper, whisper.usesSpeechBoundaries {
+            // Only this fallback needs a second of preceding speech to initialize the VAD.
+            let lead = start - rate
+            var micLead = try WAVFormat.read(mic, frames: lead..<start).samples
+            micLead += repeatElement(0, count: start - lead - micLead.count)
+            var remoteLead = try Self.render(remote, range: lead..<start, available: remoteFrames)
+            remoteLead += repeatElement(0, count: micLead.count - remoteLead.count)
+            if let pause = try await whisper.pause(mic: micLead + mine, remote: remoteLead + theirs, earliest: rate) {
+                return min(limit, lead + (pause + grid / 2) / grid * grid)
+            }
+        } else if let pause = QuietCut.pauseAboveNoiseFloor(mic: mine, remote: theirs, rate: rate) {
             return start + pause
         }
         // Continuous speech: prefer the lowest-energy 300 ms in the last second.

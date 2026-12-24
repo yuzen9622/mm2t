@@ -24,10 +24,19 @@ public enum QuietCut {
         return bestStart + window / 2
     }
 
+    private static let pauseFrames = 6
+
+    /// The first grid position whose pause window was incomplete in the previous read.
+    /// Keep the grid relative to the original search start, even for unaligned WAV flushes.
+    package static func resumeOffset(checkedSamples: Int, rate: Int) -> Int {
+        let frame = max(1, rate / 20)
+        return max(0, checkedSamples / frame - (pauseFrames - 1)) * frame
+    }
+
     /// First sustained pause shared by both tracks, searched on the echo timeline's 50 ms grid.
     public static func firstPause(mic: [Int16], remote: [Int16], rate: Int) -> Int? {
         let frame = max(1, rate / 20)
-        let window = 6 * frame
+        let window = pauseFrames * frame
         let count = min(mic.count, remote.count)
         guard count >= window else { return nil }
         let threshold = Double(33 * 33 * window)

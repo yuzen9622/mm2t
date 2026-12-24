@@ -69,6 +69,69 @@ private actor ConfigurationSpeakerSession: StreamingDiarizationSession {
 @Suite struct LiveTranscriptionTests {
     static let rate = 1000
 
+    @Test func growingTracksKeepTheFirstSharedPauseAcrossAnUnevenFlush() async throws {
+        let dir = try temporaryDirectory()
+        let mic = try WAVWriter(url: dir.appending(path: "mic.wav"), sampleRate: Self.rate)
+        let remote = try WAVWriter(url: dir.appending(path: "remote.wav"), sampleRate: Self.rate)
+        defer { try? mic.close(); try? remote.close() }
+        let live = LiveTranscriber(mic: mic.url, remote: remote.url, chain: TranscriptionChain([.init(.cloud, PieceSTT())]),
+                                   hints: [], scratch: dir.appending(path: "phrases"))
+        // The last shared 250 ms on the grid is just short of a complete pause.
+        let tone = Self.tone(32)
+        mic.appendPCM(Array(tone.prefix(30_100)))
+        mic.appendSilence(frames: 1_037)
+        remote.appendPCM(Array(tone.prefix(30_350)))
+        remote.appendSilence(frames: 287)
+        try mic.flush()
+        try remote.flush()
+        await live.advance()
+        #expect(await live.transcribedSeconds == 0)
+        remote.appendSilence(frames: 500)
+        try remote.flush()
+        await live.advance()
+        #expect(await live.transcribedSeconds == 30.5)
+    }
+
+    @Test func fallbackAtTheLimitStillSeesAnEarlyDropAboveTheSilenceFloor() async throws {
+        let dir = try temporaryDirectory()
+        let mic = try WAVWriter(url: dir.appending(path: "mic.wav"), sampleRate: Self.rate)
+        let remote = try WAVWriter(url: dir.appending(path: "remote.wav"), sampleRate: Self.rate)
+        defer { try? mic.close(); try? remote.close() }
+        let live = LiveTranscriber(mic: mic.url, remote: remote.url, chain: TranscriptionChain([.init(.local, PieceSTT())]),
+                                   hints: [], scratch: dir.appending(path: "phrases"))
+        var samples = Self.tone(39)
+        for i in 30_600..<31_000 { samples[i] = 100 }
+        mic.appendPCM(samples)
+        remote.appendSilence(frames: samples.count)
+        try mic.flush()
+        try remote.flush()
+        await live.advance()
+        #expect(await live.transcribedSeconds == 0)
+        mic.appendPCM(Self.tone(1))
+        remote.appendSilence(frames: Self.rate)
+        try mic.flush()
+        try remote.flush()
+        await live.advance()
+        #expect(await live.transcribedSeconds == 30.75)
+    }
+
+    @Test func resumedSearchMatchesFullScanAtEveryGridOffset() {
+        for rate in [1_000, 16_000, 44_100, 48_000] {
+            let frame = rate / 20
+            let pause = 14 * frame
+            let samples = [Int16](repeating: 8000, count: pause) + [Int16](repeating: 0, count: 6 * frame)
+            let full = QuietCut.firstPause(mic: samples, remote: samples, rate: rate)
+            #expect(full == pause + 3 * frame)
+            for remainder in 0..<frame {
+                let checked = pause + 5 * frame + remainder
+                let offset = QuietCut.resumeOffset(checkedSamples: checked, rate: rate)
+                #expect(offset == pause)
+            }
+            let tail = Array(samples[QuietCut.resumeOffset(checkedSamples: samples.count - 1, rate: rate)...])
+            #expect(QuietCut.firstPause(mic: tail, remote: tail, rate: rate).map { pause + $0 } == full)
+        }
+    }
+
     @Test func recordingWaitsForBothTracksAndPassesTheSameTrackText() async throws {
         let files = try recording(mic: Self.tone(70, quietEnds: [31, 35]), remote: Self.tone(70, quietEnds: [32, 35]))
         let stt = ContextSTT()
