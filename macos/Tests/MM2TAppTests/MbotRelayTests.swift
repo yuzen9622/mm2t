@@ -18,6 +18,25 @@ import Testing
         }
     }
 
+    @Test func anOverflowInvalidatesOnlyTheAffectedLocalStream() async throws {
+        let provider = FakeStreamingSTT()
+        let socket = URLSession.shared.webSocketTask(with: try #require(URL(string: "wss://localhost")))
+        defer { socket.cancel() }
+        let full = MbotLocalSpeech.Input(socket: socket, stream: "full", provider: provider)
+        let other = MbotLocalSpeech.Input(socket: socket, stream: "other", provider: provider)
+        defer { full.stop(); other.stop() }
+        // Stay on the main actor while the consumer has not started.
+        let data = Data(repeating: 1, count: 6400)
+        let accepted = (0..<34).map { _ in full.send(data, expired: {}) }
+        #expect(accepted == Array(repeating: true, count: 32) + [false, false])
+        let unaffected = other.send(data, expired: {})
+        #expect(unaffected)
+        let status = try JSONEncoder().encode(MbotLocalSpeech.Unavailable(stream: "full"))
+        let fields = try #require(try JSONSerialization.jsonObject(with: status) as? [String: Any])
+        #expect(fields["stream"] as? String == "full")
+        #expect(fields["unavailable"] as? Bool == true)
+    }
+
     @Test func lateCaptionPhotoIsScopedToTheParticipantAndAttendance() throws {
         let rows = #"""
         [

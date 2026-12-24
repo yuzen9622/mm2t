@@ -75,7 +75,14 @@ import Observation
                             if streams[frame.stream] == nil, let provider = self?.provider() {
                                 streams[frame.stream] = Input(socket: socket, stream: frame.stream, provider: provider)
                             }
-                            streams[frame.stream]?.send(frame.pcm) { streams.removeValue(forKey: frame.stream)?.stop() }
+                            let id = frame.stream
+                            if let input = streams[id], !input.send(frame.pcm, expired: {
+                                streams.removeValue(forKey: id)?.stop()
+                            }) {
+                                streams[id] = nil
+                                let data = try JSONEncoder().encode(Unavailable(stream: id))
+                                try await socket.send(.string(String(decoding: data, as: UTF8.self)))
+                            }
                         }
                     } onCancel: { socket.cancel(with: .goingAway, reason: nil) }
                 } catch { try? await Task.sleep(for: .seconds(3)) }
@@ -110,15 +117,26 @@ import Observation
         }
     }
 
+    struct Unavailable: Encodable {
+        let stream: String
+        let unavailable = true
+    }
+
     @MainActor final class Input {
         private let frames = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(32))
         private var job: Task<Void, Never>?
         private var timeout: Task<Void, Never>?
+        private var reader: Task<Void, Error>?
 
         init(socket: URLSessionWebSocketTask, stream: String, provider: any StreamingTranscriptionProvider) {
-            job = Task { [frames] in
+            job = Task { [weak self, frames] in
                 do {
                     let session = try await provider.open(.init(languageCode: nil, hints: ["Mbot"], sampleRate: 16_000))
+                    guard !Task.isCancelled else {
+                        await session.discard()
+                        await provider.stop(retainingLeaseFor: nil)
+                        return
+                    }
                     let reader = Task {
                         for try await event in session.events {
                             let text: String
@@ -133,8 +151,12 @@ import Observation
                             try await socket.send(.string(String(decoding: json, as: UTF8.self)))
                         }
                     }
+                    self?.reader = reader
                     do {
-                        for await data in frames.stream { try await session.send(MbotLocalSpeech.samples(data)) }
+                        for await data in frames.stream {
+                            try Task.checkCancellation()
+                            try await session.send(MbotLocalSpeech.samples(data))
+                        }
                     } catch { reader.cancel() }
                     reader.cancel()
                     await session.discard()
@@ -142,14 +164,24 @@ import Observation
                 await provider.stop(retainingLeaseFor: nil)
             }
         }
-        func send(_ data: Data, expired: @escaping @MainActor () -> Void) {
-            frames.continuation.yield(data)
+        // Dropping even one batch invalidates the activity-to-text association.
+        func send(_ data: Data, expired: @escaping @MainActor () -> Void) -> Bool {
+            guard case .enqueued = frames.continuation.yield(data) else {
+                stop()
+                return false
+            }
             timeout?.cancel()
             timeout = Task {
                 try? await Task.sleep(for: .seconds(4))
                 if !Task.isCancelled { expired() }
             }
+            return true
         }
-        func stop() { timeout?.cancel(); frames.continuation.finish(); job?.cancel() }
+        func stop() {
+            timeout?.cancel()
+            reader?.cancel()
+            job?.cancel()
+            frames.continuation.finish()
+        }
     }
 }
