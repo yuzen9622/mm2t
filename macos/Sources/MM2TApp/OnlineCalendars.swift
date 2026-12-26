@@ -99,7 +99,7 @@ struct OAuthService: Sendable {
         kind: .google,
         authorizeURL: URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!,
         tokenURL: URL(string: "https://oauth2.googleapis.com/token")!,
-        scope: "https://www.googleapis.com/auth/calendar.readonly",
+        scope: "https://www.googleapis.com/auth/calendar.events.readonly",
         redirectHost: "127.0.0.1", extraAuthorizeItems: [], scopeOnTokenRequests: false,
         credential: .googleCalendarRefreshToken)
 
