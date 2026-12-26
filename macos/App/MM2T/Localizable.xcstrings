@@ -9,7 +9,7 @@
     "View Update…" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "查看更新⋯"}}}},
     "Restart to Update" : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "重新啟動以更新"}}}},
     "Read and edit meetings in the selected folder." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取和編輯所選資料夾中的會議"}}}},
-    "Read and edit meetings, rooms, and calendars." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取和編輯會議、協作空間與行事曆"}}}},
+    "Read and edit meetings and rooms, and read calendars." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "讀取和編輯會議與協作空間，並讀取行事曆"}}}},
     "Control recording on this Mac." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "控制這台 Mac 的錄音"}}}},
     "Send Mbot to meetings and post in meeting chat." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "派 Mbot 入會，並在會議聊天室發言"}}}},
     "Continuously read speech and receive private Mbot requests with meeting context." : {"localizations": {"zh-Hant": {"stringUnit": {"state": "translated", "value": "持續讀取發言，接收 Mbot 私人要求與會議脈絡"}}}},

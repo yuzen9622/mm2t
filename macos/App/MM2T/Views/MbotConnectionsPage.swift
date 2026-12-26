@@ -642,7 +642,7 @@ private struct MCPIntegrations: View {
                 if model.folderID != nil {
                     capability("file-text", Text("Read and edit meetings in the selected folder."))
                 } else {
-                    capability("file-text", Text("Read and edit meetings, rooms, and calendars."))
+                    capability("file-text", Text("Read and edit meetings and rooms, and read calendars."))
                     capability("microphone", Text("Control recording on this Mac."))
                     capability("messages", Text("Send Mbot to meetings and post in meeting chat."))
                     capability("shield-check", Text("Continuously read speech and receive private Mbot requests with meeting context."))
