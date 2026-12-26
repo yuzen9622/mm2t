@@ -43,7 +43,7 @@ Debug 和 Release 都會用 Sparkle 檢查正式版的更新。Debug 預設只�
 App 沒有後端，任何放進 App bundle 的 client secret 都能被取出，所以 Google 改用不需要 secret 的 **iOS 類型** OAuth client（Google 官方給 macOS App 的做法），流程是 PKCE S256 + state 驗證。
 
 1. Google Cloud Console → API 和服務 → 憑證 → 建立 OAuth 用戶端 ID，應用程式類型選 **iOS**，軟體包 ID 填 `dev.mm2t.app`。
-2. 確認已啟用 Google Calendar API，OAuth 同意畫面加入 `https://www.googleapis.com/auth/calendar.readonly`。
+2. 確認已啟用 Google Calendar API，OAuth 同意畫面加入 `https://www.googleapis.com/auth/calendar.events.readonly`。
 3. 把用戶端 ID 填進 `App/Config/Info.plist` 的 `MM2TGoogleClientID`，照一般方式建置即可。
 
 回呼網址是用戶端 ID 反轉後的自訂 scheme（例如 `com.googleusercontent.apps.1234-abc:/oauth2redirect`），由 `ASWebAuthenticationSession` 直接交回 App，不需在 Info.plist 註冊 URL type。如果登入顯示 `client_secret_required`，代表填的是「電腦版應用程式」client，請換成 iOS client。
