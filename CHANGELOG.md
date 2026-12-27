@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-27
+
 ### Added
 
 - 即時會議字幕可點選講者名稱，只更正單則字幕氣泡的講者（可選現有講者、新增講者或已登錄人物），也可恢復自動判定；尚未辨識的講者名稱統一顯示為「講者」。
@@ -523,7 +525,8 @@
 - 修正瀏海倒數膠囊在只有轉圈圖示時位置偏移。
 - 修正系統音訊權限預檢的回傳型別（32 位元列舉）。
 
-[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/yuzen9622/mm2t/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/yuzen9622/mm2t/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/yuzen9622/mm2t/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/yuzen9622/mm2t/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/yuzen9622/mm2t/compare/v1.8.3...v1.9.0
