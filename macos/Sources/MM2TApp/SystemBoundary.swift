@@ -209,11 +209,11 @@ public final class LiveProviderCatalog: ProviderCatalog {
     public func captionTranslator(for target: CaptionTarget, engine: CaptionEngine, source: CaptionLanguage?) async -> (any CaptionTranslator)? {
         switch engine {
         case .apple:
-            guard await AppleCaptionTranslator.isInstalled(for: target, source: source) else { return nil }
+            guard await AppleCaptionTranslator.canStart(for: target, source: source) else { return nil }
             return AppleCaptionTranslator()
         case .firefox:
             let needed = translationModels.for(target)
-            return CaptionTarget.all.contains(target) && needed.isDownloaded ? BergamotTranslator(models: needed) : nil
+            return needed.canTranslate(to: target, from: source) ? BergamotTranslator(models: needed) : nil
         case .hyMT2:
             let hy = HyTranslationModels(in: models.directory)
             return CaptionTarget.hyTargets.contains(target) && hy.isDownloaded ? HyCaptionTranslator(models: hy) : nil

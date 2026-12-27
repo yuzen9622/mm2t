@@ -566,6 +566,7 @@ public final class AppController {
     public func setCaptionEngine(_ engine: CaptionEngine) async {
         if engine == .apple, #unavailable(macOS 26) { return }
         var current = settings.settings
+        if current.captionEngine != engine { capture.captions.sourceOverride = nil }
         current.captionEngine = engine
         if let target = current.captionTranslation.target,
            (engine == .firefox && !CaptionTarget.all.contains(target)) || (engine == .hyMT2 && !CaptionTarget.hyTargets.contains(target)) {
@@ -590,7 +591,12 @@ public final class AppController {
         let captions = capture.captions
         guard captions.translationSession == meeting, captions.sourceOverride != source else { return }
         captions.sourceOverride = source
-        await refreshCaptionTranslation(preparingModels: false)
+        let current = settings.settings
+        await captions.configureTranslation(settings: current, catalog: pipelineSetup.catalog) {
+            guard current.captionEngine == .firefox, let target = current.captionTranslation.target,
+                  captions.translationOverride ?? current.translationEnabled else { return }
+            await self.setup.prepareCaptionModel(engine: .firefox, target: target, sources: source.map { [$0] })
+        }
     }
 
     public func appleCaptionModelReady(for target: CaptionTarget, meeting: MeetingID?) async {

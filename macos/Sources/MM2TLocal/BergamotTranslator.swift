@@ -5,11 +5,13 @@ import MM2TCore
 public enum CaptionTranslationError: Error, Equatable, Sendable, CustomStringConvertible {
     /// No model translates this way.
     case unsupported(ModelPair)
+    case missingModel(ModelPair)
     case engine(String)
 
     public var description: String {
         switch self {
         case .unsupported(let pair): "no translation model for \(pair)"
+        case .missingModel(let pair): "missing translation model for \(pair)"
         case .engine(let reason): reason
         }
     }
@@ -18,7 +20,7 @@ public enum CaptionTranslationError: Error, Equatable, Sendable, CustomStringCon
 /// Live caption translation on this Mac with Mozilla's Bergamot engine. Loads each model it is
 /// asked to use on first use and keeps it until `unload()` or until the translator goes, which is
 /// when the recording's captions end. A recording uses one target language, so at most the models
-/// of that language's routes are ever in memory (two when Chinese is pivoted through English).
+/// actually used by that recording are in memory.
 /// Runs on this actor, never on the main thread.
 public actor BergamotTranslator: CaptionTranslator {
     private let models: TranslationModels
@@ -54,9 +56,12 @@ public actor BergamotTranslator: CaptionTranslator {
         if let model = loaded[pair] { return model }
         guard let direction = models.direction(pair) else { throw CaptionTranslationError.unsupported(pair) }
         let paths = models.paths(direction)
+        guard FileManager.default.fileExists(atPath: paths.model.path) else {
+            throw CaptionTranslationError.missingModel(pair)
+        }
         var error: UnsafeMutablePointer<CChar>?
-        // The zh_hant→en shortlist excludes valid continuations of terms such as “single sign-on”.
-        let shortlist = pair == ModelPair("zh_hant", "en") ? nil : paths.shortlist.path
+        // The shortlist loses terms such as “single sign-on” and some names in Chinese.
+        let shortlist = pair.source == "zh_hant" || pair.target == "zh_hant" ? nil : paths.shortlist.path
         guard let handle = mm2t_bergamot_model_create(
             paths.model.path, shortlist, paths.sourceVocabulary.path, paths.targetVocabulary.path, &error) else {
             throw CaptionTranslationError.engine(Self.take(error) ?? "the translation model did not load")

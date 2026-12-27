@@ -77,9 +77,24 @@ public struct TranslationModels: Sendable {
     static let markerName = ".mm2t-translation"
 
     /// Only the directions translating into `target` needs.
-    public func `for`(_ target: CaptionTarget) -> TranslationModels {
-        let pairs = target.modelPairs
+    public func `for`(_ target: CaptionTarget, sources: Set<CaptionLanguage>? = nil) -> TranslationModels {
+        let pairs = sources.map { target.modelPairs(from: $0) } ?? target.modelPairs
         return TranslationModels(directory: directory, directions: directions.filter { pairs.contains($0.pair) })
+    }
+
+    /// Existing installations can still translate the pairs they already have.
+    public func canTranslate(to target: CaptionTarget, from source: CaptionLanguage?) -> Bool {
+        guard CaptionTarget.all.contains(target) else { return false }
+        return (source.map { [$0] } ?? CaptionTarget.all).contains { language in
+            switch target.route(from: language) {
+            case .unsupported: return false
+            case .none, .simplify, .traditionalize: return source != nil
+            case .models(let path):
+                return zip(path, path.dropFirst()).allSatisfy { from, to in
+                    direction(ModelPair(from, to)).map(isInstalled) == true
+                }
+            }
+        }
     }
 
     /// Bytes on the wire for every file, as a download from nothing fetches them.
@@ -192,11 +207,11 @@ public struct TranslationModels: Sendable {
 }
 
 extension TranslationModels {
-    /// Mozilla's Firefox Translations models, the released `base-memory` model of each direction,
+    /// Mozilla's Firefox Translations models
     /// from the registry `https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/db/models.json`
-    /// (generated 2026-11-17). `en-ko` is the one released for Android (Firefox desktop ships an
-    /// older, larger `base` model that scores lower). The registry hashes only each decompressed
-    /// model; every other hash here was computed from the files downloaded on 2026-11-17.
+    /// Original pins from 2026-11-17. Reverse directions added 2026-12-26 use base-memory
+    /// except for ja-en, which uses the desktop base model. File sizes and hashes
+    /// were computed from the downloads and checked against Firefox Remote Settings.
     public static func mozilla(in models: URL) -> TranslationModels {
         let base = "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/"
         func file(_ path: String, _ compressedSize: Int64, _ compressedSHA256: String, _ size: Int64, _ sha256: String) -> PinnedModelFile {
@@ -204,7 +219,61 @@ extension TranslationModels {
             return PinnedModelFile(url: url, name: String(url.lastPathComponent.dropLast(".gz".count)),
                                    compressedSize: compressedSize, compressedSHA256: compressedSHA256, size: size, sha256: sha256)
         }
+        func reverse(_ source: String, model: PinnedModelFile, shortlist: PinnedModelFile, vocabulary: PinnedModelFile) -> TranslationDirection {
+            TranslationDirection(pair: ModelPair(source, "en"), model: model, shortlist: shortlist,
+                                 sourceVocabulary: vocabulary, targetVocabulary: vocabulary)
+        }
         return TranslationModels(directory: models.appending(path: "translation"), directions: [
+            reverse("ja",
+                model: file("ja-en/cjk_icu_base_U4VUAW3STh-bF0Sr-dX69g/exported/model.jaen.intgemm.alphas.bin.gz",
+                     43_084_737, "483c9ad18e85fd0a8ccb15b305daf7929ee939abd606fdb55a4cacfa89a5be1f",
+                     59_504_955, "a9bf800679bba570520e1161d7b4fbfcb957add32ca35812134add85689752ad"),
+                shortlist: file("ja-en/cjk_icu_base_U4VUAW3STh-bF0Sr-dX69g/exported/lex.50.50.jaen.s2t.bin.gz",
+                     4_819_431, "266617374a94add490a115f0594c0df18bbb696c94a056b396ddc53e5393dc7b",
+                     9_346_816, "8f858a72fcbaa476c582577b04d6f5f89d645d2335b0b4a794c2706d4b1f75ff"),
+                vocabulary: file("ja-en/cjk_icu_base_U4VUAW3STh-bF0Sr-dX69g/exported/vocab.jaen.spm.gz",
+                     746_616, "339c8df4205f81e6a192ef2f7d1bbea928c183a2b07878723df895cf23daedac",
+                     1_443_222, "5cb217758bae05877bb3f0c2f612e4e7c1e4cb03c10db11f4a47098d7ae62919")),
+            reverse("ko",
+                model: file("ko-en/cjk_retrain_base-memory_QgYNtG3BTzKBFSV1wl06Pg/exported/model.koen.intgemm.alphas.bin.gz",
+                     32_152_814, "1fa9af76c6a954fce14243d698c02edea38b74b1f3d149ca6a4d7f8f88ba1b92",
+                     43_977_787, "7cb30cbc0a86e242084756445268a2346136771c92b884d9b4ebb077f67d5507"),
+                shortlist: file("ko-en/cjk_retrain_base-memory_QgYNtG3BTzKBFSV1wl06Pg/exported/lex.50.50.koen.s2t.bin.gz",
+                     4_381_854, "92d595d9e7cab334cf4560c4f66d0439bc4b9aeb644852f4eb280ccaf9aed587",
+                     8_617_516, "b26291f063ce216a74239275f0485534a38111203e59d42a2a56ba62d6eeb196"),
+                vocabulary: file("ko-en/cjk_retrain_base-memory_QgYNtG3BTzKBFSV1wl06Pg/exported/vocab.koen.spm.gz",
+                     706_864, "3b17fba7f58bde82f4ebd7ea0f51fa96fc22c8c5c20a4e905e0498f6da0ca46c",
+                     1_410_063, "1c72b740ab793cdc3a8f16913dd6b4e806c77421077dd2d85edeb7be38418598")),
+            reverse("de",
+                model: file("de-en/retrain_hr2_WZOW24i4QJmIib61LeHfwg/exported/model.deen.intgemm.alphas.bin.gz",
+                     22_403_755, "38b245bcfc23f6d61fd98a187436ea1320a38f41896df411b103df3e83f51681",
+                     31_561_787, "3e6f7c2c2425d10824797270b382bee718ff34af2cab9308841c82ca46dc6f20"),
+                shortlist: file("de-en/retrain_hr2_WZOW24i4QJmIib61LeHfwg/exported/lex.50.50.deen.s2t.bin.gz",
+                     2_626_658, "231e9caf62e0e867775d5f4c1f4cfae21e37c70d9bf2bd628fa468aeeb2ba869",
+                     4_945_796, "113b98460468360cca68c042e1cddf49c4e1931cbb975ed04349c9a3bd607010"),
+                vocabulary: file("de-en/retrain_hr2_WZOW24i4QJmIib61LeHfwg/exported/vocab.deen.spm.gz",
+                     413_879, "88dcd7fdbf20dc60837ce837244d0d55b20f7079f2cbd2ba8e63530632028310",
+                     810_073, "69f730becafa48e3bb2c244eab66456877c08959a02f2bd5519b5a3088b62f9c")),
+            reverse("cs",
+                model: file("cs-en/retrain_hr_EwWhUov8TP6D_oolATvbUA/exported/model.csen.intgemm.alphas.bin.gz",
+                     22_830_296, "b3a43eedf9ed1dc250ea44aaea3740c9e032a606eaae0e80ae5702f418b056f3",
+                     31_561_787, "c815273b31074492eaab0ccd78d33d7ac16f94088707ab2492abaedcb9ee0b75"),
+                shortlist: file("cs-en/retrain_hr_EwWhUov8TP6D_oolATvbUA/exported/lex.50.50.csen.s2t.bin.gz",
+                     2_493_702, "ab2d7fdd47fab92bf27b80cdb32d5ec6820f784127e7c0d080ffe8005a6b58cc",
+                     4_990_588, "eba6bd9575251525f1941640ea0b6527a06e72a46421579eafea04d635ee20a8"),
+                vocabulary: file("cs-en/retrain_hr_EwWhUov8TP6D_oolATvbUA/exported/vocab.csen.spm.gz",
+                     412_691, "6c35be6ead9eddbc2c2bda2a059c9cb91690314c15139b347d8e1f79a318f973",
+                     815_154, "ee4b8ce15c8e1237c5f7a2d04741341beb0a5d5c09820f7ec08f13ee2b212755")),
+            reverse("zh",
+                model: file("zh-en/cjk_retrain_base-memory_cNY_yaJCStGwnTeXgW8A5w/exported/model.zhen.intgemm.alphas.bin.gz",
+                     32_726_806, "c430e24baad44b8e4f725458e2454aec8a760faefbd0a4592c80f114b051f692",
+                     43_977_787, "5cd149601802fc8a18124a1c1306144dbbedc058630c4ddb2d53aa76fa9c7c06"),
+                shortlist: file("zh-en/cjk_retrain_base-memory_cNY_yaJCStGwnTeXgW8A5w/exported/lex.50.50.zhen.s2t.bin.gz",
+                     4_822_158, "216b4f87e61c89741114fa36b3cf01fb1e3a32cf0eb97bf1cb2f992951e8691b",
+                     9_219_192, "8524dd4c93ffd7f0ae7be32f77a7c14fea7cdbbebe34ea6ad0ec368d5ddd8b13"),
+                vocabulary: file("zh-en/cjk_retrain_base-memory_cNY_yaJCStGwnTeXgW8A5w/exported/vocab.zhen.spm.gz",
+                     738_862, "244ac04cd4e2126852fc6f697b2aa1e04acad4492c5ec8b37453974f33f88183",
+                     1_359_697, "dff594318ab7d8b7b60b844ab98ebe6b932ae8045fab15235404c787715965b3")),
             TranslationDirection(
                 pair: ModelPair("en", "zh_hant"),
                 model: file("en-zh_hant/zh_hant_llmaat_finetune10M_qe8_f2_aQ8azdOMQOSBVjBDOVDIZQ/exported/model.enzh_hant.intgemm.alphas.bin.gz",

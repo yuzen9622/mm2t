@@ -34,6 +34,16 @@ import Testing
         var texts: [String] { translator.calls.get.map(\.text) }
     }
 
+    @Test func multilingualCaptionsUseTheirOwnSourceInTheSameRecording() async throws {
+        let harness = Harness()
+        let ja = "日本語字幕翻訳です。", ko = "오늘 회의를 시작합니다."
+        harness.translator.answers.set([ja: "這是日文字幕翻譯。", ko: "今天會議開始。"])
+        for text in [ja, "今天開會。", ko] { harness.captions.receive(.final(text)) }
+        #expect(await eventually { harness.translator.calls.get.count == 2 })
+        #expect(harness.translator.calls.get == [.init(text: ja, languages: ["ja", "en", "zh_hant"]),
+                                                 .init(text: ko, languages: ["ko", "en", "zh_hant"])])
+    }
+
     @Test func aSegmentAlreadyInTheTargetLanguageIsNotTranslated() async throws {
         let harness = Harness(target: .traditionalChinese)
         harness.captions.receive(.final("大家好，今天討論預算。"))

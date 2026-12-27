@@ -92,17 +92,29 @@ import Testing
         #expect(throws: Gzip.Invalid.self) { try Gzip.decompress(Data("plain".utf8)) }
     }
 
+    @Test func transcriptModelSelectionUsesOnlyTheRequiredDirections() {
+        let models = TranslationModels.mozilla(in: URL(filePath: "/tmp/none"))
+        let mixed = models.for(.traditionalChinese, sources: [.japanese, .korean, .english, .traditionalChinese])
+        #expect(Set(mixed.directions.map(\.pair)) == [ModelPair("ja", "en"), ModelPair("ko", "en"), ModelPair("en", "zh_hant")])
+        #expect(models.for(.japanese, sources: [.japanese]).directions.isEmpty)
+        #expect(models.for(.traditionalChinese, sources: [.simplifiedChinese]).directions.isEmpty)
+        #expect(models.for(.english, sources: [.japanese]).directions.map(\.pair) == [ModelPair("ja", "en")])
+    }
+
     @Test func thePinnedMozillaModelsCoverEveryTarget() {
         let models = TranslationModels.mozilla(in: URL(filePath: "/tmp/none"))
         for target in CaptionTarget.all {
             let needed = models.for(target)
             #expect(Set(needed.directions.map(\.pair)) == Set(target.modelPairs), "\(target.name)")
         }
-        // Compressed bytes per target, as onboarding and the download line count them.
-        #expect(models.for(.traditionalChinese).downloadBytes == 36_402_857)
-        #expect(models.for(.english).downloadBytes == 37_754_294)
-        #expect(models.for(.japanese).downloadBytes == 36_229_257 + 37_754_294, "its own model and Chinese into English")
-        #expect(models.for(.german).downloadBytes == 25_720_702 + 37_754_294, "one shared vocabulary counted once")
+        // Each source needs one direction into English. Shared vocabularies count once.
+        let inbound = models.directions.filter { $0.pair.target == "en" }
+        #expect(inbound.count == 6)
+        let reverseBytes = inbound.filter { !["zh_hant", "zh"].contains($0.pair.source) }
+            .flatMap(\.files).reduce(Int64(0)) { $0 + $1.compressedSize }
+        #expect(models.for(.traditionalChinese).downloadBytes == 36_402_857 + reverseBytes)
+        #expect(models.for(.simplifiedChinese).downloadBytes == 36_745_493 + reverseBytes)
+        #expect(models.for(.english).downloadBytes == inbound.flatMap(\.files).reduce(Int64(0)) { $0 + $1.compressedSize })
         for file in models.directions.flatMap(\.files) {
             #expect(file.url.host() == "storage.googleapis.com")
             #expect(file.url.path.contains("-prod-translations-data/models/"))
@@ -124,6 +136,39 @@ import Testing
 /// Runs the real engine on the real models when both are present (`MM2T_LOCAL_MODELS` holding a
 /// `translation/` folder in the app's layout), printing each translation and its time.
 @Suite(.serialized) struct RealTranslationTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MM2T_FIREFOX_TEST_MODELS"] != nil))
+    func installsAndTranslatesEveryFirefoxSource() async throws {
+        let root = try #require(ProcessInfo.processInfo.environment["MM2T_FIREFOX_TEST_MODELS"])
+        let models = TranslationModels.mozilla(in: URL(filePath: root))
+        try await models.download()
+        #expect(models.isDownloaded)
+        let examples: [(CaptionLanguage, String)] = [
+            (.japanese, "駅の向こうには公園があると、友達が言った。"),
+            (.japanese, "山の向こうには、どんな町があるんだろう。"),
+            (.korean, "오늘 회의는 오후 세 시에 시작합니다."),
+            (.czech, "Dobrý den, jak se dnes máte?"),
+            (.german, "Guten Morgen, wir besprechen heute den Vertrag."),
+            (.english, "The meeting starts at three."),
+            (.traditionalChinese, "今天下午三點開會。"), (.simplifiedChinese, "今天下午三点开会。")
+        ]
+        for target in CaptionTarget.all {
+            let translator = BergamotTranslator(models: models.for(target))
+            for (source, text) in examples {
+                let detected = try #require(CaptionLanguage.of(text))
+                #expect(detected == source)
+                guard case .models(let path) = target.route(from: detected) else { continue }
+                let result = try await translator.translate(text, through: path)
+                print("Firefox \(path): \(result)")
+                #expect(!result.isEmpty && result != text && !result.contains("�"))
+                if target == .traditionalChinese && (source == .japanese || source == .korean) {
+                    #expect(result.contains { $0.unicodeScalars.contains { $0.properties.isIdeographic } })
+                    #expect(result.range(of: "[ぁ-ヿ가-힣]", options: .regularExpression) == nil)
+                }
+            }
+            await translator.unload()
+        }
+    }
+
     static var models: TranslationModels? {
         guard let root = RealModels.root else { return nil }
         let models = TranslationModels.mozilla(in: root)

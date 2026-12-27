@@ -683,6 +683,16 @@
         }
       }
     },
+    "This translation model doesn’t support the source language. Choose another model or check the source language." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個翻譯模型不支援來源語言。請改用其他模型或確認來源語言。"
+          }
+        }
+      }
+    },
     "Source language" : {
       "localizations" : {
         "zh-Hant" : {

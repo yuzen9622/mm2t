@@ -170,15 +170,16 @@ struct MeetingDetailView: View {
             if translationSheet {
                 ZStack {
                     Color.black.opacity(0.28).onTapGesture { translationSheet = false }
-                    TranscriptTranslationSheet(app: app, replacing: model.meeting?.translation != nil, cancel: { translationSheet = false }, openSettings: {
+                    TranscriptTranslationSheet(app: app, texts: model.presentation?.cleaned?.map(\.text) ?? [],
+                                               replacing: model.meeting?.translation != nil, cancel: { translationSheet = false }, openSettings: {
                         translationSheet = false
                         waitingForTranslationSettings = true
                         MainNavigation.shared.settingsSection = .general
                         MainNavigation.shared.settingsOpen = true
-                    }) { target, engine in
+                    }) { target, engine, source in
                         translationSheet = false
                         Task {
-                            await model.translate(target: target, engine: engine, catalog: app.translationCatalog)
+                            await model.translate(target: target, engine: engine, sourceLanguage: source, catalog: app.translationCatalog)
                             if model.translationError == nil { showsTranslation = true }
                         }
                     }
@@ -365,10 +366,12 @@ struct Banner<Content: View>: View {
 
 private struct TranscriptTranslationSheet: View {
     let app: AppController
+    let texts: [String]
     let replacing: Bool
     let cancel: () -> Void
     let openSettings: () -> Void
-    let start: (CaptionTarget, CaptionEngine) -> Void
+    let start: (CaptionTarget, CaptionEngine, CaptionLanguage?) -> Void
+    @State private var source: CaptionLanguage?
     @State private var targets: [CaptionTarget] = []
     @State private var target: CaptionTarget?
 
@@ -379,6 +382,11 @@ private struct TranscriptTranslationSheet: View {
 
     private var enabled: Bool { app.settings.settings.translationEnabled }
     private var engine: CaptionEngine { app.settings.settings.captionEngine }
+    private var sources: Set<CaptionLanguage> {
+        if let source { return [source] }
+        return Set(texts.flatMap(TranscriptTranslation.passages).compactMap { CaptionLanguage.of($0) })
+    }
+
     private var missingPack: AppleCaptionLanguage? {
         appleLanguages.first { engine == .apple && $0.target == target && !$0.missingSources.isEmpty }
     }
@@ -388,6 +396,12 @@ private struct TranscriptTranslationSheet: View {
             Text(enabled ? LocalizedStringKey("Translate transcript") : "Set up translation model").font(Typo.title)
             if enabled {
                 HStack {
+                    Text("Source language")
+                    Spacer()
+                    CaptionSourcePicker(engine: engine, selection: $source)
+                        .disabled(preparing)
+                }
+                HStack {
                     Text("Target language")
                     Spacer()
                     Dropdown(label: "Target language", options: targets.map {
@@ -396,7 +410,7 @@ private struct TranscriptTranslationSheet: View {
                     .disabled(preparing)
                 }
                 if let missingPack, #available(macOS 26, *) {
-                    AppleModelDownload(language: missingPack) { revision += 1 }.id(missingPack.identifier)
+                    AppleModelDownload(language: missingPack) { revision += 1 }.id([missingPack.identifier] + missingPack.missingSources)
                 }
             }
             if downloadFailed { Text("Couldn't download the translation model.").font(Typo.caption).foregroundStyle(Palette.danger) }
@@ -415,17 +429,23 @@ private struct TranscriptTranslationSheet: View {
         .padding(22).frame(width: 340)
         .background(Palette.window, in: RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
         .shadow(color: Palette.shadow, radius: 24, y: 8)
-        .task(id: enabled ? engine : nil) { await loadTargets() }
-        .task(id: revision) { if revision > 0 { await loadTargets() } }
+        .task(id: LanguageRequest(engine: enabled ? engine : nil, source: source, revision: revision)) { await loadTargets() }
+        .onChange(of: engine) { source = nil }
         .task(id: preparing) {
             guard preparing, enabled, let target else { return }
             let chosen = engine
-            let ready = await app.setup.prepareTranscriptModel(engine: chosen, target: target)
+            let ready = await app.setup.prepareTranscriptModel(engine: chosen, target: target, sources: sources)
             guard !Task.isCancelled else { return }
             preparing = false
             downloadFailed = !ready
-            if ready, enabled, engine == chosen { start(target, chosen) }
+            if ready, enabled, engine == chosen { start(target, chosen, source) }
         }
+    }
+
+    private struct LanguageRequest: Equatable {
+        let engine: CaptionEngine?
+        let source: CaptionLanguage?
+        let revision: Int
     }
 
     private func loadTargets() async {
@@ -437,7 +457,7 @@ private struct TranscriptTranslationSheet: View {
         guard enabled else { return }
         switch engine {
         case .apple:
-            let languages = await AppleCaptionTranslator.languages()
+            let languages = await AppleCaptionTranslator.languages(sources: sources.sorted { $0.code < $1.code })
             guard !Task.isCancelled else { return }
             appleLanguages = languages
             targets = languages.map(\.target)

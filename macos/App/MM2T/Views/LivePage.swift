@@ -131,11 +131,7 @@ struct LivePage: View {
                     ))
                     .toggleStyle(.switch).controlSize(.small).fixedSize()
                     .accessibilityLabel("Live translation")
-                    Dropdown<CaptionLanguage?>(label: "Source language", options: [
-                        DropdownOption(id: nil, title: String(localized: "Automatic")),
-                        DropdownOption(id: CaptionLanguage.traditionalChinese, title: CaptionTarget.traditionalChinese.name),
-                        DropdownOption(id: CaptionLanguage.english, title: CaptionTarget.english.name)
-                    ], selection: Binding(get: { captions.sourceOverride }, set: { source in
+                    CaptionSourcePicker(engine: app.settings.settings.captionEngine, selection: Binding(get: { captions.sourceOverride }, set: { source in
                         Task { await app.setLiveTranslationSource(source, for: meeting) }
                     }))
                     Image(systemName: "arrow.right").foregroundStyle(Palette.secondary).accessibilityHidden(true)

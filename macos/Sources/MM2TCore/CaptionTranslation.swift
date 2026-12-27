@@ -1,28 +1,33 @@
 import Foundation
+import NaturalLanguage
 
-// MARK: Caption translation
+/// Sources and destinations share the same identifiers and engine catalogs.
+public typealias CaptionLanguage = CaptionTarget
 
-/// The two languages live captions are spoken in, as far as translation tells them apart.
-/// Chinese captions are always Traditional (Taiwan).
-public enum CaptionLanguage: String, Codable, Hashable, Sendable, CaseIterable {
-    case traditionalChinese
-    case english
-
-    /// The share of Han characters among a text's letters above which it reads as Chinese.
-    static let hanShare = 0.3
-
-    /// Decides a caption's language from its script: more than 30% Han characters among its
-    /// letters is Chinese, any other text with letters is English. Digits, punctuation and
-    /// spaces are not letters; a text with no letters has no language and is not translated.
-    public static func of(_ text: String) -> CaptionLanguage? {
-        var letters = 0
-        var han = 0
+extension CaptionLanguage {
+    /// Pick the source independently for each passage. Kana and Hangul are more
+    /// informative than the percentage of Han characters in Japanese or Korean.
+    public static func of(_ text: String, override: Self? = nil) -> Self? {
+        var letters = 0, han = 0, kana = 0, hangul = 0
         for scalar in text.unicodeScalars where scalar.properties.isAlphabetic {
+            if let override { return override }
             letters += 1
-            if scalar.properties.isIdeographic { han += 1 }
+            switch scalar.value {
+            case 0x3041...0x309F, 0x30A1...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F: kana += 1
+            case 0x1100...0x11FF, 0x3130...0x318F, 0xAC00...0xD7AF, 0xFFA0...0xFFDC: hangul += 1
+            default: if scalar.properties.isIdeographic { han += 1 }
+            }
         }
         guard letters > 0 else { return nil }
-        return Double(han) / Double(letters) > hanShare ? .traditionalChinese : .english
+        if hangul > kana { return .korean }
+        if kana > 0 { return .japanese }
+        // Preserve Chinese with embedded product names. The speech pipeline
+        // normally emits Traditional Chinese, but imported text can be Simplified.
+        if han * 10 > letters * 3 {
+            return TraditionalChinese.convert(text) == text ? .traditionalChinese : .simplifiedChinese
+        }
+        guard let language = NLLanguageRecognizer.dominantLanguage(for: text) else { return nil }
+        return Self(languageCode: language.rawValue)
     }
 }
 
@@ -55,21 +60,27 @@ public struct CaptionTarget: Hashable, Sendable, Identifiable {
 
     /// How a caption in `source` reaches this language.
     public func route(from source: CaptionLanguage, engine: CaptionEngine = .firefox) -> CaptionRoute {
-        switch source {
-        case .english:
-            return self == .english ? .none : .models(["en", code])
-        case .traditionalChinese:
-            if self == .traditionalChinese { return .none }
-            if self == .simplifiedChinese { return .simplify }
-            // Mozilla translates Chinese only into English, so other languages go through English.
-            return .models(self == .english || engine != .firefox ? ["zh_hant", code] : ["zh_hant", "en", code])
+        if self == source { return .none }
+        if source == .traditionalChinese && self == .simplifiedChinese { return .simplify }
+        if source == .simplifiedChinese && self == .traditionalChinese { return .traditionalize }
+        switch engine {
+        case .firefox:
+            guard Self.all.contains(source), Self.all.contains(self) else { return .unsupported }
+            if source != .english && self != .english { return .models([source.code, "en", code]) }
+        case .hyMT2:
+            guard Self.hyTargets.contains(source), Self.hyTargets.contains(self) else { return .unsupported }
+        case .apple:
+            break // System availability is checked for the actual language pair.
         }
+        return .models([source.code, code])
     }
 
     /// Every model a recording translating into this language may use, as source-target codes.
-    public var modelPairs: [ModelPair] {
+    public var modelPairs: [ModelPair] { modelPairs(from: Set(Self.all)) }
+
+    public func modelPairs(from sources: Set<CaptionLanguage>) -> [ModelPair] {
         var pairs: [ModelPair] = []
-        for source in CaptionLanguage.allCases {
+        for source in Self.all where sources.contains(source) {
             guard case .models(let path) = route(from: source) else { continue }
             for pair in zip(path, path.dropFirst()).map(ModelPair.init) where !pairs.contains(pair) { pairs.append(pair) }
         }
@@ -95,12 +106,13 @@ public enum CaptionRoute: Equatable, Sendable {
     /// It is already in the target language.
     case none
     /// Chinese into Simplified characters: a script conversion, no model.
-    case simplify
+    case simplify, traditionalize
+    case unsupported
     /// Through these languages in turn, one model per step.
     case models([String])
 }
 
-/// Translates one caption on this Mac. Display only: nothing it returns is stored.
+/// Translates a caption or transcript passage on this Mac.
 public protocol CaptionTranslator: Sendable {
     /// Translates `text` from `languages[0]` into the last language, one model per step.
     func translate(_ text: String, through languages: [String]) async throws -> String

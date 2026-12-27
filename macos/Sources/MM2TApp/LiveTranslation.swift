@@ -1,5 +1,6 @@
 import Foundation
 import MM2TCore
+import MM2TLocal
 import OSLog
 
 /// Translates one recording's captions on this Mac as they arrive. Every request, finished segment
@@ -45,10 +46,10 @@ final class LiveTranslation {
     }
 
     /// How the text reaches the target language; nil when it is already there or has no language.
-    private func route(of text: String) -> CaptionRoute? {
-        guard let language = CaptionLanguage.of(text) else { return nil }
-        let route = target.route(from: source ?? language, engine: engine)
-        return route == .none ? nil : route
+    func route(of text: String) -> CaptionRoute? {
+        guard let language = CaptionLanguage.of(text, override: source) else { return nil }
+        let route = target.route(from: language, engine: engine)
+        return route == .none || route == .unsupported ? nil : route
     }
 
     func finished(_ segment: LiveCaptions.Segment) {
@@ -139,14 +140,22 @@ final class LiveTranslation {
     private func translated(_ text: String, along route: CaptionRoute) async -> String? {
         let output: String
         switch route {
-        case .none:
+        case .none, .unsupported:
             return nil
+        case .traditionalize:
+            output = TraditionalChinese.convert(text)
         case .simplify:
             // Simplified Chinese is asked for here and only here.
             output = TraditionalChinese.simplified(text)
         case .models(let languages):
             do {
                 output = try await translator.translate(text, through: languages)
+            } catch CaptionTranslationError.missingModel {
+                if !isStopped { captions?.missingFirefoxModel = true }
+                return nil
+            } catch let missing as AppleCaptionTranslator.MissingPack {
+                if !isStopped { captions?.missingAppleSource = missing.source }
+                return nil
             } catch {
                 if !hasLoggedFailure, !isStopped {
                     hasLoggedFailure = true
@@ -157,7 +166,7 @@ final class LiveTranslation {
         }
         guard !Task.isCancelled, !isStopped else { return nil }
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, !trimmed.contains("�") else { return nil }
         // Only Traditional Chinese output is made Traditional; every other language stays as it came.
         return target == .traditionalChinese ? TraditionalChinese.convert(trimmed) : trimmed
     }

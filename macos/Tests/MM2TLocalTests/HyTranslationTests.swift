@@ -1,4 +1,5 @@
 import Foundation
+import MM2TCore
 import Testing
 @testable import MM2TLocal
 
@@ -8,7 +9,10 @@ import Testing
         let models = HyTranslationModels(in: root)
         #expect(!models.isDownloaded)
         let translator = HyCaptionTranslator(models: models)
-        #expect(try await translator.translate("Already English", through: ["en", "en"]) == "Already English")
+        // The engine validates both language codes before short-circuiting same-language text.
+        for language in CaptionTarget.hyTargets {
+            #expect(try await translator.translate("Example", through: [language.code, language.code]) == "Example")
+        }
         await #expect(throws: (any Error).self) { try await translator.translate("Hello", through: ["en", "ja"]) }
         #expect(!FileManager.default.fileExists(atPath: root.path))
     }

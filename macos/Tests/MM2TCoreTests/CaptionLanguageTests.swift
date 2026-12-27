@@ -2,9 +2,23 @@ import Testing
 @testable import MM2TCore
 
 @Suite struct CaptionLanguageTests {
+    @Test func multilingualSourcesAreDetectedBeforeChoosingTheTranslationModel() {
+        let examples = [
+            ("駅の向こうには公園があると、友達が言った。", "ja"),
+            ("山の向こうには、どんな町があるんだろう。", "ja"),
+            ("日本語字幕翻訳です。", "ja"), ("안녕하세요. 오늘 회의를 시작합니다.", "ko"),
+            ("Guten Morgen, wir besprechen heute den Vertrag.", "de"),
+            ("Dobrý den, jak se dnes máte?", "cs"), ("Nous allons commencer la réunion.", "fr"),
+            ("Tôi muốn đặt phòng.", "vi"), ("明天开始开会。", "zh")
+        ]
+        for (text, code) in examples {
+            #expect(CaptionLanguage.of(text)?.code == code)
+        }
+    }
+
     @Test func chineseTextIsChinese() {
         #expect(CaptionLanguage.of("大家好，今天討論預算。") == .traditionalChinese)
-        #expect(CaptionLanguage.of("简体也是中文") == .traditionalChinese)
+        #expect(CaptionLanguage.of("简体也是中文") == .simplifiedChinese)
     }
 
     @Test func englishTextIsEnglish() {
@@ -75,11 +89,26 @@ import Testing
         }
     }
 
-    @Test func eachTargetNeedsOnlyItsOwnModels() {
-        #expect(CaptionTarget.traditionalChinese.modelPairs == [ModelPair("en", "zh_hant")])
-        #expect(CaptionTarget.english.modelPairs == [ModelPair("zh_hant", "en")])
-        #expect(CaptionTarget.simplifiedChinese.modelPairs == [ModelPair("en", "zh")])
-        #expect(Set(CaptionTarget.korean.modelPairs) == [ModelPair("en", "ko"), ModelPair("zh_hant", "en")])
+    @Test func everyFirefoxSourceHasTheRequiredDirectionsAndNoSelfTranslation() {
+        for target in CaptionTarget.all {
+            let pairs = Set(target.modelPairs)
+            for source in CaptionTarget.all {
+                if source == target {
+                    #expect(target.route(from: source) == .none)
+                } else if source == .traditionalChinese && target == .simplifiedChinese {
+                    #expect(target.route(from: source) == .simplify)
+                } else if source == .simplifiedChinese && target == .traditionalChinese {
+                    #expect(target.route(from: source) == .traditionalize)
+                } else {
+                    let path = source == .english || target == .english
+                        ? [source.code, target.code] : [source.code, "en", target.code]
+                    #expect(target.route(from: source) == .models(path))
+                    for (from, to) in zip(path, path.dropFirst()) { #expect(pairs.contains(ModelPair(from, to))) }
+                }
+            }
+            #expect(pairs.count == target.modelPairs.count)
+            #expect(!pairs.contains(ModelPair(target.code, "en")))
+        }
         #expect(Set(CaptionTarget.all.map(\.id)).count == CaptionTarget.all.count)
         #expect(CaptionTarget.with(id: "japanese") == .japanese)
         #expect(CaptionTarget.with(id: "off") == nil)

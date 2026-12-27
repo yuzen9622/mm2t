@@ -18,6 +18,32 @@ struct TranslationEnableRow: View {
     }
 }
 
+struct CaptionSourcePicker: View {
+    let engine: CaptionEngine
+    @Binding var selection: CaptionLanguage?
+    @State private var appleSources: [CaptionLanguage] = []
+
+    private var options: [DropdownOption<CaptionLanguage?>] {
+        let languages = switch engine {
+        case .firefox: CaptionTarget.all
+        case .hyMT2: CaptionTarget.hyTargets
+        case .apple: appleSources
+        }
+        return [DropdownOption(id: nil, title: String(localized: "Automatic"))] + languages.map {
+            DropdownOption(id: Optional($0), title: $0.name)
+        }
+    }
+
+    var body: some View {
+        Dropdown(label: "Source language", options: options, selection: $selection)
+            .task(id: engine) {
+                guard engine == .apple else { return }
+                let languages = await AppleCaptionTranslator.supportedLanguages()
+                if !Task.isCancelled { appleSources = languages }
+            }
+    }
+}
+
 struct CaptionTranslationRow: View {
     let app: AppController
     var setupMeeting: MeetingID?
@@ -30,16 +56,31 @@ struct CaptionTranslationRow: View {
     private struct CatalogRequest: Equatable {
         let engine: CaptionEngine?
         let revision: Int
+        let source: CaptionLanguage?
     }
 
     private var engine: CaptionEngine { app.settings.settings.captionEngine }
     private var choice: CaptionTranslation { app.settings.settings.captionTranslation }
+    private var appleSource: CaptionLanguage? {
+        guard engine == .apple, let setupMeeting, setupMeeting == app.capture.captions.translationSession else { return nil }
+        return app.capture.captions.sourceOverride ?? app.capture.captions.missingAppleSource
+    }
 
     var body: some View {
         Group {
-            if inlineTarget { targetPicker } else { settingsRows }
+            if inlineTarget {
+                targetPicker
+                if engine == .firefox, let setupMeeting, app.capture.captions.missingFirefoxModel {
+                    Button("Download") { Task { await app.setCaptionTranslation(choice, forRecording: setupMeeting) } }
+                }
+                if let setupMeeting, let appleSource,
+                   appleLanguages?.first(where: { $0.target == choice.target })?.missingSources.isEmpty == false {
+                    Button("Download") { MainNavigation.shared.openTranslationSettings(for: setupMeeting) }
+                        .help(appleSource.name)
+                }
+            } else { settingsRows }
         }
-        .task(id: CatalogRequest(engine: showsTargets ? engine : nil, revision: refresh)) {
+        .task(id: CatalogRequest(engine: showsTargets ? engine : nil, revision: refresh, source: appleSource)) {
             if showsTargets && engine == .apple { await loadAppleLanguages() } else { appleLanguages = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -141,10 +182,10 @@ struct CaptionTranslationRow: View {
     }
 
     private func loadAppleLanguages() async {
-        let languages = await AppleCaptionTranslator.languages()
+        let languages = await AppleCaptionTranslator.languages(sources: appleSource.map { [$0] })
         guard !Task.isCancelled, engine == .apple else { return }
         appleLanguages = languages
-        if !languages.isEmpty, let target = choice.target, !languages.contains(where: { $0.target == target }) {
+        if appleSource == nil, !languages.isEmpty, let target = choice.target, !languages.contains(where: { $0.target == target }) {
             await app.setCaptionTranslation(.off)
         }
     }
@@ -161,7 +202,11 @@ struct CaptionTranslationRow: View {
                 Text("Couldn't download the translation model.").font(Typo.caption).foregroundStyle(Palette.muted)
                 Button("Retry") { Task { await app.setCaptionTranslation(choice, forRecording: setupMeeting) } }
             }
-        case .notDownloaded, .downloaded: EmptyView()
+        case .notDownloaded:
+            if showsTargets, engine == .firefox, choice != .off {
+                Button("Download") { Task { await app.setCaptionTranslation(choice, forRecording: setupMeeting) } }
+            }
+        case .downloaded: EmptyView()
         }
     }
 }

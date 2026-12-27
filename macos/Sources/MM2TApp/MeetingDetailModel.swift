@@ -373,7 +373,7 @@ public final class MeetingDetailModel {
     public private(set) var translationTotal = 0
     public var translationError: String?
 
-    public func translate(target: CaptionTarget, engine: CaptionEngine,
+    public func translate(target: CaptionTarget, engine: CaptionEngine, sourceLanguage: CaptionLanguage? = nil,
                           catalog: any ProviderCatalog) async {
         guard canEditSpeakers, translationProgress == nil, let source = meeting?.outputs.cleaned,
               let rows = presentation?.cleaned, !rows.isEmpty else { return }
@@ -382,7 +382,7 @@ public final class MeetingDetailModel {
         translationError = nil
         defer { translationProgress = nil }
         var results: [Int: String] = [:]
-        var translators: [CaptionLanguage: any CaptionTranslator] = [:]
+        var translator: (any CaptionTranslator)?
         do {
             for index in rows.indices {
                 var outputs: [String] = []
@@ -390,15 +390,20 @@ public final class MeetingDetailModel {
                 guard !passages.isEmpty else { throw CocoaError(.formatting) }
                 for text in passages {
                     var output = text
-                    if let language = CaptionLanguage.of(text) {
+                    if let language = CaptionLanguage.of(text, override: sourceLanguage) {
                         switch target.route(from: language, engine: engine) {
                         case .none: break
+                        case .unsupported:
+                            translationError = String(localized: "This translation model doesn’t support the source language. Choose another model or check the source language.")
+                            return
+                        case .traditionalize: output = TraditionalChinese.convert(text)
                         case .simplify: output = TraditionalChinese.simplified(text)
                         case .models(let path):
-                            if translators[language] == nil {
-                                translators[language] = await catalog.captionTranslator(for: target, engine: engine, source: language)
+                            // The chosen engine holds one model cache for the entire transcript.
+                            if translator == nil {
+                                translator = await catalog.captionTranslator(for: target, engine: engine, source: language)
                             }
-                            guard let translator = translators[language] else {
+                            guard let translator else {
                                 translationError = String(localized: "Download the translation model in Settings first.")
                                 return
                             }
@@ -406,7 +411,7 @@ public final class MeetingDetailModel {
                         }
                     }
                     output = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !output.isEmpty else { throw CocoaError(.formatting) }
+                    guard !output.isEmpty, !output.contains("�") else { throw CocoaError(.formatting) }
                     outputs.append(target == .traditionalChinese ? TraditionalChinese.convert(output) : output)
                 }
                 results[index] = outputs.joined(separator: "\n\n")

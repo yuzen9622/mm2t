@@ -322,8 +322,9 @@ public final class SetupModel {
 
     private struct DownloadKey: Hashable {
         let engine: CaptionEngine
-        // Hy-MT2 has one file for all languages; Firefox installs per target.
+        // Transcript downloads can be a subset of a live target’s models.
         let target: CaptionTarget?
+        var sources: Set<CaptionLanguage>? = nil
     }
     private var downloadKey: DownloadKey? {
         guard settings.settings.translationEnabled else { return nil }
@@ -533,15 +534,20 @@ public final class SetupModel {
         await download(key, installer: installer)
     }
 
-    public func prepareTranscriptModel(engine: CaptionEngine, target: CaptionTarget) async -> Bool {
+    public func prepareTranscriptModel(engine: CaptionEngine, target: CaptionTarget, sources: Set<CaptionLanguage>? = nil) async -> Bool {
         guard settings.settings.translationEnabled else { return false }
-        return await prepareCaptionModel(engine: engine, target: target)
+        return await prepareCaptionModel(engine: engine, target: target, sources: sources)
     }
 
     @discardableResult
-    func prepareCaptionModel(engine: CaptionEngine, target: CaptionTarget) async -> Bool {
+    func prepareCaptionModel(engine: CaptionEngine, target: CaptionTarget, sources: Set<CaptionLanguage>? = nil) async -> Bool {
         if engine == .apple { return true } // Language packs are prepared by the system translation session.
         guard let installer = translationInstaller(engine, target) else { return false }
+        if engine == .firefox, let sources, let models = installer as? TranslationModels {
+            let needed = models.for(target, sources: sources)
+            await download(DownloadKey(engine: engine, target: target, sources: sources), installer: needed)
+            return needed.isDownloaded
+        }
         await download(DownloadKey(engine: engine, target: engine == .hyMT2 ? nil : target), installer: installer)
         return installer.isDownloaded
     }

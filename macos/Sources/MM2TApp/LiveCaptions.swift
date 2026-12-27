@@ -72,7 +72,6 @@ public final class LiveCaptions {
     @ObservationIgnored private(set) var partialRevision = 0
     private(set) var timingConflicts = 0
     @ObservationIgnored private var partialStarted: Date?
-    @ObservationIgnored private var fixedTranslationSource: CaptionLanguage?
     @ObservationIgnored private var translation: LiveTranslation?
     public private(set) var translationRevision = UUID()
     /// Keyed by the actual utterance, since new snapshots can revise a line at the same time.
@@ -89,6 +88,8 @@ public final class LiveCaptions {
     }
 
     public internal(set) var translationSession: MeetingID?
+    public internal(set) var missingFirefoxModel = false
+    public internal(set) var missingAppleSource: CaptionLanguage?
     public internal(set) var sourceOverride: CaptionLanguage?
     @ObservationIgnored var translationOverride: Bool?
     public private(set) var preparingTranslation = false
@@ -354,7 +355,8 @@ public final class LiveCaptions {
         preparingTranslation = false
         translation?.stop()
         translation = nil
-        fixedTranslationSource = nil
+        missingFirefoxModel = false
+        missingAppleSource = nil
         translationTarget = nil
         awaitingTranslation = []
         partialTranslation = nil
@@ -387,7 +389,6 @@ public final class LiveCaptions {
     func translate(with translator: any CaptionTranslator, to target: CaptionTarget, engine: CaptionEngine = .firefox, source: CaptionLanguage? = nil,
                    sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         translation?.stop()
-        fixedTranslationSource = source
         translationTarget = target
         translation = LiveTranslation(captions: self, translator: translator, target: target, engine: engine, source: source, now: now, sleep: sleep)
     }
@@ -397,8 +398,7 @@ public final class LiveCaptions {
 
     /// The text needs translating: translation is on and it is in the other language.
     func needsTranslation(_ text: String) -> Bool {
-        guard let target = translationTarget, let language = CaptionLanguage.of(text) else { return false }
-        return target.route(from: fixedTranslationSource ?? language) != .none
+        translation?.route(of: text) != nil
     }
 
     /// The translation a surface shows for a finished segment: its own, or until that arrives the
