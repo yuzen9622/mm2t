@@ -143,24 +143,27 @@ import Testing
                              responseCache: nil, summaryUpdates: SummaryCheckpointStore(), cleanedCheckpoints: store)
         let current = request(raw + [utterance("u2", "r1", 10, "會議結束")])
         let cleanup = Task { try await tasks.cleanTranscript(current.transcript) }
-        let cleanupStarted = await waitUntil { await generator.cleanupStarted }
+        let cleanupStarted = await waitForStart(generator.cleanupStarted)
         let summary = Task { try await tasks.summarize(current) }
-        let summaryStartedBeforeRelease = await waitUntil { await generator.summaryInput != nil }
+        let summaryStartedBeforeRelease = await waitForStart(generator.summaryStarted)
         await generator.release()
         _ = try await cleanup.value
         let result = try await summary.value
-        #expect(cleanupStarted && summaryStartedBeforeRelease)
+        #expect(cleanupStarted)
+        #expect(summaryStartedBeforeRelease)
         #expect(result.actionItems.first?.due?.dateComponents.minute == 30)
         let input = try #require(await generator.summaryInput)
         #expect(input.contains("10.5") && input.contains("10:30") && input.contains("會議結束"))
     }
 
-    @Test func waitUntilChecksReadinessEvenAfterTheDeadline() async {
-        #expect(await waitUntil(timeout: .zero) { true })
+    @Test func startSignalSurvivesAnExpiredDeadline() async {
+        let started = AsyncStream<Void>.makeStream()
+        started.continuation.yield(())
+        #expect(await waitForStart(started, timeout: .zero))
     }
 
-    @Test func waitUntilTimesOutWhenTheConditionRemainsFalse() async {
-        #expect(await waitUntil(timeout: .zero) { false } == false)
+    @Test func missingStartSignalTimesOut() async {
+        #expect(await waitForStart(AsyncStream<Void>.makeStream(), timeout: .zero) == false)
     }
 
     @Test func cleanupCanStartAfterRelease() async throws {
@@ -169,33 +172,38 @@ import Testing
         await generator.release()
         let result = try await generator.generate(system: LLMPrompts.cleanSystem, input: "", schema: .dict([]))
         #expect(result == #"{"paragraphs":[]}"#)
-        #expect(await generator.cleanupStarted)
+        #expect(await waitForStart(generator.cleanupStarted, timeout: .zero))
     }
 
-    private func waitUntil(timeout: Duration = .seconds(2), _ condition: () async -> Bool) async -> Bool {
-        let end = ContinuousClock.now.advanced(by: timeout)
-        while !(await condition()) {
-            guard ContinuousClock.now < end else { return false }
-            try? await Task.sleep(for: .milliseconds(10))
+    // The generator signals ordering directly. The deadline only guards against a deadlock.
+    private func waitForStart(_ signal: (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation),
+                              timeout: Duration = .seconds(60)) async -> Bool {
+        let watchdog = Task {
+            try await Task.sleep(for: timeout)
+            signal.continuation.finish()
         }
-        return true
+        defer { watchdog.cancel() }
+        var iterator = signal.stream.makeAsyncIterator()
+        return await iterator.next() != nil
     }
 
     private actor GatedCleanup: StructuredGenerator {
         nonisolated let service = Service.gemini
         let summary: String
-        var cleanupStarted = false
+        nonisolated let cleanupStarted = AsyncStream<Void>.makeStream()
+        nonisolated let summaryStarted = AsyncStream<Void>.makeStream()
         var summaryInput: String?
         private var pending: CheckedContinuation<String, Never>?
         private var released = false
         init(summary: String) { self.summary = summary }
         func generate(system: String, input: String, schema: JSON) async throws -> String {
             if system.hasPrefix(LLMPrompts.cleanSystem) {
-                cleanupStarted = true
+                cleanupStarted.continuation.yield(())
                 if released { return #"{"paragraphs":[]}"# }
                 return await withCheckedContinuation { pending = $0 }
             }
             summaryInput = input
+            summaryStarted.continuation.yield(())
             return summary
         }
         func release() {
