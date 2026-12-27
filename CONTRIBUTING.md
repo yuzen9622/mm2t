@@ -14,7 +14,9 @@
 
 ## 開發環境
 
-建置與測試方式見 [README.md 的「從原始碼建置」](README.md#從原始碼建置)。送 pull request 前，請確認：
+參閱 [macOS 開發指南](docs/development.md)與 [Windows 版目錄規劃](windows/README.md)。
+
+修改 macOS 版時，請先在專案根目錄執行 `cd macos`，再完成下列檢查。
 
 1. `swift test` 全部通過。需要說話者分群模型或 `Evaluation/` 錄音的測試，在缺少這些檔案時會自動略過。
 2. App 能用 `xcodebuild` 建置。
