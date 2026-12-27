@@ -176,7 +176,9 @@ private final class ClockProvider: StreamingTranscriptionProvider {
         await second.result.open(.success)
         await blocked.value
         #expect(await eventually { second.sent.get.count == 60 })
-        #expect(second.sent.get.flatMap { $0 } == (11...160).flatMap { Array(repeating: Float($0), count: 1600) })
+        let sentSamples = second.sent.get.flatMap { $0 }
+        let expectedSamples: [Float] = (11...160).flatMap { Array(repeating: Float($0), count: 1600) }
+        #expect(sentSamples == expectedSamples)
         #expect(await stream.coverage.missing == IndexSet(integersIn: 0..<17_600))
         #expect(await stream.coverage.uncertain.isEmpty)
         await stream.stop()
